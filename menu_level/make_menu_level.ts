@@ -92,6 +92,7 @@ import { countOf, replaceFirst } from "./level_select.ts";
 import * as loadingArtGames from "./loading_art_games.ts"; // (the ported levels' own loading pictures)
 import * as loadingSelect from "./loading_select.ts"; // (every level's loading screen = its level select picture)
 import { mainMenuScripts, PrxScripts } from "./main_menu.ts"; // (the standard main menu's scripts, made from the game's)
+import { addPhotoMenu } from "./photo_menu.ts"; // (the pause menu's PHOTO MODE: the game's src/devtools/photo_mode.h)
 import * as scenicArt from "./scenic_art.ts"; // (pictures of the levels themselves, filtered, in place of the crops)
 
 const USAGE =
@@ -1201,11 +1202,11 @@ async function main(): Promise<number> {
         );
         write(testlevelNodes(testlevel), "levels/TestLevel/TestLevel.qb");
         // Always: the level editor's scripts (the game's editor mode runs them), DEBUG OPTIONS and the
-        // new front end's items (its [features] new_frontend), the DEMOS menu (demo_menu.ts).
+        // new front end's items (its [features] new_frontend), the DEMOS menu (demo_menu.ts), PHOTO MODE (photo_menu.ts).
         // (and THAW's BMX's RIDE BMX when its staging folder is there - tools/pipeline/thaw_bmx/install.ts)
         write(
             thawBmxInstall.addPauseItem(
-                addEditorModePause(addNewFrontendPause(addDemoMenu(addLevelEditor(pause)))),
+                addEditorModePause(addNewFrontendPause(addPhotoMenu(addDemoMenu(addLevelEditor(pause))))),
                 game,
             ),
             "scripts/game/menu/gamemenu_pause.qb",

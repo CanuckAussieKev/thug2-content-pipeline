@@ -24,6 +24,7 @@ import {
     thawPositionScaleFlags,
 } from "./level_select.ts";
 import { coverage, PICTOGRAMS, readImg, strayInk, writeImg } from "./level_select_icons.ts";
+import { addPhotoMenu } from "./photo_menu.ts";
 import { parseArguments, skipStatement } from "./qb_walk.ts";
 
 test("mapPosition puts places where THUG2's stars are", () => {
@@ -202,6 +203,22 @@ test("another converter's levels get a section of their own, after this project'
         list[1]![3]!.map((lv) => [lv.text, lv.levelNum, lv.load]),
         [["Warehouse", 900, "Load_thps1_ware"]],
     );
+});
+
+test("addPhotoMenu: PHOTO MODE after DEMOS, before DEBUG OPTIONS, its script before the checksums", () => {
+    const pause =
+        "script create_pause_menu {\n    if ! InNetGame {\n" +
+        '        add_roundbar_menu_item text="YOUR OPTIONS" id=menu_your_options pad_choose_script=create_your_options_menu \n' +
+        "        if ! CD {\n" +
+        '            add_roundbar_menu_item text="DEBUG OPTIONS" id=menu_debug_options pad_choose_script=create_debug_options_menu \n' +
+        "        } \n    } \n} \n__register_checksums__ a b\n";
+    const out = addPhotoMenu(addDemoMenu(pause));
+    const demos = out.indexOf('text="DEMOS"');
+    const photo = out.indexOf('text="PHOTO MODE"');
+    const debug = out.indexOf('text="DEBUG OPTIONS"');
+    assert.ok(demos < photo && photo < debug);
+    assert.match(out, /if PhotoMode_Item \{\n {12}add_roundbar_menu_item text="PHOTO MODE"/);
+    assert.ok(out.indexOf("script photo_mode_menu_start {") < out.indexOf("__register_checksums__"));
 });
 
 test("addDemoMenu: DEMOS / STOP RECORDING before DEBUG OPTIONS, the menus' scripts before the checksums", () => {
