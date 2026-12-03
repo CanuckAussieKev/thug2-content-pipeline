@@ -917,7 +917,6 @@ async function main(): Promise<number> {
             ns: { type: "string" }, // NeverScript's ns (default: found - npx thug2-neverscript where / fetch)
             "hd-ui": { type: "string" }, // 2 or 4: the menus' images and fonts upscaled (tools/pipeline/hd_textures/ui.ts)
             "hd-ui-model": { type: "string" },
-            "hd-ui-globe-ai": { type: "boolean" }, // the level select globe's tiles upscaled, not redrawn from map data
             "hd-ui-loading-model": { type: "string" }, // the loading screens only (default: the same)
             "art-choices": { type: "string" }, // the level select's picture choices (thug2-decomp-art.txt: Q / E), baked in as the art
             "scenic-style": { type: "string", default: "a" }, // the scenic art's filter (scenic_art.ts STYLES), off: the crops
@@ -1346,7 +1345,6 @@ async function main(): Promise<number> {
                 options,
                 undefined,
                 values["hd-ui-loading-model"],
-                values["hd-ui-globe-ai"] ? "ai" : "redraw",
                 // (and the scenic art's own HD pictures; at --hd-ui 2 they are still the x4 ones: the front end takes any size)
                 new Map([...levelMap.hdMapFiles(maps, mapNames, hdScale), ...scenicHd]),
             ))

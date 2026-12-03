@@ -39,7 +39,6 @@ import type { TexFile, Texture } from "thug2-level-converter-core/level_port/tex
 import { readTex, unswizzleOrder, writeTex } from "thug2-level-converter-core/level_port/tex.ts";
 import { isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
-import { redrawnTiles } from "./globe/redraw.ts";
 
 export const HD_IMG_MARKER = 0x48440000; // "HD" in the high half; the low byte the scale (src/game/gfx/hd_ui.h)
 export const HD_FNT_MARKER = 0x49554448; // "HDUI"
@@ -456,32 +455,14 @@ function overlayImages(overlay: string): Map<string, Buffer> {
     return files;
 }
 
-// The level select globe's tiles (LevelSelectSprites\map0..map21): redrawn from map data (globe/redraw.ts) instead of
-// upscaled - the 64 px art is too soft for the model. Returns the HD files by name; `scale` x 64 px.
-const GLOBE_TILE = /(^|[\\/])LevelSelectSprites[\\/]map(\d+)\.img\.xbx$/i;
-export function globeFiles(files: ReadonlyMap<string, Buffer>, scale: number): Map<string, Buffer> {
-    const out = new Map<string, Buffer>();
-    const tiles = redrawnTiles(scale);
-    for (const [name, data] of files) {
-        const m = GLOBE_TILE.exec(name);
-        if (!m) continue;
-        const n = Number(m[2]);
-        const tile = tiles[n];
-        if (!tile) continue;
-        out.set(name, encodeImg(decodeImg(data), tile, scale));
-    }
-    return out;
-}
-
 // Upscales the game's UI files and the overlay's own images into `overlay` (the overlay's own replaced in place).
-// The globe's tiles are redrawn (globe: "redraw", the default) or upscaled like the rest ("ai"). Returns the report's lines.
+// Returns the report's lines.
 export function install(
     game: string,
     overlay: string,
     options: hd.HdOptions,
     target = path.join(overlay, "hd_ui"),
     loadingModel?: string,
-    globe: "redraw" | "ai" = "redraw",
     // HD files made elsewhere (the level maps, menu_level/level_map.ts), by relative name: they replace the overlay's
     // native image of that name instead of it being upscaled.
     ownHd: ReadonlyMap<string, Buffer> = new Map(),
@@ -495,11 +476,8 @@ export function install(
     const loading = loadingOptions(options);
     if (loadingModel) loading.model = loadingModel;
     const all = new Map([...byKey.values()]);
-    const redrawn = globe === "redraw" ? globeFiles(all, options.scale) : new Map<string, Buffer>();
-    for (const name of redrawn.keys()) all.delete(name);
     for (const name of ownHd.keys()) all.delete(name);
     const { out, stats } = upscaleUi(all, options, hd.realEsrgan, loading);
-    for (const [name, data] of redrawn) out.set(name, data);
     for (const [name, data] of ownHd) out.set(name, data);
     for (const [name, data] of out) {
         const file = path.join(target, ...name.split(/[\\/]/));
@@ -515,7 +493,6 @@ export function install(
         `  ${mb(stats.bytesBefore)} MB ->${mb(stats.bytesAfter)} MB of files (texture memory: each image ${options.scale}x${options.scale} ` +
             `times; 32-bit as before); ${stats.hd.cacheHits} from the cache, ${stats.hd.generated} made, ` +
             `${stats.hd.seconds.toFixed(1)} s (upscaler ${stats.hd.toolSeconds.toFixed(1)} s)`,
-        `  the globe: ${redrawn.size ? `${redrawn.size} tiles redrawn from map data (tools/pipeline/hd_textures/globe)` : "upscaled like the rest"}`,
         "  in the overlay's hd_ui folder: used only with thug2-decomp.ini [features] hd_ui=1",
     ];
 }
@@ -528,7 +505,6 @@ function main(): number {
             scale: { type: "string", default: "4" },
             model: { type: "string" },
             "loading-model": { type: "string" },
-            "globe-ai": { type: "boolean" }, // the globe's tiles upscaled by the model, not redrawn
             max: { type: "string" },
         },
         allowPositionals: true,
@@ -548,7 +524,6 @@ function main(): number {
         options,
         undefined,
         values["loading-model"],
-        values["globe-ai"] ? "ai" : "redraw",
     ))
         print(line);
     return 0;
