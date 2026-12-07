@@ -66,12 +66,7 @@ import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { requireNs } from "thug2-level-converter-core/lib/neverscript.ts";
 import { findall, search } from "thug2-level-converter-core/lib/re.ts";
 import { unpackNumbers } from "thug2-level-converter-core/lib/struct.ts";
-import {
-    decodeAsciiReplace,
-    decodeLatin1,
-    encodeLatin1,
-    writeText,
-} from "thug2-level-converter-core/lib/text.ts";
+import { decodeAsciiReplace, decodeLatin1, encodeLatin1, writeText } from "thug2-level-converter-core/lib/text.ts";
 import { applyTextEdits, CAR_SCRIPTS, DRIVING_EDITS } from "thug2-thug1-level-converter/thug1_levels/driving.ts"; // (PC-THUG1-22, Anteara Mod's copy)
 import { thugproLevelLoads } from "thug2-thugpro-compat/thugpro/online_levels.ts"; // (TP-R14: the levels THUGPRO plays online)
 import * as hdUi from "../hd_textures/ui.ts"; // (--hd-ui: the menus' images and fonts upscaled)
