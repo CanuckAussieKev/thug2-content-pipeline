@@ -11,7 +11,7 @@
 //   levels\<L>\<L>.scn.xbx     THUGPRO's added sectors (by reference) - only when an entry adds geometry;
 //   scripts\game\Levels.qb     (the overlay's, and Anteara Mod's copy) Level_<L>'s setup_script, when an entry
 //                              changes it.
-// Which entries: those `enabled` in the register (none until the user switches them on), or --enable <ids / classes>.
+// Which entries: those `enabled` in the register (applicable ones on by default), or --enable <ids / classes>.
 // make_menu_level.ts calls installEnabled() after making the overlay (so a rebuilt overlay keeps them); this tool's
 // --install writes into a workspace's overlay directly (make_menu_level.ts empties the overlay: install again after).
 //
@@ -25,6 +25,7 @@ import { crc32 } from "node:zlib";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import {
+    addNames,
     putScripts,
     replaceGlobalArray,
     scriptSpans,
@@ -37,9 +38,9 @@ import { NEVER_WRITTEN, WORK } from "thug2-level-converter-core/lib/decomp.ts";
 import { findCaseless, resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { applyColEdits, applyNodeEdits, type LevelEdits } from "thug2-thugpro-compat/hand_edits.ts";
 import { nodeArray } from "thug2-thugpro-compat/thugpro_nodes.ts";
-import { type Entry, mergeEdits, type ScriptRef } from "./diff.ts";
+import { type Entry, type GlobalRef, mergeEdits, type ScriptRef } from "./diff.ts";
 import { loadRegister, type Register } from "./register.ts";
-import { Archives, DEFAULT_GAME, DEFAULT_THUGPRO, LEVELS } from "./sources.ts";
+import { Archives, DEFAULT_GAME, DEFAULT_THUGPRO, globalStatement, LEVELS, namesOf, usedNames } from "./sources.ts";
 
 // (where out\ is: the decomp root - lib/decomp.ts)
 const REPO = WORK;
@@ -101,6 +102,28 @@ export class ThugproFiles {
             throw new Error(`THUGPRO's ${ref.name} changed since it was compared (CRC)`);
         return bytes;
     }
+}
+
+// `data` with the statements (each: 16 <name> 07 <value> 01) added before the file's name table, as a compiled file has
+// its globals' place - unless a global of that name is there already; `newNames` into the name table.
+export function putGlobals(
+    data: Buffer,
+    statements: readonly [number, Buffer][],
+    newNames: ReadonlyMap<number, string>,
+): Buffer {
+    const have = new Set(new qb.QbFile(data, "", true).globals.map(([k]) => k.value));
+    const added = statements.filter(([name]) => !have.has(name)).map(([, bytes]) => bytes);
+    let out = data;
+    if (added.length) {
+        const toks = [...qb.tokens(out, true)];
+        let at = toks.length;
+        while (at > 0 && (toks[at - 1]![1] === 0x2b || toks[at - 1]![1] === 0x00)) at--;
+        const offset = at < toks.length ? toks[at]![0] : out.length;
+        const previous = at > 0 ? toks[at - 1]![1] : 0x01;
+        const lead = previous === 0x01 || previous === 0x02 ? [] : [Buffer.from([0x01])];
+        out = Buffer.concat([out.subarray(0, offset), ...lead, ...added, out.subarray(offset)]);
+    }
+    return addNames(out, newNames);
 }
 
 // A script's body as putScripts takes it (after 23 16 <name> 01, before 24).
@@ -174,12 +197,23 @@ export function applyLevel(
     for (const e of entries)
         for (const r of [...(e.replace_scripts ?? []), ...(e.scripts ?? [])]) refs.set(r.name.toLowerCase(), r);
     const inNodes: [number, Buffer][] = [];
+    const items = new Map<string, GlobalRef>(); // the host options' lists (`<L>_option_items`), by reference
+    for (const e of entries) for (const g of e.option_items ?? []) items.set(g.name.toLowerCase(), g);
     const inScripts: [number, Buffer][] = [];
     const nodeSpans = scriptSpans(nodes);
+    const known = namesOf([nodes, ...(scripts === null ? [] : [scripts])]); // (THUG2's own spellings, for a name THUGPRO's file lacks)
     for (const r of refs.values()) {
         const k = qb.checksum(r.name);
         names.set(k, r.name);
-        (nodeSpans.has(k) ? inNodes : inScripts).push([k, bodyOf(thugpro.script(r))]);
+        const bytes = thugpro.script(r);
+        // every name the script uses goes into the written file's name table too (its own spelling, from THUGPRO's file
+        // of the script): without it the unpacked TypeScript calls them as cmd._0x<checksum> (GotParam, THUGPRO_SafeKill)
+        const spelled = namesOf([thugpro.file(r.from)!]);
+        for (const u of usedNames(bytes)) {
+            const text = spelled.get(u) ?? known.get(u);
+            if (text !== undefined && !names.has(u)) names.set(u, text);
+        }
+        (nodeSpans.has(k) ? inNodes : inScripts).push([k, bodyOf(bytes)]);
     }
     // THUGPRO's level setup (its setup_script) and host options' state after loading
     const setup = entries.flatMap((e) => (e.level_setup ? [e.level_setup] : []));
@@ -207,6 +241,29 @@ export function applyLevel(
             names.set(qb.checksum(target), target);
             out.report.push(`  Levels.qb: Level_${L} setup_script = ${target}`);
         }
+    }
+    // the host options' list: THUGPRO's global, appended to the level's scripts file (names as its file spells them)
+    const globals: [number, Buffer][] = [];
+    for (const g of items.values()) {
+        const data = thugpro.file(g.from);
+        const statement = data === null ? null : globalStatement(data, qb.checksum(g.name));
+        if (data === null || statement === null) throw new Error(`THUGPRO's ${g.from} has no ${g.name}`);
+        if (crc32(statement) >>> 0 !== g.crc)
+            throw new Error(`THUGPRO's ${g.name} changed since it was compared (CRC)`);
+        const spelled = namesOf([data]);
+        for (const u of usedNames(statement)) {
+            const text = spelled.get(u);
+            if (text !== undefined && !names.has(u)) names.set(u, text);
+        }
+        globals.push([qb.checksum(g.name), statement]);
+    }
+    if (globals.length) {
+        if (scripts === null) throw new Error(`THUG2: no ${scriptsName} for THUGPRO's host options`);
+        scripts = putGlobals(scripts, globals, names);
+        out.report.push(
+            `  host options: ${[...items.values()].map((g) => g.name).join(", ")} (THUGPRO's, by reference)`,
+        );
+        out.files.set(scriptsName, scripts);
     }
     if (inNodes.length) nodes = putScripts(nodes, inNodes, names);
     if (inScripts.length) {

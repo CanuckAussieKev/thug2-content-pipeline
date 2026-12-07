@@ -12,7 +12,7 @@ import * as path from "node:path";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
-import { scriptSpans } from "thug2-level-converter-core/level_port/qb_write.ts";
+import { globalArraySpan, scriptSpans } from "thug2-level-converter-core/level_port/qb_write.ts";
 import { findCaseless, resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 
 // THUG2's own levels (Levels.qb's Level_<code>), in the level select's order.
@@ -276,4 +276,15 @@ export function namesOf(datas: Iterable<Buffer>, into = new Map<number, string>(
         }
     }
     return into;
+}
+
+// A top-level array global as a statement (`name = [ ... ]` and its line token: 16 <name> 07 <value> 01), or null.
+export function globalStatement(data: Buffer, name: number): Buffer | null {
+    const span = globalArraySpan(data, name);
+    if (span === null) return null;
+    const head = Buffer.alloc(6);
+    head[0] = 0x16;
+    head.writeUInt32LE(name >>> 0, 1);
+    head[5] = 0x07;
+    return Buffer.concat([head, data.subarray(span[0], span[1]), Buffer.from([0x01])]);
 }

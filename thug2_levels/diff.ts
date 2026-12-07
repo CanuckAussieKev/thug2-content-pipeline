@@ -24,6 +24,7 @@ import { Float } from "thug2-level-converter-core/lib/numbers.ts";
 import { encode, type Json, type LevelEdits } from "thug2-thugpro-compat/hand_edits.ts";
 import { nodeArray } from "thug2-thugpro-compat/thugpro_nodes.ts";
 import {
+    globalStatement,
     type LevelFiles,
     nameKey,
     namesOf,
@@ -42,6 +43,14 @@ export const KLASSES: readonly Klass[] = ["parity", "visible", "single_player", 
 // A script THUGPRO has and THUG2 hasn't, brought in by reference: its name, where it is in THUGPRO's install and a
 // CRC-32 of its bytes (to check it is still the one compared).
 export interface ScriptRef {
+    name: string;
+    from: string;
+    crc: number;
+}
+
+// A global of THUGPRO's .qb (a level's `<L>_option_items`: the host's level options) brought in by reference: the
+// statement's bytes, read from its file when applied.
+export interface GlobalRef {
     name: string;
     from: string;
     crc: number;
@@ -68,6 +77,7 @@ export interface Entry {
     scripts?: ScriptRef[]; // THUGPRO's scripts it needs (by reference)
     replace_scripts?: ScriptRef[]; // scripts of THUG2's level THUGPRO's file replaces (by reference)
     geometry?: GeometryRef[];
+    option_items?: GlobalRef[]; // the level's host option list (`<L>_option_items`), by reference
     level_setup?: {
         setup_script?: string;
         options?: { script: string; params: string[] }[];
@@ -465,15 +475,12 @@ export function colChanges(
                 kind: "object_removed",
                 detail: `${o.faces.length} faces`,
                 count: o.faces.length,
-                ...(o.faces.length
-                    ? {
-                          edit: {
-                              collision_removed: {
-                                  [name]: { faces: o.faces.length, remove: "all" as const },
-                              },
-                          },
-                      }
-                    : {}),
+                // (empty objects too: THUGPRO's file hasn't them - a trigger box with no faces is still an object)
+                edit: {
+                    collision_removed: {
+                        [name]: { faces: o.faces.length, remove: "all" as const },
+                    },
+                },
             });
             continue;
         }
@@ -709,6 +716,7 @@ export interface LevelReport {
         script: string;
         flags: string[];
         dflt: "on" | "off";
+        items?: GlobalRef; // the global this option is an item of
     }[];
     structure: { key: string; ours: string; theirs: string }[];
     scripts: {
@@ -812,31 +820,44 @@ export function compareLevel(
     // LevelChanges / option items from the level's extra files and thugpro_dynamic.qb
     const changeKey = `${stringOf(files.tp.struct, "level") ?? L}_LevelChanges`;
     const optionKey = `${stringOf(files.tp.struct, "level") ?? L}_option_items`;
+    const scanOptions = (data: Buffer, entry: string, from: string): void => {
+        const q = new qb.QbFile(data, entry, true);
+        for (const [k, v] of q.globals) {
+            if (k.value !== qb.checksum(optionKey) || !Array.isArray(v)) continue;
+            const statement = globalStatement(data, k.value);
+            const items: GlobalRef | undefined =
+                statement === null ? undefined : { name: optionKey, from, crc: crc32(statement) >>> 0 };
+            for (const it of v) {
+                if (!(it instanceof Struct)) continue;
+                const toggle = it.get("toggle_script");
+                const script = toggle instanceof Struct ? nameKey(toggle, "off_script") : null;
+                const flags = ["net_only", "freeskate_only", "inverted", "not_in_ctf_or_koth"].filter((f) =>
+                    it.hasFlag(f),
+                );
+                report.options.push({
+                    desc: typeof it.get("desc") === "string" ? (it.get("desc") as string) : "",
+                    flag: nameText(nameKey(it, "FLAG") ?? 0, names),
+                    script: script === null ? "" : nameText(script, names),
+                    flags,
+                    dflt: "off",
+                    ...(items ? { items } : {}),
+                });
+            }
+        }
+    };
     for (const [entry, archive, data] of files.tp.extras) {
         report.sources[`extra ${entry}`] = archive;
         const q = new qb.QbFile(data, entry, true);
         for (const [k, v] of q.globals) {
             if (k.value === qb.checksum(changeKey) && Array.isArray(v))
                 report.levelChanges.push(...levelChanges(v, names, `${archive}: ${entry}`));
-            if (k.value === qb.checksum(optionKey) && Array.isArray(v)) {
-                for (const it of v) {
-                    if (!(it instanceof Struct)) continue;
-                    const toggle = it.get("toggle_script");
-                    const script = toggle instanceof Struct ? nameKey(toggle, "off_script") : null;
-                    const flags = ["net_only", "freeskate_only", "inverted", "not_in_ctf_or_koth"].filter((f) =>
-                        it.hasFlag(f),
-                    );
-                    report.options.push({
-                        desc: typeof it.get("desc") === "string" ? (it.get("desc") as string) : "",
-                        flag: nameText(nameKey(it, "FLAG") ?? 0, names),
-                        script: script === null ? "" : nameText(script, names),
-                        flags,
-                        dflt: "off",
-                    });
-                }
-            }
         }
+        scanOptions(data, entry, `${archive}: ${entry}`);
     }
+    // (a level's replaced node array / scripts file can hold the list too: TR's)
+    if (files.tp.nodes !== null) scanOptions(files.tp.nodes, files.tp.nodesFrom ?? "", files.tp.nodesFrom ?? "");
+    if (files.tp.scripts !== null)
+        scanOptions(files.tp.scripts, files.tp.scriptsFrom ?? "", files.tp.scriptsFrom ?? "");
     if (files.tp.dynamic !== null)
         report.levelChanges.push(
             ...levelChanges(files.tp.dynamic, names, `thugpro_qb.prx: qb\\thugpro\\thugpro_dynamic.qb`),
@@ -932,12 +953,14 @@ export function scriptClosure(
     roots: readonly number[],
     ctx: Context,
     tpScripts: ReadonlyMap<number, ScriptItem>,
+    replaced = false, // the roots replace THUG2's scripts of the same names: what THUGPRO's versions use is explored
 ): ScriptRef[] {
     const out = new Map<number, ScriptRef>();
     const stack = [...roots];
+    const rootSet = new Set(roots);
     while (stack.length) {
         const s = stack.pop()!;
-        if (out.has(s) || ctx.thug2Scripts.has(s)) continue;
+        if (out.has(s) || (ctx.thug2Scripts.has(s) && !(replaced && rootSet.has(s) && tpScripts.has(s)))) continue;
         const item = tpScripts.get(s) ?? ctx.scripts.get(s);
         if (item === undefined) continue;
         out.set(s, {

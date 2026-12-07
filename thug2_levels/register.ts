@@ -4,7 +4,7 @@
 // entry: entries group the differences of one level by what they are (kind) and what they touch (what), each with its
 // class (parity / visible / single_player / cosmetic / none), a description, the nodes / objects concerned and the
 // data to apply it (`edits` in thug2-thugpro-compat/hand_edits.ts's form, THUGPRO's scripts by reference). Every entry is
-// off (`enabled` false) until the user switches it on; re-extracting keeps each entry's `enabled` (matched by level,
+// on (`enabled` true) when applicable - the user's decision of 2026-12-07; re-extracting keeps each entry's `enabled` (matched by level,
 // kind, what and nodes).
 
 import * as fs from "node:fs";
@@ -125,7 +125,7 @@ export function levelEntries(r: LevelReport, thug2Nodes: Buffer): Entry[] {
         kind,
         what,
         class: klass,
-        enabled: false,
+        enabled: applicable, // on by default (the user, 2026-12-07: THUGPRO compatibility wins over vanilla THUG2)
         applicable,
         description,
     });
@@ -178,6 +178,7 @@ export function levelEntries(r: LevelReport, thug2Nodes: Buffer): Entry[] {
                     (touched.length ? ` (creates / kills ${touched.join(", ")} nodes)` : ""),
             ),
             scripts,
+            ...(o.items ? { option_items: [o.items] } : {}),
             level_setup: { options: [{ script: o.script, params: [o.dflt] }] },
             note: "applied as the state after loading only; a host switching it needs THUGPRO's messages 155-159",
         });
@@ -311,7 +312,7 @@ export function levelEntries(r: LevelReport, thug2Nodes: Buffer): Entry[] {
                     ? {}
                     : {
                           replace_scripts: replace,
-                          scripts: scriptClosure(roots, ctx, r.tpScripts).filter(
+                          scripts: scriptClosure(roots, ctx, r.tpScripts, true).filter(
                               (s) => !replace.some((x) => x.name === s.name),
                           ),
                       }),
@@ -411,7 +412,7 @@ export function levelEntries(r: LevelReport, thug2Nodes: Buffer): Entry[] {
                         kind,
                         "collision",
                         klass,
-                        applicable && klass !== "none",
+                        applicable, // (empty objects too: THUGPRO's collision has none of them - the same file)
                         `${L}'s collision as THUGPRO's (${r.sources.collision}): ${group.length} objects, ${total} ${k === "object_removed" ? "faces" : k === "reshaped" ? "vertices" : "faces"} - ${list(
                             group.map((c) => `${c.object} (${c.detail})`),
                             5,
@@ -450,6 +451,6 @@ function crcOf(b: Buffer): number {
 export function carryEnabled(fresh: Entry[], old: readonly Entry[] | undefined): void {
     if (!old) return;
     const key = (e: Entry): string => `${e.kind}|${e.what}|${e.class}|${e.nodes?.[0] ?? e.description.slice(0, 60)}`;
-    const on = new Set(old.filter((e) => e.enabled).map(key));
-    for (const e of fresh) if (on.has(key(e))) e.enabled = true;
+    const was = new Map(old.filter((e) => e.applicable).map((e) => [key(e), e.enabled])); // (one that couldn't be applied has no choice to keep)
+    for (const e of fresh) if (was.has(key(e))) e.enabled = was.get(key(e)) === true && e.applicable;
 }

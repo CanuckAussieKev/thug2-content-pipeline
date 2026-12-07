@@ -106,7 +106,7 @@ export function buildRegister(all: readonly Compared[], old: Register | null): R
         _comment:
             "THUGPRO's changes to THUG2's own levels (TP-42 in README.md here; the user's decision 2026-10-21: compare " +
             "THUG2's node data). Written by `node tools/pipeline/thug2_levels/thugpro_compare.ts --extract-thugpro`, never by hand " +
-            "except `enabled`: every entry is off until the user switches it on; `node tools/pipeline/thug2_levels/thugpro_apply.ts` " +
+            "except `enabled`: every applicable entry is on by default (THUGPRO compatibility wins over vanilla THUG2); `node tools/pipeline/thug2_levels/thugpro_apply.ts` " +
             "(and make_menu_level.ts) apply the switched-on entries through the data overlay (levels\\<L>\\<L>.qb / " +
             ".col.xbx / .scn.xbx / _scripts.qb, scripts\\game\\Levels.qb), made from the user's THUG2 files - never the game's " +
             "files. class: parity (online play with THUGPRO players: spawns, crowns, CTF, rails, kill zones, collision " +

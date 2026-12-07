@@ -7,12 +7,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { checksum, Name, type QbValue, Struct, Vector } from "thug2-level-converter-core/level_port/qb.ts";
-import { scriptSpans } from "thug2-level-converter-core/level_port/qb_write.ts";
+import { encodeValue, scriptSpans } from "thug2-level-converter-core/level_port/qb_write.ts";
 import type * as thug2Col from "thug2-level-converter-core/level_port/thug2_col.ts";
 import { Float } from "thug2-level-converter-core/lib/numbers.ts";
 import { type Context, colChanges, KLASSES, mergeEdits, nodeChanges, sameValue } from "./diff.ts";
 import { loadRegister } from "./register.ts";
-import { callsBody, chooseEntries, refusal } from "./thugpro_apply.ts";
+import { globalStatement } from "./sources.ts";
+import { callsBody, chooseEntries, putGlobals, refusal } from "./thugpro_apply.ts";
 
 const names = new Map<number, string>();
 const nm = (t: string): Name => {
@@ -217,7 +218,7 @@ test("refusal: the main install, backups and THUGPRO's folders", {
     assert.equal(refusal("C:\\Games\\THUG2-3", false), null);
 });
 
-test("the register: ids, classes, every entry off, applicable ones carry their data", () => {
+test("the register: ids, classes, applicable entries on, applicable ones carry their data", () => {
     const reg = loadRegister();
     assert.ok(reg, "thug2-thugpro-compat/thugpro/thug2_levels.json");
     assert.equal(reg._register, "TP-42");
@@ -228,12 +229,43 @@ test("the register: ids, classes, every entry off, applicable ones carry their d
             assert.ok(!ids.has(e.id), e.id);
             ids.add(e.id);
             assert.ok(KLASSES.includes(e.class), `${e.id} ${e.class}`);
-            assert.equal(e.enabled, false, `${e.id}: off until the user decides`);
+            assert.equal(
+                e.enabled,
+                e.applicable,
+                `${e.id}: on by default when applicable (THUGPRO compatibility wins over vanilla THUG2)`,
+            );
             if (e.applicable) assert.ok(e.edits || e.scripts || e.replace_scripts || e.level_setup || e.geometry, e.id);
         }
     }
     assert.ok(ids.size > 0);
-    assert.equal(chooseEntries(reg, undefined).length, 0, "nothing switched on by default");
+    assert.ok(chooseEntries(reg, undefined).length > 0, "applicable entries switched on by default");
     assert.ok(chooseEntries(reg, "parity").every((e) => e.class === "parity" && e.applicable));
     assert.equal(loadRegister("none"), null, "--compat none: no entries");
+});
+
+test("a host option list by reference: the global's statement, put into another file with its names", () => {
+    const key = checksum("ZZ_option_items");
+    const list = [new Struct([[nm("FLAG"), nm("SERVER_LEVEL_CHANGE_01_ON")]])];
+    const header = (name: number): Buffer => {
+        const h = Buffer.alloc(6);
+        h[0] = 0x16;
+        h.writeUInt32LE(name >>> 0, 1);
+        h[5] = 0x07;
+        return h;
+    };
+    const theirs = Buffer.concat([header(key), encodeValue(list), Buffer.from([0x01, 0x00])]);
+    const statement = globalStatement(theirs, key);
+    assert.ok(statement, "the statement is found");
+    assert.equal(globalStatement(theirs, checksum("nothing")), null);
+    const ours = Buffer.concat([header(checksum("Other")), encodeValue([1]), Buffer.from([0x01, 0x00])]);
+    const out = putGlobals(ours, [[key, statement]], new Map([[checksum("FLAG"), "FLAG"]]));
+    const q = new qb.QbFile(out, "ours.qb", true);
+    assert.deepEqual(
+        q.globals.map(([k]) => k.value),
+        [checksum("Other"), key],
+    );
+    assert.equal(q.names.get(checksum("FLAG")), "FLAG");
+    // (already there: not added twice)
+    const again = putGlobals(out, [[key, statement]], new Map());
+    assert.equal(new qb.QbFile(again, "ours.qb", true).globals.length, 2);
 });
