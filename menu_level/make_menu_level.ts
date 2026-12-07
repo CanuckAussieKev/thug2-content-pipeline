@@ -97,6 +97,7 @@ import * as netLevels from "./net_levels.ts"; // (the online level table: net_le
 import * as netValues from "./net_values.ts"; // (the script values only the overlay has: net_values.txt)
 import { addPhotoMenu } from "./photo_menu.ts"; // (the pause menu's PHOTO MODE: the game's src/devtools/photo_mode.h)
 import * as scenicArt from "./scenic_art.ts"; // (pictures of the levels themselves, filtered, in place of the crops)
+import * as thugproNet from "./thugpro_net.ts"; // (THUGPRO's host flags and host scripts: TP-R17)
 
 const USAGE =
     "usage: make_menu_level.ts [--game GAME] [--out OUT] [--ns NS] [--hd-ui 2|4] [--hd-ui-model M] [--frontend-fonts DIR] [--scenic-style a|b|c|off] [--art-choices FILE]";
@@ -1260,6 +1261,10 @@ async function main(): Promise<number> {
         }
         // Always: GAME OPTIONS' CREATE 100% CAS (the game's [features] create_100_cas decides whether it shows).
         addCreate100Cas(decompile, write, pre, levels);
+        // Always: THUGPRO's host flags and the scripts its hosts run on their players' games (thugpro_net.ts, TP-R17) -
+        // its tag scoring, host rules, auto-server messages - and our host's Scoring option.
+        for (const [file, edit] of thugproNet.EDITS)
+            write(edit(decompile(prxFile(qbScripts, file), path.win32.basename(file))), file);
         // The ports' own people (thug2-level-converter-core/level_port/ped_models.ts): their CAS parts and profiles added to THUG2's lists.
         const peds = pedModels.readAdditions(game);
         const pedEdits = new Map<string, (text: string) => string>();
@@ -1321,6 +1326,7 @@ async function main(): Promise<number> {
                         ["scripts\\game\\menu\\skateshop.qb", addNewFrontendSkateshop],
                         ...(keyboardEdit ? [[KEYBOARD_QB, keyboardEdit] as const] : []),
                         ...pedEdits,
+                        ...thugproNet.tolerant((line) => print(line)),
                         ...(thug1Driving
                             ? [
                                   [
