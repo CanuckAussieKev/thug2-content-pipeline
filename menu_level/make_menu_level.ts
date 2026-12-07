@@ -70,7 +70,6 @@ import {
     decodeAsciiReplace,
     decodeLatin1,
     encodeLatin1,
-    readText,
     writeText,
 } from "thug2-level-converter-core/lib/text.ts";
 import { applyTextEdits, CAR_SCRIPTS, DRIVING_EDITS } from "thug2-thug1-level-converter/thug1_levels/driving.ts"; // (PC-THUG1-22, Anteara Mod's copy)
@@ -977,16 +976,29 @@ async function main(): Promise<number> {
     );
 
     const work = fs.mkdtempSync(path.join(os.tmpdir(), "tmp"));
+    // A few of the game's scripts hold single-byte (code page) characters that aren't UTF-8 - net.qb's keyboard has "¦"
+    // (0xA6): those are read and written back byte for byte (latin1), so the game gets its own bytes again.
+    const singleByte = new Set<string>();
     try {
         const decompile: Decompile = (data, name) => {
             const file = path.join(work, name);
             fs.writeFileSync(file, data);
             ns(tool, "-d", file, "-o", `${file}.ns`);
-            return readText(`${file}.ns`);
+            const bytes = fs.readFileSync(`${file}.ns`);
+            try {
+                return new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(/\r\n?/g, "\n");
+            } catch {
+                singleByte.add(name.toLowerCase());
+                return decodeLatin1(bytes).replace(/\r\n?/g, "\n");
+            }
         };
         const write: Write = (text, name) => {
             const file = path.join(work, `new_${name.replaceAll(/[\\/]/g, "_")}.ns`);
-            writeText(file, text);
+            if (singleByte.has(path.win32.basename(name).toLowerCase())) {
+                fs.writeFileSync(file, encodeLatin1(text.replaceAll("\n", "\r\n")));
+            } else {
+                writeText(file, text);
+            }
             const target = path.join(out, ...name.split(/[\\/]/));
             fs.mkdirSync(path.dirname(target), { recursive: true });
             ns(tool, "-c", file, "-o", target, "-targetGame", "thug2");
