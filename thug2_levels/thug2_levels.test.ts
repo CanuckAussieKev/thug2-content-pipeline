@@ -13,7 +13,16 @@ import { Float } from "thug2-level-converter-core/lib/numbers.ts";
 import { type Context, colChanges, KLASSES, mergeEdits, nodeChanges, sameValue } from "./diff.ts";
 import { loadRegister } from "./register.ts";
 import { globalStatement } from "./sources.ts";
-import { callsBody, chooseEntries, putGlobals, refusal } from "./thugpro_apply.ts";
+import {
+    callOnNode,
+    callsBody,
+    chooseEntries,
+    ifCond,
+    modeSplit,
+    putGlobals,
+    refusal,
+    splitOutside,
+} from "./thugpro_apply.ts";
 
 const names = new Map<number, string>();
 const nm = (t: string): Name => {
@@ -268,4 +277,30 @@ test("a host option list by reference: the global's statement, put into another 
     // (already there: not added twice)
     const again = putGlobals(out, [[key, statement]], new Map());
     assert.equal(new qb.QbFile(again, "ours.qb", true).globals.length, 2);
+});
+
+// The scope split's bytes are what NeverScript's compiler writes for the same statements (checked against ns: `if
+// InNetGame { Kill name=Foo } else { Create name=Bar }` compiles to the hex below).
+test("ifCond writes the compiler's if / else", () => {
+    const got = ifCond(["InNetGame"], callOnNode("Kill", "Foo"), callOnNode("Create", "Bar"));
+    const want =
+        "471c0016e96fdaa1011696a9d6f816f981dca10716de9a8c730148150001" + "16041f297016f981dca107165573008901" + "2801";
+    assert.equal(got.toString("hex"), want);
+});
+
+test("modeSplit: career and classic keep the base, the others get the scoped one; network scope the other way", () => {
+    const a = callOnNode("Kill", "Foo");
+    const b = callOnNode("Create", "Bar");
+    assert.deepEqual(
+        modeSplit("outside career", a, b),
+        ifCond(["GameModeEquals", "is_career"], a, ifCond(["GameModeEquals", "is_classic"], a, b)),
+    );
+    assert.deepEqual(modeSplit("network games only", a, b), ifCond(["InNetGame"], b, a));
+});
+
+test("splitOutside: what a scoped entry may change", () => {
+    const e = splitOutside("AU", { created_at_start: { off: ["A"], on: ["B"] } });
+    assert.deepEqual([e.kills, e.creates], [["A"], ["B"]]);
+    assert.throws(() => splitOutside("AU", { net_presence: { present: ["A"], absent: [] } }), /can't split/);
+    assert.throws(() => splitOutside("AU", { node_values: { A: { Pos: null } } }), /only a TriggerScript/);
 });

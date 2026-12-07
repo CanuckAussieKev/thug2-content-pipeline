@@ -38,7 +38,7 @@ import { NEVER_WRITTEN, WORK } from "thug2-level-converter-core/lib/decomp.ts";
 import { findCaseless, resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { applyColEdits, applyNodeEdits, type LevelEdits } from "thug2-thugpro-compat/hand_edits.ts";
 import { nodeArray } from "thug2-thugpro-compat/thugpro_nodes.ts";
-import { type Entry, type GlobalRef, mergeEdits, type ScriptRef } from "./diff.ts";
+import { type Entry, type GlobalRef, mergeEdits, type Scope, type ScriptRef } from "./diff.ts";
 import { loadRegister, type Register } from "./register.ts";
 import { Archives, DEFAULT_GAME, DEFAULT_THUGPRO, globalStatement, LEVELS, namesOf, usedNames } from "./sources.ts";
 
@@ -149,6 +149,106 @@ export function callsBody(calls: readonly (readonly string[])[]): Buffer {
     return Buffer.concat(parts);
 }
 
+// --- scopes ------------------------------------------------------------------------------------------------------------
+// An entry with a `scope` applies only in some modes (diff.ts Entry.scope). "outside career": not in story and classic
+// mode (GameModeEquals is_career / is_classic - the modes THUG2's own goals, gaps, events and cutscenes run in); "network
+// games only": only where InNetGame is true. The script bytes below are what the compiler writes for
+//     if GameModeEquals is_career { <a> } else { if GameModeEquals is_classic { <a> } else { <b> } }
+// (offsets as it counts them: `47 <|a| + 5 * words + 6>` ... `48 <|b| + 4> 01` ... `28 01`).
+// One level takes one scope (the second collision file and the setup split are one each).
+
+const word = (w: string): Buffer => {
+    const b = Buffer.alloc(5);
+    b[0] = 0x16;
+    b.writeUInt32LE(qb.checksum(w) >>> 0, 1);
+    return b;
+};
+
+// One `if <condition words> { a } else { b }`.
+export function ifCond(condition: readonly string[], a: Buffer, b: Buffer): Buffer {
+    const length = (n: number): Buffer => {
+        const l = Buffer.alloc(2);
+        l.writeUInt16LE(n);
+        return l;
+    };
+    return Buffer.concat([
+        Buffer.from([0x47]),
+        length(a.length + 5 * condition.length + 6),
+        ...condition.map(word),
+        Buffer.from([0x01]),
+        a,
+        Buffer.from([0x48]),
+        length(b.length + 4),
+        Buffer.from([0x01]),
+        b,
+        Buffer.from([0x28, 0x01]),
+    ]);
+}
+
+// `base` where the scope doesn't apply, `scoped` where it does.
+export function modeSplit(scope: Scope, base: Buffer, scoped: Buffer): Buffer {
+    if (scope === "network games only") return ifCond(["InNetGame"], scoped, base);
+    return ifCond(["GameModeEquals", "is_career"], base, ifCond(["GameModeEquals", "is_classic"], base, scoped));
+}
+
+// A call of `name` with the caller's own parameters passed on (`name <...>`).
+export function callWithParams(name: string): Buffer {
+    return Buffer.concat([word(name), Buffer.from([0x2c, 0x01])]);
+}
+
+// `Kill name=<node>` / `Create name=<node>`.
+export function callOnNode(command: "Kill" | "Create", node: string): Buffer {
+    return Buffer.concat([word(command), word("name"), Buffer.from([0x07]), word(node), Buffer.from([0x01])]);
+}
+
+const MODE_WORDS = ["GameModeEquals", "is_career", "is_classic", "InNetGame", "Kill", "Create", "name"];
+
+// The collision file made for the scoped modes: levels\<L>\<L>_outside_career.col.xbx / <L>_network.col.xbx
+// (engine/gfx/engine_scene_sectors.cpp reads these names).
+export const SCOPE_COL: Record<Scope, string> = {
+    "outside career": "_outside_career",
+    "network games only": "_network",
+};
+
+export interface OutsideEdits {
+    kills: string[]; // nodes taken out at the start (CreatedAtStart off)
+    creates: string[]; // nodes put in (CreatedAtStart on)
+    triggers: Map<string, string | null>; // node -> THUGPRO's TriggerScript (null: none)
+    col: LevelEdits; // the collision edits (the face / object edits)
+}
+
+// What an outside-career entry's edits are made of, or an error: the node array is one array for every mode, so only
+// what a script can do at the start of the level (Kill / Create), what a trigger script can switch (the node's
+// TriggerScript, through a dispatcher) and the collision (a second file) can be split by mode.
+export function splitOutside(L: string, e: LevelEdits): OutsideEdits {
+    const unsupported = (["moved_nodes", "net_presence", "rails"] as const).filter((k) => e[k] !== undefined);
+    if (unsupported.length)
+        throw new Error(
+            `${L}: a scoped entry can't split ${unsupported.join(", ")} (the node array is the same in every mode)`,
+        );
+    const triggers = new Map<string, string | null>();
+    for (const [node, values] of Object.entries(e.node_values ?? {})) {
+        const keys = Object.keys(values);
+        if (keys.length !== 1 || keys[0] !== "TriggerScript")
+            throw new Error(
+                `${L}: a scoped entry can't split ${node}'s ${keys.join(", ")} (only a TriggerScript can be switched by mode)`,
+            );
+        const to = values.TriggerScript;
+        if (to !== null && typeof to !== "string") throw new Error(`${L}: ${node}'s TriggerScript is not a name`);
+        triggers.set(node, to ?? null);
+    }
+    return {
+        kills: e.created_at_start?.off ?? [],
+        creates: e.created_at_start?.on ?? [],
+        triggers,
+        col: {
+            ...(e.face_values ? { face_values: e.face_values } : {}),
+            ...(e.collision_removed ? { collision_removed: e.collision_removed } : {}),
+            ...(e.collision_reshaped ? { collision_reshaped: e.collision_reshaped } : {}),
+        },
+    };
+}
+
 // --- one level --------------------------------------------------------------------------------------------------------
 
 export interface LevelOutput {
@@ -165,7 +265,14 @@ export function applyLevel(
     gameLevels: Buffer,
 ): LevelOutput {
     const out: LevelOutput = { files: new Map(), levelsQb: [], report: [] };
-    const edits = mergeEdits(entries.flatMap((e) => (e.edits ? [e.edits] : [])));
+    const outsideEntries = entries.filter((e) => e.scope !== undefined);
+    const everyEntries = entries.filter((e) => e.scope === undefined);
+    const scopes = new Set(outsideEntries.map((e) => e.scope!));
+    if (scopes.size > 1)
+        throw new Error(`${L}: entries of two scopes (${[...scopes].join(", ")}): one scope per level`);
+    const scope: Scope = [...scopes][0] ?? "outside career";
+    const edits = mergeEdits(everyEntries.flatMap((e) => (e.edits ? [e.edits] : [])));
+    const outside = splitOutside(L, mergeEdits(outsideEntries.flatMap((e) => (e.edits ? [e.edits] : []))));
     const read = (name: string): Buffer => {
         const b = game.read(name);
         if (b === null) throw new Error(`THUG2: no ${name}`);
@@ -176,7 +283,29 @@ export function applyLevel(
     let nodes = read(nodesName);
     let scripts = game.read(scriptsName);
     const names = new Map<number, string>();
-    // node array
+    // node array (the trigger scripts an outside-career entry changes go through a dispatcher script: the node's
+    // TriggerScript becomes `thug2decomp_career_<node>`, which runs THUG2's script in career and the entry's outside it)
+    const dispatchers = new Map<string, { script: string; vanilla: string; thugpro: string | null }>();
+    if (outside.triggers.size) {
+        const [vanillaArray, vanillaNames] = nodeArray(nodes, nodesName);
+        for (const [k, v] of vanillaNames) names.set(k, v);
+        const own = new Map<string, QbValue | undefined>();
+        for (const n of vanillaArray)
+            if (n instanceof Struct) {
+                const name = n.get("Name");
+                if (name instanceof Name)
+                    own.set((vanillaNames.get(name.value) ?? "").toLowerCase(), n.get("TriggerScript"));
+            }
+        for (const [node, to] of outside.triggers) {
+            const was = own.get(node.toLowerCase());
+            if (!(was instanceof Name))
+                throw new Error(`${L}: ${node} has no TriggerScript of THUG2's to keep in career mode`);
+            const vanilla = vanillaNames.get(was.value);
+            if (vanilla === undefined) throw new Error(`${L}: ${node}'s TriggerScript has no name`);
+            dispatchers.set(node, { script: `thug2decomp_career_${node}`, vanilla, thugpro: to });
+            edits.node_values = { ...edits.node_values, [node]: { TriggerScript: `thug2decomp_career_${node}` } };
+        }
+    }
     if (hasNodeEdits(edits)) {
         const [array, arrayNames] = nodeArray(nodes, nodesName);
         for (const [k, v] of arrayNames) names.set(k, v);
@@ -196,11 +325,28 @@ export function applyLevel(
     const refs = new Map<string, ScriptRef>();
     for (const e of entries)
         for (const r of [...(e.replace_scripts ?? []), ...(e.scripts ?? [])]) refs.set(r.name.toLowerCase(), r);
+    // (a script an outside-career entry brings and no other entry does: THUG2's own of that name stays for career)
+    const outsideNames = new Set<string>();
+    for (const e of outsideEntries)
+        for (const r of [...(e.replace_scripts ?? []), ...(e.scripts ?? [])]) outsideNames.add(r.name.toLowerCase());
+    for (const e of everyEntries)
+        for (const r of [...(e.replace_scripts ?? []), ...(e.scripts ?? [])]) outsideNames.delete(r.name.toLowerCase());
     const inNodes: [number, Buffer][] = [];
     const items = new Map<string, GlobalRef>(); // the host options' lists (`<L>_option_items`), by reference
     for (const e of entries) for (const g of e.option_items ?? []) items.set(g.name.toLowerCase(), g);
     const inScripts: [number, Buffer][] = [];
     const nodeSpans = scriptSpans(nodes);
+    const scriptsSpans = scripts === null ? new Map<number, [number, number]>() : scriptSpans(scripts);
+    // THUG2's own script of a name, and the file it is in
+    const vanillaScript = (k: number): { bytes: Buffer; list: [number, Buffer][] } | null => {
+        const n = nodeSpans.get(k);
+        if (n) return { bytes: nodes.subarray(n[0], n[1]), list: inNodes };
+        const sp = scriptsSpans.get(k);
+        return sp && scripts !== null ? { bytes: scripts.subarray(sp[0], sp[1]), list: inScripts } : null;
+    };
+    const modeNames = (): void => {
+        for (const w of MODE_WORDS) names.set(qb.checksum(w), w);
+    };
     const known = namesOf([nodes, ...(scripts === null ? [] : [scripts])]); // (THUG2's own spellings, for a name THUGPRO's file lacks)
     for (const r of refs.values()) {
         const k = qb.checksum(r.name);
@@ -213,30 +359,91 @@ export function applyLevel(
             const text = spelled.get(u) ?? known.get(u);
             if (text !== undefined && !names.has(u)) names.set(u, text);
         }
-        (nodeSpans.has(k) ? inNodes : inScripts).push([k, bodyOf(bytes)]);
+        const mine = outsideNames.has(r.name.toLowerCase()) ? vanillaScript(k) : null;
+        if (mine) {
+            // career mode keeps THUG2's script (under another name), every other mode runs THUGPRO's
+            const kept = `thug2decomp_vanilla_${r.name}`;
+            const theirs = `thug2decomp_thugpro_${r.name}`;
+            names.set(qb.checksum(kept), kept);
+            names.set(qb.checksum(theirs), theirs);
+            modeNames();
+            mine.list.push(
+                [qb.checksum(kept), bodyOf(mine.bytes)],
+                [qb.checksum(theirs), bodyOf(bytes)],
+                [k, modeSplit(scope, callWithParams(kept), callWithParams(theirs))],
+            );
+            out.report.push(`  script ${r.name}: THUG2's in career mode, THUGPRO's outside it`);
+        } else (nodeSpans.has(k) ? inNodes : inScripts).push([k, bodyOf(bytes)]);
     }
+    // the trigger scripts an outside-career entry changes: a node's dispatcher
+    for (const [node, d] of dispatchers) {
+        const found = vanillaScript(qb.checksum(d.vanilla));
+        names.set(qb.checksum(d.script), d.script);
+        names.set(qb.checksum(d.vanilla), d.vanilla);
+        if (d.thugpro !== null) names.set(qb.checksum(d.thugpro), d.thugpro);
+        modeNames();
+        (found?.list ?? inScripts).push([
+            qb.checksum(d.script),
+            modeSplit(
+                scope,
+                callWithParams(d.vanilla),
+                d.thugpro === null ? Buffer.alloc(0) : callWithParams(d.thugpro),
+            ),
+        ]);
+        out.report.push(`  trigger of ${node}: ${d.vanilla} in career mode, ${d.thugpro ?? "none"} outside it`);
+    }
+    // the nodes an outside-career entry takes out of the level at the start (CreatedAtStart off) / puts in
+    const outsideCalls: Buffer[] = [
+        ...outside.kills.map((n) => callOnNode("Kill", n)),
+        ...outside.creates.map((n) => callOnNode("Create", n)),
+    ];
+    for (const n of [...outside.kills, ...outside.creates]) names.set(qb.checksum(n), n);
     // THUGPRO's level setup (its setup_script) and host options' state after loading
-    const setup = entries.flatMap((e) => (e.level_setup ? [e.level_setup] : []));
-    if (setup.length) {
+    const setupEntries = entries.filter((e) => e.level_setup);
+    if (setupEntries.length || outsideCalls.length) {
         const levelsQ = new qb.QbFile(gameLevels, "Levels.qb", true);
         const struct = levelsQ.globals.find(([k]) => k.value === qb.checksum(`Level_${L}`))?.[1];
         const own = struct instanceof Struct ? struct.get("setup_script") : undefined;
         const ownName = own instanceof Name ? (levelsQ.names.get(own.value) ?? `#${own.value.toString(16)}`) : null;
-        const base = setup.find((s) => s.setup_script)?.setup_script ?? ownName;
-        const options = setup.flatMap((s) => s.options ?? []);
+        const named = (n: string | null | undefined): n is string =>
+            n !== null && n !== undefined && !n.startsWith("#");
+        const everySetup = everyEntries.flatMap((e) => (e.level_setup ? [e.level_setup] : []));
+        const outsideSetup = outsideEntries.flatMap((e) => (e.level_setup ? [e.level_setup] : []));
+        const everyBase = everySetup.find((x) => x.setup_script)?.setup_script;
+        const outsideBase = outsideSetup.find((x) => x.setup_script)?.setup_script;
+        const base = everyBase ?? (outsideBase === undefined ? ownName : null); // (null: chosen by mode below)
+        const everyOptions = everySetup.flatMap((x) => x.options ?? []);
+        const outsideOptions = outsideSetup.flatMap((x) => x.options ?? []);
+        const split = outsideOptions.length > 0 || outsideCalls.length > 0 || outsideBase !== undefined;
         let target = base;
-        if (options.length) {
+        if (everyOptions.length || split) {
             target = `thug2decomp_thugpro_${L}_setup`;
-            const calls: string[][] = [];
-            if (base !== null && !base.startsWith("#")) calls.push([base]);
-            for (const o of options) calls.push([o.script, ...o.params]);
+            const first: string[][] = [];
+            if (named(base)) first.push([base]);
+            const after = everyOptions.map((o) => [o.script, ...o.params]);
+            const inCareer: string[][] = [];
+            if (outsideBase !== undefined && named(ownName)) inCareer.push([ownName]);
+            const outsideList: string[][] = [];
+            if (outsideBase !== undefined) outsideList.push([outsideBase]);
+            for (const o of outsideOptions) outsideList.push([o.script, ...o.params]);
+            const body: Buffer[] = [callsBody(first)];
+            if (split) {
+                modeNames();
+                body.push(
+                    modeSplit(scope, callsBody(inCareer), Buffer.concat([callsBody(outsideList), ...outsideCalls])),
+                );
+            }
+            body.push(callsBody(after));
             const k = qb.checksum(target);
             names.set(k, target);
-            for (const c of calls) for (const w of c) names.set(qb.checksum(w), w);
-            inScripts.push([k, callsBody(calls)]);
-            out.report.push(`  setup: ${target} = ${calls.map((c) => c.join(" ")).join("; ")}`);
+            for (const c of [...first, ...after, ...inCareer, ...outsideList])
+                for (const w of c) names.set(qb.checksum(w), w);
+            inScripts.push([k, Buffer.concat(body)]);
+            out.report.push(
+                `  setup: ${target} = ${[...first, ...after].map((c) => c.join(" ")).join("; ")}${split ? `; career mode: ${inCareer.map((c) => c.join(" ")).join("; ") || "-"}, outside it: ${[...outsideList.map((c) => c.join(" ")), ...outside.kills.map((n) => `Kill ${n}`), ...outside.creates.map((n) => `Create ${n}`)].join("; ")}` : ""}`,
+            );
         }
-        if (target !== null && !target.startsWith("#")) {
+        if (named(target)) {
             out.levelsQb.push([qb.checksum("setup_script"), new Name(qb.checksum(target))]);
             names.set(qb.checksum(target), target);
             out.report.push(`  Levels.qb: Level_${L} setup_script = ${target}`);
@@ -276,7 +483,7 @@ export function applyLevel(
     if (inScripts.length && scripts !== null) out.files.set(scriptsName, scripts);
     // collision and scene
     const geometry = entries.flatMap((e) => e.geometry ?? []);
-    if (hasColEdits(edits) || geometry.length) {
+    if (hasColEdits(edits) || geometry.length || hasColEdits(outside.col)) {
         const colName = `levels\\${L}\\${L}.col.xbx`;
         let [col, lines] = applyColEdits(thug2Col.readCol(read(colName), colName), edits, L);
         out.report.push(...lines.map((l) => l.replace("THUGPRO hand edits", "collision")));
@@ -317,6 +524,15 @@ export function applyLevel(
             }
         }
         out.files.set(colName, thug2Col.writeCol(col));
+        if (hasColEdits(outside.col)) {
+            // the collision outside career mode: the engine loads this file in place of the level's when the game mode
+            // isn't story or classic (WorldScene::load_collision_file); career mode keeps the file above
+            const [variant, variantLines] = applyColEdits(col, outside.col, L);
+            out.report.push(
+                ...variantLines.map((l) => l.replace("THUGPRO hand edits", "collision outside career mode")),
+            );
+            out.files.set(`levels\\${L}\\${L}${SCOPE_COL[scope]}.col.xbx`, thug2Col.writeCol(variant));
+        }
         if (scene) out.files.set(`levels\\${L}\\${L}.scn.xbx`, thug2Scene.writeScene(scene));
     }
     return out;
