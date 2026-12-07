@@ -94,6 +94,7 @@ import * as loadingArtGames from "./loading_art_games.ts"; // (the ported levels
 import * as loadingSelect from "./loading_select.ts"; // (every level's loading screen = its level select picture)
 import { mainMenuScripts, PrxScripts } from "./main_menu.ts"; // (the standard main menu's scripts, made from the game's)
 import * as netLevels from "./net_levels.ts"; // (the online level table: net_levels.txt)
+import * as netValues from "./net_values.ts"; // (the script values only the overlay has: net_values.txt)
 import { addPhotoMenu } from "./photo_menu.ts"; // (the pause menu's PHOTO MODE: the game's src/devtools/photo_mode.h)
 import * as scenicArt from "./scenic_art.ts"; // (pictures of the levels themselves, filtered, in place of the crops)
 
@@ -1363,6 +1364,16 @@ async function main(): Promise<number> {
                 netLevels.netLevels(sectionList, selectText, levelsWithShop, out, thugproLevelLoads("thugpro")),
             ),
         );
+        // And the script values only the overlay has (net_values.ts): what the game never sends to THUG2's and
+        // THUGPRO's players.
+        const gamePre = path.join(game, "Data", "pre");
+        const gameQbs = fs.existsSync(gamePre)
+            ? fs
+                  .readdirSync(gamePre)
+                  .filter((name) => /\.prx$/i.test(name))
+                  .flatMap((name) => [...prxFiles(path.join(gamePre, name)).values()])
+            : [];
+        print(netValues.writeNetValues(out, gameQbs, path.join(game, "Data", "scripts")));
     } finally {
         fs.rmSync(work, { recursive: true, force: true });
     }
