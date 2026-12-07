@@ -74,6 +74,7 @@ import {
     writeText,
 } from "thug2-level-converter-core/lib/text.ts";
 import { applyTextEdits, CAR_SCRIPTS, DRIVING_EDITS } from "thug2-thug1-level-converter/thug1_levels/driving.ts"; // (PC-THUG1-22, Anteara Mod's copy)
+import { thugproLevelLoads } from "thug2-thugpro-compat/thugpro/online_levels.ts"; // (TP-R14: the levels THUGPRO plays online)
 import * as hdUi from "../hd_textures/ui.ts"; // (--hd-ui: the menus' images and fonts upscaled)
 import { PIPELINE } from "../pipeline.ts";
 import * as propPacks from "../prop_packs/prop_packs.ts"; // (the level editor's prop packs, copied back in)
@@ -92,6 +93,7 @@ import { countOf, replaceFirst } from "./level_select.ts";
 import * as loadingArtGames from "./loading_art_games.ts"; // (the ported levels' own loading pictures)
 import * as loadingSelect from "./loading_select.ts"; // (every level's loading screen = its level select picture)
 import { mainMenuScripts, PrxScripts } from "./main_menu.ts"; // (the standard main menu's scripts, made from the game's)
+import * as netLevels from "./net_levels.ts"; // (the online level table: net_levels.txt)
 import { addPhotoMenu } from "./photo_menu.ts"; // (the pause menu's PHOTO MODE: the game's src/devtools/photo_mode.h)
 import * as scenicArt from "./scenic_art.ts"; // (pictures of the levels themselves, filtered, in place of the crops)
 
@@ -1354,6 +1356,13 @@ async function main(): Promise<number> {
         // in the overlay made again.
         const props = propPacks.sync(game, out);
         if (props) print(`prop packs: ${props} file(s) copied from ${propPacks.PROPS_FOLDER}`);
+        // Last: the online level table (net_levels.ts) - every level's files are in the overlay now (the fingerprints).
+        print(
+            netLevels.writeNetLevels(
+                out,
+                netLevels.netLevels(sectionList, selectText, levelsWithShop, out, thugproLevelLoads("thugpro")),
+            ),
+        );
     } finally {
         fs.rmSync(work, { recursive: true, force: true });
     }

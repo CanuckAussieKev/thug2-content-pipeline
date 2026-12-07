@@ -1441,6 +1441,32 @@ export function editLevelSelect(text: string, sectionList: readonly Section[]): 
         "level_select_menu_add_item's sign",
     );
 
+    // Online: a level not every player in the session can play (the game's level gate - NetLevelGate, src/game/online/
+    // level_gate.h - true everywhere else) is listed with the locked sign; choosing it shows why
+    // (level_select_net_refused, below - NetLevelGate gives the words as net_gate_reason).
+    text = replaceOnce(
+        text,
+        "\n    <pad_choose_script> = level_select_valid_choice \n",
+        "\n    <pad_choose_script> = level_select_valid_choice \n" +
+            "    if GotParam level {\n" +
+            "        if ! NetLevelGate level=<level> {\n" +
+            "            <pad_choose_script> = level_select_net_refused \n" +
+            "            sign_texture = sign_locked \n" +
+            "        } \n" +
+            "    } \n",
+        "level_select_menu_add_item's choice",
+    );
+    text = replaceOnce(
+        text,
+        "\nscript level_select_invalid_choice {\n",
+        "\nscript level_select_net_refused {\n" +
+            "    generic_menu_pad_back_sound \n" +
+            "    create_panel_message id=level_select_net_refused text=<net_gate_reason> pos=(320.0, 400.0) time=3000 \n" +
+            "} \n" +
+            "script level_select_invalid_choice {\n",
+        "level_select_invalid_choice",
+    );
+
     // level_select_change_level: the game told which was chosen - the edited copy or the level as shipped.
     text = replaceOnce(
         text,
