@@ -90,6 +90,10 @@ export interface Entry {
     replace_scripts?: ScriptRef[]; // scripts of THUG2's level THUGPRO's file replaces (by reference)
     geometry?: GeometryRef[];
     option_items?: GlobalRef[]; // the level's host option list (`<L>_option_items`), by reference
+    // THUGPRO's `<L>_LevelChanges` array, by reference, in the level's scripts file: our engine runs it at a network
+    // game's start as THUGPRO's start does (game/online/thugpro_peer.cpp run_level_changes) - its replace_script entries
+    // also make their node again there, which a node's TriggerScript edit alone doesn't (BA's Maremagnum pieces)
+    level_changes?: GlobalRef[];
     level_setup?: {
         setup_script?: string;
         options?: { script: string; params: string[] }[];
@@ -722,6 +726,7 @@ export interface LevelReport {
     collision: { ours: number; theirs: number; changes: ColChange[] } | null;
     scene: (ScnChanges & { ours: number; theirs: number }) | null;
     levelChanges: LevelChange[];
+    levelChangesRef?: GlobalRef; // the level's <L>_LevelChanges global, where a level file of THUGPRO's holds it
     options: {
         desc: string;
         flag: string;
@@ -861,8 +866,16 @@ export function compareLevel(
         report.sources[`extra ${entry}`] = archive;
         const q = new qb.QbFile(data, entry, true);
         for (const [k, v] of q.globals) {
-            if (k.value === qb.checksum(changeKey) && Array.isArray(v))
+            if (k.value === qb.checksum(changeKey) && Array.isArray(v)) {
                 report.levelChanges.push(...levelChanges(v, names, `${archive}: ${entry}`));
+                const statement = globalStatement(data, k.value);
+                if (statement !== null)
+                    report.levelChangesRef = {
+                        name: changeKey,
+                        from: `${archive}: ${entry}`,
+                        crc: crc32(statement) >>> 0,
+                    };
+            }
         }
         scanOptions(data, entry, `${archive}: ${entry}`);
     }

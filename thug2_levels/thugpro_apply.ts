@@ -350,6 +350,9 @@ export function applyLevel(
     const inNodes: [number, Buffer][] = [];
     const items = new Map<string, GlobalRef>(); // the host options' lists (`<L>_option_items`), by reference
     for (const e of entries) for (const g of e.option_items ?? []) items.set(g.name.toLowerCase(), g);
+    // (THUGPRO's <L>_LevelChanges, by reference: run at a network game's start by our engine - diff.ts Entry.level_changes)
+    const changes = new Map<string, GlobalRef>();
+    for (const e of entries) for (const g of e.level_changes ?? []) changes.set(g.name.toLowerCase(), g);
     const inScripts: [number, Buffer][] = [];
     const nodeSpans = scriptSpans(nodes);
     const scriptsSpans = scripts === null ? new Map<number, [number, number]>() : scriptSpans(scripts);
@@ -465,9 +468,10 @@ export function applyLevel(
             out.report.push(`  Levels.qb: Level_${L} setup_script = ${target}`);
         }
     }
-    // the host options' list: THUGPRO's global, appended to the level's scripts file (names as its file spells them)
+    // the host options' list and the level changes: THUGPRO's globals, appended to the level's scripts file (names as
+    // its file spells them)
     const globals: [number, Buffer][] = [];
-    for (const g of items.values()) {
+    for (const g of [...items.values(), ...changes.values()]) {
         const data = thugpro.file(g.from);
         const statement = data === null ? null : globalStatement(data, qb.checksum(g.name));
         if (data === null || statement === null) throw new Error(`THUGPRO's ${g.from} has no ${g.name}`);
@@ -483,9 +487,14 @@ export function applyLevel(
     if (globals.length) {
         if (scripts === null) throw new Error(`THUG2: no ${scriptsName} for THUGPRO's host options`);
         scripts = putGlobals(scripts, globals, names);
-        out.report.push(
-            `  host options: ${[...items.values()].map((g) => g.name).join(", ")} (THUGPRO's, by reference)`,
-        );
+        if (items.size)
+            out.report.push(
+                `  host options: ${[...items.values()].map((g) => g.name).join(", ")} (THUGPRO's, by reference)`,
+            );
+        if (changes.size)
+            out.report.push(
+                `  level changes: ${[...changes.values()].map((g) => g.name).join(", ")} (THUGPRO's, by reference: run at a network game's start)`,
+            );
         out.files.set(scriptsName, scripts);
     }
     if (inNodes.length) nodes = putScripts(nodes, inNodes, names);

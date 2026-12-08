@@ -226,6 +226,9 @@ export function levelEntries(r: LevelReport, thug2Nodes: Buffer): Entry[] {
                 ),
             ),
             scripts,
+            // (THUGPRO's replace_script also makes the node again at the start - in a network game ours does too: the
+            // array by reference, run by the engine there; round TPFIX2)
+            ...(r.levelChangesRef ? { level_changes: [r.levelChangesRef] } : {}),
         });
     }
     const kills = r.levelChanges.filter((c) => c.action === "kill");
