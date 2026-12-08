@@ -37,6 +37,7 @@ import { isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib
 import { NEVER_WRITTEN, WORK } from "thug2-level-converter-core/lib/decomp.ts";
 import { findCaseless, resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { applyColEdits, applyNodeEdits, type LevelEdits } from "thug2-thugpro-compat/hand_edits.ts";
+import type * as compat from "thug2-thugpro-compat/profile.ts";
 import { nodeArray } from "thug2-thugpro-compat/thugpro_nodes.ts";
 import { type Entry, type GlobalRef, mergeEdits, type ScriptRef } from "./diff.ts";
 import { loadRegister, type Register } from "./register.ts";
@@ -388,8 +389,13 @@ export function install(
 }
 
 // For make_menu_level.ts: the register's switched-on entries into the overlay it has just made.
-export function installEnabled(gameDir: string, overlay: string, thugproDir = DEFAULT_THUGPRO): string[] {
-    const reg = loadRegister();
+export function installEnabled(
+    gameDir: string,
+    overlay: string,
+    thugproDir = DEFAULT_THUGPRO,
+    profile: compat.ProfileName = "thugpro", // none: no entries (make_menu_level.ts --compat none)
+): string[] {
+    const reg = loadRegister(profile);
     if (reg === null) return ["THUG2 levels as THUGPRO's (TP-42): no register"];
     const entries = chooseEntries(reg, undefined);
     if (!entries.length)
