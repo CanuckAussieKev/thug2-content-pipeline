@@ -94,7 +94,7 @@ import * as scenicArt from "./scenic_art.ts"; // (pictures of the levels themsel
 import * as thugproNet from "./thugpro_net.ts"; // (THUGPRO's host flags and host scripts: TP-R17)
 
 const USAGE =
-    "usage: make_menu_level.ts [--game GAME] [--out OUT] [--ns NS] [--hd-ui 2|4] [--hd-ui-model M] [--frontend-fonts DIR] [--scenic-style a|b|c|off] [--art-choices FILE]";
+    "usage: make_menu_level.ts [--game GAME] [--out OUT] [--ns NS] [--hd-ui 2|4] [--hd-ui-model M] [--frontend-fonts DIR] [--scenic-style a|b|c|off] [--art-choices FILE] [--compat thugpro|none]";
 
 // Anteara Mod (the anteara-mod repository, the decomp's submodule tools/anteara) is optional: without it the
 // overlay is made without its anteara\ folder. (AntearaMod: the part of its anteara.ts this uses.)
@@ -915,6 +915,7 @@ async function main(): Promise<number> {
             ns: { type: "string" }, // NeverScript's ns (default: found - npx thug2-neverscript where / fetch)
             "hd-ui": { type: "string" }, // 2 or 4: the menus' images and fonts upscaled (tools/pipeline/hd_textures/ui.ts)
             "hd-ui-model": { type: "string" },
+            compat: { type: "string", default: "thugpro" }, // none: THUG2's own levels without THUGPRO's edits (TP-42)
             "hd-ui-loading-model": { type: "string" }, // the loading screens only (default: the same)
             "art-choices": { type: "string" }, // the level select's picture choices (thug2-decomp-art.txt: Q / E), baked in as the art
             "scenic-style": { type: "string", default: "a" }, // the scenic art's filter (scenic_art.ts STYLES), off: the crops
@@ -1349,7 +1350,13 @@ async function main(): Promise<number> {
 
         // THUGPRO's changes to THUG2's own levels that the user switched on (tools/pipeline/thug2_levels, register TP-42 -
         // thug2-thugpro-compat/thugpro/thug2_levels.json; none by default): their changed level files into this overlay.
-        for (const line of thug2Levels.installEnabled(game, out)) print(line);
+        for (const line of thug2Levels.installEnabled(
+            game,
+            out,
+            undefined,
+            values.compat === "none" ? "none" : "thugpro",
+        ))
+            print(line);
 
         // Last (the level select's signs written above are upscaled too): the menus' images and fonts, with --hd-ui.
         if (hdScale) {
