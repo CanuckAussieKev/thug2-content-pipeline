@@ -10,7 +10,7 @@ import { checksum, Name, type QbValue, Struct, Vector } from "thug2-level-conver
 import { encodeValue, scriptSpans } from "thug2-level-converter-core/level_port/qb_write.ts";
 import type * as thug2Col from "thug2-level-converter-core/level_port/thug2_col.ts";
 import { Float } from "thug2-level-converter-core/lib/numbers.ts";
-import { type Context, colChanges, KLASSES, mergeEdits, nodeChanges, sameValue } from "./diff.ts";
+import { type Context, colChanges, type Entry, KLASSES, mergeEdits, nodeChanges, sameValue } from "./diff.ts";
 import { loadRegister } from "./register.ts";
 import { globalStatement } from "./sources.ts";
 import {
@@ -18,6 +18,7 @@ import {
     callsBody,
     chooseEntries,
     ifCond,
+    keptEdits,
     modeSplit,
     putGlobals,
     refusal,
@@ -303,4 +304,16 @@ test("splitOutside: what a scoped entry may change", () => {
     assert.deepEqual([e.kills, e.creates], [["A"], ["B"]]);
     assert.throws(() => splitOutside("AU", { net_presence: { present: ["A"], absent: [] } }), /can't split/);
     assert.throws(() => splitOutside("AU", { node_values: { A: { Pos: null } } }), /only a TriggerScript/);
+});
+
+test("keptEdits: an entry's original_objects keep the original game's collision", () => {
+    const e = {
+        id: "T2-XX-1",
+        edits: { collision_removed: { A: { faces: 4, remove: [2, 3] }, b: { faces: 4, remove: [3] } } },
+        original_objects: ["B"],
+    } as unknown as Entry;
+    assert.deepEqual(keptEdits(e), [{ collision_removed: { A: { faces: 4, remove: [2, 3] } } }]);
+    assert.deepEqual(keptEdits({ ...e, original_objects: ["a", "B"] } as Entry), [{}]);
+    const { original_objects: _, ...plain } = e;
+    assert.deepEqual(keptEdits(plain as Entry), [e.edits]);
 });

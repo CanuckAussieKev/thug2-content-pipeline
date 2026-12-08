@@ -249,6 +249,22 @@ export function splitOutside(L: string, e: LevelEdits): OutsideEdits {
     };
 }
 
+// An entry's edits without the collision of its `original_objects` (kept as the original game's in every mode).
+export function keptEdits(e: Entry): LevelEdits[] {
+    if (!e.edits) return [];
+    const keep = new Set((e.original_objects ?? []).map((o) => o.toLowerCase()));
+    if (!keep.size) return [e.edits];
+    const without = <T>(m: Record<string, T> | undefined): Record<string, T> | undefined =>
+        m && Object.fromEntries(Object.entries(m).filter(([k]) => !keep.has(k.toLowerCase())));
+    const out: LevelEdits = { ...e.edits };
+    for (const k of ["face_values", "collision_removed", "collision_reshaped"] as const) {
+        const v = without(e.edits[k] as Record<string, unknown> | undefined);
+        if (v && Object.keys(v).length) (out as Record<string, unknown>)[k] = v;
+        else delete (out as Record<string, unknown>)[k];
+    }
+    return [out];
+}
+
 // --- one level --------------------------------------------------------------------------------------------------------
 
 export interface LevelOutput {
@@ -271,8 +287,8 @@ export function applyLevel(
     if (scopes.size > 1)
         throw new Error(`${L}: entries of two scopes (${[...scopes].join(", ")}): one scope per level`);
     const scope: Scope = [...scopes][0] ?? "outside career";
-    const edits = mergeEdits(everyEntries.flatMap((e) => (e.edits ? [e.edits] : [])));
-    const outside = splitOutside(L, mergeEdits(outsideEntries.flatMap((e) => (e.edits ? [e.edits] : []))));
+    const edits = mergeEdits(everyEntries.flatMap(keptEdits));
+    const outside = splitOutside(L, mergeEdits(outsideEntries.flatMap(keptEdits)));
     const read = (name: string): Buffer => {
         const b = game.read(name);
         if (b === null) throw new Error(`THUG2: no ${name}`);

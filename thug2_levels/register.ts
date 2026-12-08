@@ -447,7 +447,7 @@ function crcOf(b: Buffer): number {
     return crc32(b) >>> 0;
 }
 
-// Keep each entry's `enabled` and `scope` across a re-extraction (the same level, kind, what and first node).
+// Keep each entry's `enabled`, `scope`, `original_objects` and hand-written `note` across a re-extraction (the same level, kind, what and first node).
 export function carryEnabled(fresh: Entry[], old: readonly Entry[] | undefined): void {
     if (!old) return;
     const key = (e: Entry): string => `${e.kind}|${e.what}|${e.class}|${e.nodes?.[0] ?? e.description.slice(0, 60)}`;
@@ -458,5 +458,19 @@ export function carryEnabled(fresh: Entry[], old: readonly Entry[] | undefined):
     for (const e of fresh) {
         const c = scope.get(key(e));
         if (c !== undefined) e.scope = c;
+    }
+    // (likewise the objects kept as the original: a judgement on what the edit does, not THUGPRO's data)
+    const original = new Map(
+        old.filter((e) => e.original_objects !== undefined).map((e) => [key(e), e.original_objects]),
+    );
+    for (const e of fresh) {
+        const o = original.get(key(e));
+        if (o !== undefined) e.original_objects = o;
+    }
+    // (and a note written by hand where the extraction makes none: the reason for a scope / original_objects)
+    const note = new Map(old.filter((e) => e.note !== undefined).map((e) => [key(e), e.note]));
+    for (const e of fresh) {
+        const n = note.get(key(e));
+        if (n !== undefined && e.note === undefined) e.note = n;
     }
 }
