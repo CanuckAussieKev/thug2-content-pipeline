@@ -90,6 +90,7 @@ import { mainMenuScripts, PrxScripts } from "./main_menu.ts"; // (the standard m
 import * as netLevels from "./net_levels.ts"; // (the online level table: net_levels.txt)
 import * as netValues from "./net_values.ts"; // (the script values only the overlay has: net_values.txt)
 import { addPhotoMenu } from "./photo_menu.ts"; // (the pause menu's PHOTO MODE: the game's src/devtools/photo_mode.h)
+import * as portedCareers from "./ported_careers.ts"; // (the ported careers: <staging>/careers/*.json)
 import * as scenicArt from "./scenic_art.ts"; // (pictures of the levels themselves, filtered, in place of the crops)
 import * as thugproNet from "./thugpro_net.ts"; // (THUGPRO's host flags and host scripts: TP-R17)
 
@@ -1012,6 +1013,8 @@ async function main(): Promise<number> {
 
         // Always: the playable skate shop; and the converted levels when the converters have made them.
         const ported = portedLevels.loadManifest(game);
+        // The ported careers (ported_careers.ts): none converted - the files below as before.
+        const careers = portedCareers.loadCareers(game);
 
         // The ported levels' own games' loading pictures (loading_art.ts): images\loadscrn_<game>_<level>.img.xbx, named
         // in their loading_screen (so also in levels.json's art, and picked up by the --hd-ui loading screens).
@@ -1114,6 +1117,7 @@ async function main(): Promise<number> {
         const overlayLevels = (text: string): string => {
             text = addSkateshopLevel(text);
             text = ported ? portedLevels.addToLevels(text, ported) : text;
+            text = portedCareers.addToLevels(text, careers);
             return loadingArt ? loadingArtGames.applyLoadingScreens(text, loadingArt.art) : text;
         };
         let levelsWithShop = overlayLevels(levels);
@@ -1130,6 +1134,14 @@ async function main(): Promise<number> {
             );
         }
         write(levelsWithShop, "scripts/game/Levels.qb");
+        const overlayGameModes = (text: string): string => portedCareers.addToGameModes(text, careers);
+        if (careers.length) {
+            write(
+                overlayGameModes(decompile(prxFile(qbScripts, portedCareers.GAME_MODES_QB), "gamemode.qb")),
+                portedCareers.GAME_MODES_QB,
+            );
+            print(`Ported careers: ${careers.map((c) => `${c.id} (${c.levels.length} levels)`).join(", ")}`);
+        }
         write(skateshopNodes(shop), "levels/skateshop/skateshop.qb");
         // The level select in sections, one per game, with stars and signs for our levels (level_select.ts).
         const byGame = new Map<string, portedLevels.Manifest>();
@@ -1302,7 +1314,7 @@ async function main(): Promise<number> {
         // new_frontend is on).
         const archived = new PrxScripts([prxFiles(qbScripts), prxFiles(menuScripts)], tool, work);
         write(
-            addNewFrontendMain(standardMainMenu(frontEnd, archived)),
+            portedCareers.addToFrontEnd(addNewFrontendMain(standardMainMenu(frontEnd, archived)), careers),
             "front_end/levels/mainmenu/mainmenu_scripts.qb",
         );
 
@@ -1324,6 +1336,7 @@ async function main(): Promise<number> {
                     tool,
                     new Map([
                         ["scripts\\game\\levels.qb", overlayLevels],
+                        [portedCareers.GAME_MODES_QB, overlayGameModes],
                         ["scripts\\game\\menu\\gamemenu_levelselect.qb", overlaySelect],
                         ["scripts\\game\\menu\\sprites.qb", overlaySprites],
                         [
