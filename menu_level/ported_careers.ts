@@ -27,8 +27,13 @@ export const CLASSIC_MENU_QB = "scripts\\game\\menu\\classic_mode_menu.qb";
 export const CAREER_MODE = "portedcareer";
 export const CLASSIC_MODE = "portedclassic";
 
-// An unlock rule's part: spend goal points, or N goals won in the listed levels (CAREER3's R1).
-export type Part = { kind: "points"; points: number } | { kind: "goals"; goals: number; from: string[] };
+// An unlock rule's part: spend goal points, N goals won in the listed levels (CAREER3's R1), or the listed levels open
+// (THPS4's PreReq_flags: Kona after San Francisco and Alcatraz - CAREER4c). In an `all` rule a points part makes the
+// level buyable once every other part holds.
+export type Part =
+    | { kind: "points"; points: number }
+    | { kind: "goals"; goals: number; from: string[] }
+    | { kind: "levels_open"; levels: string[] };
 export type Unlock = { kind: "start" } | Part | { kind: "all"; of: Part[] } | { kind: "none"; reason: string };
 
 export interface CareerLevel {
@@ -77,6 +82,14 @@ function checkCareer(career: Career, file: string): void {
         for (const name of named) {
             if (!NAME.test(name)) bad(`"${name}" isn't a script name`);
         }
+        const parts = level.unlock.kind === "all" ? level.unlock.of : [level.unlock];
+        for (const part of parts) {
+            if (part.kind !== "levels_open") continue;
+            for (const l of part.levels) {
+                if (!career.levels.some((other) => other.level === l && other !== level))
+                    bad(`${level.level}: levels_open names "${l}", not another level of the career`);
+            }
+        }
     }
 }
 
@@ -108,6 +121,7 @@ function quoted(text: string): string {
 
 function partText(part: Part): string {
     if (part.kind === "points") return `unlock=points points=${part.points}`;
+    if (part.kind === "levels_open") return `unlock=levels_open open_levels=[${part.levels.map(quoted).join(" ")}]`;
     return `unlock=goals goals_needed=${part.goals} from=[${part.from.map(quoted).join(" ")}]`;
 }
 
@@ -141,6 +155,8 @@ export function careersGlobal(careers: readonly Career[]): string {
         lines.push("    ]}");
     }
     lines.push("]");
+    // (the level's start goal while its level is up: activated again by classic's retry - ported_career_retry)
+    lines.push("ported_career_level_start_goal = none");
     return `${lines.join("\n")}\n`;
 }
 
@@ -208,11 +224,22 @@ script ported_career_level_goals {
         printf "ported career: the level's goals"
         <goals_script>
     }
+    change ported_career_level_start_goal=none
     if StructureContains structure=<level_info> start_goal {
+        change ported_career_level_start_goal=(<level_info>.start_goal)
         SpawnScript ported_career_start_goal params={goal=(<level_info>.start_goal)}
     }
 }
+script ported_career_retry {
+    if (ported_career_level_start_goal = none) {
+        return
+    }
+    SpawnScript ported_career_start_goal params={goal=ported_career_level_start_goal after_retry}
+}
 script ported_career_start_goal {
+    if GotParam after_retry {
+        wait 2 gameframes
+    }
     while {
         if SkaterExists skater=0 {
             break
@@ -267,6 +294,10 @@ script ported_career_rule_holds {
         }
         return holds=0
     }
+    if (<unlock> = levels_open) {
+        ported_career_levels_open levels=<levels> open_levels=<open_levels>
+        return holds=<holds>
+    }
     if (<unlock> = all) {
         GetArraySize <parts>
         num_parts = <array_size>
@@ -281,6 +312,52 @@ script ported_career_rule_holds {
         return holds=1
     }
     return holds=0
+}
+script ported_career_levels_open {
+    GetArraySize <open_levels>
+    num_open = <array_size>
+    GetArraySize <levels>
+    num_levels = <array_size>
+    o = 0
+    while {
+        l = 0
+        while {
+            if ((<levels> [<l>].level) = (<open_levels> [<o>])) {
+                ported_career_level_open levels=<levels> (<levels> [<l>])
+                if (<open> = 0) {
+                    return holds=0
+                }
+            }
+            l = (<l> + 1)
+        } repeat <num_levels>
+        o = (<o> + 1)
+    } repeat <num_open>
+    return holds=1
+}
+script ported_career_price {
+    if (<unlock> = points) {
+        return price=<points>
+    }
+    if (<unlock> = all) {
+        price = 0
+        GetArraySize <parts>
+        num_parts = <array_size>
+        p = 0
+        while {
+            part = (<parts> [<p>])
+            if ((<part>.unlock) = points) {
+                price = (<part>.points)
+            } else {
+                ported_career_rule_holds levels=<levels> <part>
+                if (<holds> = 0) {
+                    return price=0
+                }
+            }
+            p = (<p> + 1)
+        } repeat <num_parts>
+        return price=<price>
+    }
+    return price=0
 }
 script ported_career_level_open {
     if PortedCareer_GetFlag flag=<flag> {
@@ -397,12 +474,30 @@ export function addToGameModes(text: string, careers: readonly Career[]): string
 // flags GAME_CLASSIC_UNLOCKED_* / GAME_COMPLETED_CLASSIC_*, UnlockOldTHPSLevel) - nothing of a ported career goes
 // there: it returns at once in a ported career (portedclassic has is_classic too).
 const CLASSIC_ANCHOR = "script CheckClassicAdvancementStatus {\n";
+const HIGH_SCORES_ANCHOR = "script classic_mode_do_high_scores {\n";
+const HIGH_SCORES_GATE =
+    "    if GameModeEquals is_ported_career {\n        gamemode_end_run_maybe_save\n        return\n    }\n";
+const RETRY_ANCHOR = /^ {4}change ParseNodeArrayIgnoreGaps=1 *\n {4}retry *\n/gm;
+const RETRY_HOOK = "    if GameModeEquals is_ported_career {\n        ported_career_retry\n    }\n";
 export function addToClassicMenu(text: string, careers: readonly Career[]): string {
     if (!careers.length) return text;
     if (countOf(text, CLASSIC_ANCHOR) !== 1)
         exitWith("classic_mode_menu.qb: CheckClassicAdvancementStatus not found once");
     const gate = "    if GameModeEquals is_ported_career {\n        return\n    }\n";
-    return replaceFirst(text, CLASSIC_ANCHOR, CLASSIC_ANCHOR + gate);
+    text = replaceFirst(text, CLASSIC_ANCHOR, CLASSIC_ANCHOR + gate);
+    // (CAREER3's R4b: THPS3 starts a competition level's competition again on every run - StartRunScript ->
+    // CompIntroSequence -; classic's retry deactivates every goal and restarts the run without reloading the level, so
+    // a ported career's start goal is activated again after it)
+    // (and the end of a run writes nothing of THUG2's: classic_mode_do_high_scores' UpdateRecords puts the run's scores
+    // into THUG2's records - highscores::game_records, saved with THUG2's options (save_contents.cpp
+    // write_global_info) - and its stats menu spends THUG2's skater's stat points; a ported career's run goes straight
+    // to the end-run menu)
+    if (countOf(text, HIGH_SCORES_ANCHOR) !== 1)
+        exitWith("classic_mode_menu.qb: classic_mode_do_high_scores not found once");
+    text = replaceFirst(text, HIGH_SCORES_ANCHOR, HIGH_SCORES_ANCHOR + HIGH_SCORES_GATE);
+    const retryAt = [...text.matchAll(RETRY_ANCHOR)];
+    if (retryAt.length !== 1) exitWith("classic_mode_menu.qb: classic_mode_retry's retry not found once");
+    return text.slice(0, retryAt[0]!.index) + RETRY_HOOK + text.slice(retryAt[0]!.index);
 }
 
 // The front end (the new front end's main menu scripts): the CAREER menu's items and each career's level list.
@@ -467,10 +562,11 @@ script ported_career_level_item {
         add_roundbar_menu_item text=<item_text> pad_choose_script=ported_career_play pad_choose_params={level=<load_script>}
         return
     }
-    if (<unlock> = points) {
-        FormatText TextName=item_text "%t  LOCKED - %p POINTS" t=<title> p=<points>
-        if GoalManager_HasGoalPoints <points> {
-            add_roundbar_menu_item text=<item_text> pad_choose_script=ported_career_unlock pad_choose_params={career=<career> flag=<flag> points=<points>}
+    ported_career_price <...>
+    if (<price> > 0) {
+        FormatText TextName=item_text "%t  LOCKED - %p POINTS" t=<title> p=<price>
+        if GoalManager_HasGoalPoints <price> {
+            add_roundbar_menu_item text=<item_text> pad_choose_script=ported_career_unlock pad_choose_params={career=<career> flag=<flag> points=<price>}
         } else {
             add_roundbar_menu_item text=<item_text> not_focusable
         }

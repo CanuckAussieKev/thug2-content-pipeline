@@ -75,7 +75,15 @@ const GAME_MODES = [
     "",
 ].join("\n");
 
-const CLASSIC = `script CheckClassicAdvancementStatus {
+const CLASSIC = `script classic_mode_retry {
+    change classic_mode_skip_intro=1 
+    change ParseNodeArrayIgnoreGaps=1 
+    retry 
+}
+script classic_mode_do_high_scores {
+    UpdateRecords 
+}
+script CheckClassicAdvancementStatus {
     if ! GameModeEquals is_classic {
         return
     }
@@ -129,13 +137,54 @@ test("unlock rules as the scripts read them (CAREER3's R1), points none and clas
     assert.match(global, /per_goal=0 mode=portedclassic /);
 });
 
+test("levels_open: THPS4's PreReq_flags as a part of an all rule with the points price (CAREER4c)", () => {
+    // (THPS4 gamemenu.qb level_select_menu_level_info: Kona costs 8 points once SF and Alcatraz are open)
+    assert.equal(
+        unlockText({
+            kind: "all",
+            of: [
+                { kind: "levels_open", levels: ["sf2", "alc"] },
+                { kind: "points", points: 8 },
+            ],
+        }),
+        'unlock=all parts=[{unlock=levels_open open_levels=["sf2" "alc"]} {unlock=points points=8}]',
+    );
+    // the menu prices an all rule by its points part once its other parts hold; a goal win never opens one with a price
+    const levels = addToLevels(LEVELS, [CAREER]);
+    assert.match(levels, /script ported_career_price \{/);
+    assert.match(levels, /script ported_career_levels_open \{/);
+    const text = addToFrontEnd(FRONT_END, [CAREER]);
+    assert.match(text, /ported_career_price <\.\.\.>\n {4}if \(<price> > 0\) \{/);
+});
+
 test("classic's advancement returns at once in a ported career (R3)", () => {
     const text = addToClassicMenu(CLASSIC, [CAREER]);
     assert.ok(
-        text.startsWith(
+        text.includes(
             "script CheckClassicAdvancementStatus {\n    if GameModeEquals is_ported_career {\n        return\n    }\n",
         ),
     );
+});
+
+test("classic's retry activates a ported career's start goal again (R4b)", () => {
+    // (classic_mode_menu.qb classic_mode_retry, as the game's file decompiles: statements end with a space)
+    const text = addToClassicMenu(CLASSIC, [CAREER]);
+    assert.ok(
+        text.includes(
+            "    if GameModeEquals is_ported_career {\n        ported_career_retry\n    }\n" +
+                "    change ParseNodeArrayIgnoreGaps=1 \n    retry \n",
+        ),
+    );
+    assert.ok(
+        text.includes(
+            "script classic_mode_do_high_scores {\n    if GameModeEquals is_ported_career {\n" +
+                "        gamemode_end_run_maybe_save\n        return\n    }\n    UpdateRecords \n",
+        ),
+    );
+    const levels = addToLevels(LEVELS, [CAREER]);
+    assert.match(levels, /\nported_career_level_start_goal = none\n/);
+    assert.match(levels, /change ported_career_level_start_goal=\(<level_info>\.start_goal\)/);
+    assert.match(levels, /script ported_career_retry \{/);
 });
 
 test("game modes: the entries, mode_portedcareer from mode_career, mode_portedclassic from mode_classic", () => {
