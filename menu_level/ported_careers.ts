@@ -21,12 +21,15 @@ import { countOf, replaceFirst } from "./level_select.ts";
 
 export const CAREERS_FOLDER = "careers";
 export const GAME_MODES_QB = "scripts\\gamemodes\\gamemode.qb";
+export const CLASSIC_MENU_QB = "scripts\\game\\menu\\classic_mode_menu.qb";
+// The game modes a career runs in (career-framework.md): career mode's rules (THPS4: free roam, goals from the pros)
+// or classic's (two-minute runs - THPS3, CAREER3's R3). Both have is_ported_career=1.
+export const CAREER_MODE = "portedcareer";
+export const CLASSIC_MODE = "portedclassic";
 
-export type Unlock =
-    | { kind: "start" }
-    | { kind: "points"; points: number }
-    | { kind: "goals"; goals: number; from: string[] }
-    | { kind: "none"; reason: string };
+// An unlock rule's part: spend goal points, or N goals won in the listed levels (CAREER3's R1).
+export type Part = { kind: "points"; points: number } | { kind: "goals"; goals: number; from: string[] };
+export type Unlock = { kind: "start" } | Part | { kind: "all"; of: Part[] } | { kind: "none"; reason: string };
 
 export interface CareerLevel {
     level: string;
@@ -36,6 +39,12 @@ export interface CareerLevel {
     goals: string[];
     unlock: Unlock;
     source?: string;
+    // (CAREER4b) the career's own .qb of the level, loaded only in the career after the level's own: its data path,
+    // the global array of career nodes it defines (appended to the level's node array: PortedCareer_AddNodes), and a
+    // goal activated once the level has loaded (CAREER3's R4)
+    career_qb?: string;
+    career_nodes?: string;
+    start_goal?: string;
 }
 
 export interface Career {
@@ -44,18 +53,28 @@ export interface Career {
     title: string;
     game: string;
     points: { kind: "goal_points"; per_goal: number } | { kind: "none" };
+    flow?: "career" | "classic";
     levels: CareerLevel[];
     left_out: { what: string; reason: string; source: string }[];
 }
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const DATA_PATH = /^[A-Za-z0-9_\\]+\.qb$/;
 
 function checkCareer(career: Career, file: string): void {
     const bad = (why: string): never => exitWith(`${file}: ${why}`);
     if (career.format !== 1) bad(`format ${String(career.format)}, not 1`);
     if (!/^[a-z0-9_]+$/.test(career.id)) bad(`id "${career.id}" isn't [a-z0-9_]+`);
+    if (career.flow !== undefined && career.flow !== "career" && career.flow !== "classic")
+        bad(`flow "${String(career.flow)}" isn't career or classic`);
     for (const level of career.levels) {
-        for (const name of [level.load_script, level.goals_script, ...level.goals]) {
+        if (level.career_qb !== undefined && !DATA_PATH.test(level.career_qb))
+            bad(`career_qb "${level.career_qb}" isn't a data path`);
+        if (level.career_nodes !== undefined && level.career_qb === undefined) bad("career_nodes without career_qb");
+        const named = [level.load_script, level.goals_script, ...level.goals];
+        if (level.career_nodes !== undefined) named.push(level.career_nodes);
+        if (level.start_goal !== undefined) named.push(level.start_goal);
+        for (const name of named) {
             if (!NAME.test(name)) bad(`"${name}" isn't a script name`);
         }
     }
@@ -87,23 +106,36 @@ function quoted(text: string): string {
     return `"${text.replaceAll('"', "")}"`;
 }
 
+function partText(part: Part): string {
+    if (part.kind === "points") return `unlock=points points=${part.points}`;
+    return `unlock=goals goals_needed=${part.goals} from=[${part.from.map(quoted).join(" ")}]`;
+}
+
+// A level's unlock rule as the overlay's scripts read it (ported_career_level_open).
+export function unlockText(unlock: Unlock): string {
+    if (unlock.kind === "start") return "unlock=start";
+    if (unlock.kind === "none") return "unlock=none";
+    if (unlock.kind === "all") return `unlock=all parts=[${unlock.of.map((p) => `{${partText(p)}}`).join(" ")}]`;
+    return partText(unlock);
+}
+
 // The careers as NeverScript: `ported_careers = [ {career=<id> title=".." per_goal=N levels=[ {..} ] } ]`.
 export function careersGlobal(careers: readonly Career[]): string {
     const lines = ["ported_careers = ["];
     for (const career of careers) {
         const perGoal = career.points.kind === "goal_points" ? career.points.per_goal : 0;
-        lines.push(`    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} levels=[`);
+        const mode = career.flow === "classic" ? CLASSIC_MODE : CAREER_MODE;
+        lines.push(`    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode} levels=[`);
         for (const level of career.levels) {
-            const unlock = level.unlock;
-            let rule: string;
-            if (unlock.kind === "start") rule = "unlock=start";
-            else if (unlock.kind === "points") rule = `unlock=points points=${unlock.points}`;
-            else if (unlock.kind === "goals") rule = `unlock=goals goals_needed=${unlock.goals}`;
-            else rule = "unlock=none";
+            const extra = [
+                level.career_qb !== undefined ? ` career_qb=${quoted(level.career_qb)}` : "",
+                level.career_nodes !== undefined ? ` career_nodes=${level.career_nodes}` : "",
+                level.start_goal !== undefined ? ` start_goal=${level.start_goal}` : "",
+            ].join("");
             lines.push(
                 `        {level=${quoted(level.level)} load_script=${level.load_script} title=${quoted(level.title)} ` +
-                    `goals_script=${level.goals_script} flag=ported_career_open_${level.level.toLowerCase()} ${rule} ` +
-                    `goals=[${level.goals.join(" ")}]}`,
+                    `goals_script=${level.goals_script} flag=ported_career_open_${level.level.toLowerCase()} ` +
+                    `${unlockText(level.unlock)} goals=[${level.goals.join(" ")}]${extra}}`,
             );
         }
         lines.push("    ]}");
@@ -112,7 +144,12 @@ export function careersGlobal(careers: readonly Career[]): string {
     return `${lines.join("\n")}\n`;
 }
 
-// The scripts every game mode can reach (Levels.qb).
+// The scripts every game mode can reach (Levels.qb). ported_career_level: the active career's entry of a level (by its
+// load script) - `career` (its index), `level_info`. ported_career_level_open: whether a level of a career is open (its
+// flag, or a rule that holds now - start; goals / all, CAREER3's R1: GoalManager_HasWonGoal over the listed levels'
+// goals). ported_career_level_qb (load_level, after the level's own .qb files): the level's career .qb and its nodes.
+// ported_career_level_goals (load_level, in place of goals_script): the career's goals script, then its start goal
+// (CAREER3's R4). ported_career_goal_won (the engine, a career's goal won): the points, then the levels it opens.
 const LEVEL_SCRIPTS = `script ported_career_index {
     GetArraySize ported_careers
     num_careers = <array_size>
@@ -124,7 +161,7 @@ const LEVEL_SCRIPTS = `script ported_career_index {
         index = (<index> + 1)
     } repeat <num_careers>
 }
-script ported_career_level_goals {
+script ported_career_level {
     if ! PortedCareer_Active {
         return
     }
@@ -139,12 +176,7 @@ script ported_career_level_goals {
             l = 0
             while {
                 if ((<levels> [<l>].load_script) = <load_script>) {
-                    goals_script = (<levels> [<l>].goals_script)
-                    if ScriptExists <goals_script> {
-                        printf "ported career: the level's goals"
-                        <goals_script>
-                    }
-                    return
+                    return career=<c> level_info=(<levels> [<l>])
                 }
                 l = (<l> + 1)
             } repeat <num_levels>
@@ -152,20 +184,157 @@ script ported_career_level_goals {
         c = (<c> + 1)
     } repeat <num_careers>
 }
+script ported_career_level_qb {
+    ported_career_level load_script=<load_script>
+    if ! GotParam level_info {
+        return
+    }
+    if StructureContains structure=<level_info> career_qb {
+        printf "ported career: the level's career qb"
+        LoadQB (<level_info>.career_qb) LevelSpecific
+        if StructureContains structure=<level_info> career_nodes {
+            PortedCareer_AddNodes nodes=(<level_info>.career_nodes)
+            CleanUpAndRemoveSymbol (<level_info>.career_nodes)
+        }
+    }
+}
+script ported_career_level_goals {
+    ported_career_level load_script=<load_script>
+    if ! GotParam level_info {
+        return
+    }
+    goals_script = (<level_info>.goals_script)
+    if ScriptExists <goals_script> {
+        printf "ported career: the level's goals"
+        <goals_script>
+    }
+    if StructureContains structure=<level_info> start_goal {
+        SpawnScript ported_career_start_goal params={goal=(<level_info>.start_goal)}
+    }
+}
+script ported_career_start_goal {
+    while {
+        if SkaterExists skater=0 {
+            break
+        }
+        wait 1 gameframe
+    } repeat
+    wait 1 gameframe
+    if GoalManager_GoalExists name=<goal> {
+        if ! GoalManager_GoalIsActive name=<goal> {
+            GoalManager_ActivateGoal name=<goal>
+        }
+    }
+}
+script ported_career_won_in {
+    won = 0
+    GetArraySize <levels>
+    num_levels = <array_size>
+    l = 0
+    while {
+        GetArraySize <from>
+        num_from = <array_size>
+        f = 0
+        while {
+            if ((<levels> [<l>].level) = (<from> [<f>])) {
+                goals = (<levels> [<l>].goals)
+                GetArraySize <goals>
+                num_goals = <array_size>
+                if (<num_goals> > 0) {
+                    g = 0
+                    while {
+                        if GoalManager_HasWonGoal name=(<goals> [<g>]) {
+                            won = (<won> + 1)
+                        }
+                        g = (<g> + 1)
+                    } repeat <num_goals>
+                }
+            }
+            f = (<f> + 1)
+        } repeat <num_from>
+        l = (<l> + 1)
+    } repeat <num_levels>
+    return won=<won>
+}
+script ported_career_rule_holds {
+    if (<unlock> = start) {
+        return holds=1
+    }
+    if (<unlock> = goals) {
+        ported_career_won_in levels=<levels> from=<from>
+        if (<won> > (<goals_needed> - 1)) {
+            return holds=1
+        }
+        return holds=0
+    }
+    if (<unlock> = all) {
+        GetArraySize <parts>
+        num_parts = <array_size>
+        p = 0
+        while {
+            ported_career_rule_holds levels=<levels> (<parts> [<p>])
+            if (<holds> = 0) {
+                return holds=0
+            }
+            p = (<p> + 1)
+        } repeat <num_parts>
+        return holds=1
+    }
+    return holds=0
+}
+script ported_career_level_open {
+    if PortedCareer_GetFlag flag=<flag> {
+        return open=1
+    }
+    ported_career_rule_holds levels=<levels> <...>
+    return open=<holds>
+}
 script ported_career_goal_won {
     ported_career_index career=<career>
-    if GotParam index {
-        per_goal = (ported_careers [<index>].per_goal)
-        if (<per_goal> > 0) {
-            while {
-                GoalManager_AddGoalPoint
-            } repeat <per_goal>
+    if ! GotParam index {
+        return
+    }
+    per_goal = (ported_careers [<index>].per_goal)
+    if (<per_goal> > 0) {
+        while {
+            GoalManager_AddGoalPoint
+        } repeat <per_goal>
+    }
+    levels = (ported_careers [<index>].levels)
+    GetArraySize <levels>
+    num_levels = <array_size>
+    l = 0
+    while {
+        level_info = (<levels> [<l>])
+        if ((<level_info>.unlock) = goals) {
+            ported_career_open_by_goals levels=<levels> <level_info>
         }
+        if ((<level_info>.unlock) = all) {
+            ported_career_open_by_goals levels=<levels> <level_info>
+        }
+        l = (<l> + 1)
+    } repeat <num_levels>
+}
+script ported_career_open_by_goals {
+    if PortedCareer_GetFlag flag=<flag> {
+        return
+    }
+    ported_career_rule_holds levels=<levels> <...>
+    if (<holds> = 1) {
+        PortedCareer_SetFlag flag=<flag>
+        FormatText TextName=unlocked_text "%t UNLOCKED!" t=<title>
+        create_panel_message id=ported_career_unlocked text=<unlocked_text> time=3000
     }
 }
 `;
 
-// load_level's dispatch: in portedcareer the career's goals script, and the level's own goals_script not.
+// load_level's dispatches: in a ported career, the career's .qb of the level after the level's own .qb files (before
+// ParseNodeArray: its nodes are the level's then), and the career's goals script in place of the level's goals_script.
+const QB_ANCHOR = /^ {4}if gotparam qb \{ *\n {8}preselect_random_parts <\.\.\.> *\n/gm;
+const QB_DISPATCH = `    if GameModeEquals is_ported_career {
+        ported_career_level_qb load_script=<load_script>
+    }
+`;
 const GOALS_ANCHOR = "    if gotparam goals_script {\n";
 const GOALS_DISPATCH = `    if GameModeEquals is_ported_career {
         ported_career_level_goals load_script=<load_script>
@@ -183,12 +352,30 @@ export function addToLevels(text: string, careers: readonly Career[]): string {
     if (!careers.length) return text;
     if (countOf(text, GOALS_ANCHOR) !== 1)
         exitWith("Levels.qb: load_level's `if gotparam goals_script` not found once");
+    const qbAt = [...text.matchAll(QB_ANCHOR)];
+    if (qbAt.length !== 1) exitWith("Levels.qb: load_level's `preselect_random_parts` not found once");
+    text = text.slice(0, qbAt[0]!.index) + QB_DISPATCH + text.slice(qbAt[0]!.index);
     text = replaceFirst(text, GOALS_ANCHOR, GOALS_DISPATCH + GOALS_ANCHOR);
     return beforeRegister(text, careersGlobal(careers) + LEVEL_SCRIPTS);
 }
 
-// The game mode (gamemode.qb): mode_info's entry and mode_portedcareer, career mode's rules with is_career=0 and
-// is_ported_career=1.
+// One mode's rules (gamemode.qb's mode_<from>, the body as NeverScript writes it) as a ported career's: its name the
+// ported mode's, is_career=0 (THUG2's story never runs), is_ported_career=1.
+function portedRules(text: string, from: string, to: string): string {
+    const found = new RegExp(`^mode_${from} = \\{ *\\n([\\s\\S]*?)\\n\\} *$`, "m").exec(text);
+    if (!found) exitWith(`gamemode.qb: mode_${from} not found`);
+    const body = found[1]!;
+    const name = new RegExp(`^ *name=${from} *$`, "gm");
+    const isCareer = /^( *)is_career=[01]( *)$/gm;
+    if ((body.match(name) ?? []).length !== 1 || (body.match(isCareer) ?? []).length !== 1) {
+        exitWith(`gamemode.qb: mode_${from}'s name / is_career not found once`);
+    }
+    const rules = body.replace(name, `    name=${to} `).replace(isCareer, "$1is_career=0$2\n$1is_ported_career=1$2");
+    return `mode_${to} = {\n${rules}\n} \n`;
+}
+
+// The game modes (gamemode.qb): mode_info's entries and their rules - portedcareer (career mode's rules) and
+// portedclassic (classic's: is_classic=1, the two-minute run - CAREER3's R3).
 export function addToGameModes(text: string, careers: readonly Career[]): string {
     if (!careers.length) return text;
     // (lines as NeverScript writes them: a space after the last token, or none)
@@ -196,34 +383,45 @@ export function addToGameModes(text: string, careers: readonly Career[]): string
     const infos = [...text.matchAll(info)];
     if (infos.length !== 1) exitWith("gamemode.qb: mode_info not found once");
     const at = infos[0]!.index + infos[0]![0].length;
+    const entry = (title: string, mode: string): string =>
+        `    {name="${title}" \n        checksum=${mode} \n        definition="mode_${mode}" \n    } \n`;
     text =
         text.slice(0, at) +
-        '    {name="Ported Career" \n        checksum=portedcareer \n        definition="mode_portedcareer" \n    } \n' +
+        entry("Ported Career", CAREER_MODE) +
+        entry("Ported Classic", CLASSIC_MODE) +
         text.slice(at);
-    const career = /^mode_career = \{ *\n([\s\S]*?)\n\} *$/m.exec(text);
-    if (!career) exitWith("gamemode.qb: mode_career not found");
-    const body = career[1]!;
-    const name = /^ *name=career *$/gm;
-    const isCareer = /^( *)is_career=1( *)$/gm;
-    if ((body.match(name) ?? []).length !== 1 || (body.match(isCareer) ?? []).length !== 1) {
-        exitWith("gamemode.qb: mode_career's name / is_career not found once");
-    }
-    const rules = body
-        .replace(name, "    name=portedcareer ")
-        .replace(isCareer, "$1is_career=0$2\n$1is_ported_career=1$2");
-    return beforeRegister(text, `mode_portedcareer = {\n${rules}\n} \n`);
+    return beforeRegister(text, portedRules(text, "career", CAREER_MODE) + portedRules(text, "classic", CLASSIC_MODE));
+}
+
+// Classic's end of run (classic_mode_menu.qb): CheckClassicAdvancementStatus writes THUG2's classic progress (its global
+// flags GAME_CLASSIC_UNLOCKED_* / GAME_COMPLETED_CLASSIC_*, UnlockOldTHPSLevel) - nothing of a ported career goes
+// there: it returns at once in a ported career (portedclassic has is_classic too).
+const CLASSIC_ANCHOR = "script CheckClassicAdvancementStatus {\n";
+export function addToClassicMenu(text: string, careers: readonly Career[]): string {
+    if (!careers.length) return text;
+    if (countOf(text, CLASSIC_ANCHOR) !== 1)
+        exitWith("classic_mode_menu.qb: CheckClassicAdvancementStatus not found once");
+    const gate = "    if GameModeEquals is_ported_career {\n        return\n    }\n";
+    return replaceFirst(text, CLASSIC_ANCHOR, CLASSIC_ANCHOR + gate);
 }
 
 // The front end (the new front end's main menu scripts): the CAREER menu's items and each career's level list.
 const MENU_SCRIPTS = `script change_gamemode_portedcareer {
     printf "********** CHANGING GAME MODE TO PORTED CAREER"
     EnableSun
-    SetGameType portedcareer
+    if GotParam mode {
+        SetGameType <mode>
+    } else {
+        SetGameType portedcareer
+    }
     SetCurrentGameType
 }
 script newfe_ported_career_open {
     PortedCareer_Begin career=<career>
-    change_gamemode_portedcareer
+    ported_career_index career=<career>
+    if GotParam index {
+        change_gamemode_portedcareer mode=(ported_careers [<index>].mode)
+    }
     newfe_ported_career_menu career=<career>
 }
 script newfe_ported_career_menu {
@@ -235,15 +433,17 @@ script newfe_ported_career_menu {
     title = (ported_careers [<index>].title)
     levels = (ported_careers [<index>].levels)
     make_new_roundbar_menu title=<title> pos=(130.0, 100.0) spacing=6 pad_back_script=generic_menu_pad_back pad_back_params={callback=newfe_career_menu} vmenu_id=newfe_ported_career_vmenu
-    GoalManager_GetNumberOfGoalPoints
-    FormatText TextName=points_text "GOAL POINTS: %p" p=<goal_points>
-    add_roundbar_menu_item text=<points_text> id=menu_newfe_ported_points not_focusable
+    if ((ported_careers [<index>].per_goal) > 0) {
+        GoalManager_GetNumberOfGoalPoints
+        FormatText TextName=points_text "GOAL POINTS: %p" p=<goal_points>
+        add_roundbar_menu_item text=<points_text> id=menu_newfe_ported_points not_focusable
+    }
     GetArraySize <levels>
     num_levels = <array_size>
     l = 0
     while {
         level_info = (<levels> [<l>])
-        ported_career_level_item career=<career> <level_info>
+        ported_career_level_item career=<career> levels=<levels> <level_info>
         l = (<l> + 1)
     } repeat <num_levels>
     roundbar_menu_finish build_pause_parts=0
@@ -261,13 +461,7 @@ script ported_career_level_item {
             g = (<g> + 1)
         } repeat <num_goals>
     }
-    open = 0
-    if (<unlock> = start) {
-        open = 1
-    }
-    if PortedCareer_GetFlag flag=<flag> {
-        open = 1
-    }
+    ported_career_level_open <...>
     if (<open> = 1) {
         FormatText TextName=item_text "%t  %w/%n" t=<title> w=<won> n=<num_goals>
         add_roundbar_menu_item text=<item_text> pad_choose_script=ported_career_play pad_choose_params={level=<load_script>}

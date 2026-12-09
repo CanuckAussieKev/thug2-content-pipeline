@@ -1135,10 +1135,17 @@ async function main(): Promise<number> {
         }
         write(levelsWithShop, "scripts/game/Levels.qb");
         const overlayGameModes = (text: string): string => portedCareers.addToGameModes(text, careers);
+        const overlayClassicMenu = (text: string): string => portedCareers.addToClassicMenu(text, careers);
         if (careers.length) {
             write(
                 overlayGameModes(decompile(prxFile(qbScripts, portedCareers.GAME_MODES_QB), "gamemode.qb")),
                 portedCareers.GAME_MODES_QB,
+            );
+            write(
+                overlayClassicMenu(
+                    decompile(prxFile(qbScripts, portedCareers.CLASSIC_MENU_QB), "classic_mode_menu.qb"),
+                ),
+                portedCareers.CLASSIC_MENU_QB,
             );
             print(`Ported careers: ${careers.map((c) => `${c.id} (${c.levels.length} levels)`).join(", ")}`);
         }
@@ -1337,6 +1344,7 @@ async function main(): Promise<number> {
                     new Map([
                         ["scripts\\game\\levels.qb", overlayLevels],
                         [portedCareers.GAME_MODES_QB, overlayGameModes],
+                        [portedCareers.CLASSIC_MENU_QB, overlayClassicMenu],
                         ["scripts\\game\\menu\\gamemenu_levelselect.qb", overlaySelect],
                         ["scripts\\game\\menu\\sprites.qb", overlaySprites],
                         [
