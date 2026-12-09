@@ -165,7 +165,9 @@ export function careersGlobal(careers: readonly Career[]): string {
 // flag, or a rule that holds now - start; goals / all, CAREER3's R1: GoalManager_HasWonGoal over the listed levels'
 // goals). ported_career_level_qb (load_level, after the level's own .qb files): the level's career .qb and its nodes.
 // ported_career_level_goals (load_level, in place of goals_script): the career's goals script, then its start goal
-// (CAREER3's R4). ported_career_goal_won (the engine, a career's goal won): the points, then the levels it opens.
+// (CAREER3's R4). ported_career_goal_won (the engine, a career's goal won): the points past the one THUG2 gives every won
+// goal itself (Objective::get_prize_struct 0x00555DF0 -> GoalManager::show_goal_points 0x00557E40, as THPS4's 0x004E9A10
+// does - CAREER4c: a College win saved 2 points with per_goal=1 adding one more), then the levels it opens.
 const LEVEL_SCRIPTS = `script ported_career_index {
     GetArraySize ported_careers
     num_careers = <array_size>
@@ -371,11 +373,11 @@ script ported_career_goal_won {
     if ! GotParam index {
         return
     }
-    per_goal = (ported_careers [<index>].per_goal)
-    if (<per_goal> > 0) {
+    extra = ((ported_careers [<index>].per_goal) - 1)
+    if (<extra> > 0) {
         while {
             GoalManager_AddGoalPoint
-        } repeat <per_goal>
+        } repeat <extra>
     }
     levels = (ported_careers [<index>].levels)
     GetArraySize <levels>
