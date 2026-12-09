@@ -165,9 +165,10 @@ export function careersGlobal(careers: readonly Career[]): string {
 // flag, or a rule that holds now - start; goals / all, CAREER3's R1: GoalManager_HasWonGoal over the listed levels'
 // goals). ported_career_level_qb (load_level, after the level's own .qb files): the level's career .qb and its nodes.
 // ported_career_level_goals (load_level, in place of goals_script): the career's goals script, then its start goal
-// (CAREER3's R4). ported_career_goal_won (the engine, a career's goal won): the points past the one THUG2 gives every won
-// goal itself (Objective::get_prize_struct 0x00555DF0 -> GoalManager::show_goal_points 0x00557E40, as THPS4's 0x004E9A10
-// does - CAREER4c: a College win saved 2 points with per_goal=1 adding one more), then the levels it opens.
+// (CAREER3's R4). ported_career_goal_won (the engine, a career's goal won): the career's points - per_goal of them (THPS4:
+// one, as its CGoal::Win 0x004E6470 -> 0x004E9A10; THPS3: none). THUG2's own point for every won goal
+// (Objective::get_prize_struct 0x00555DF0 -> GoalManager::show_goal_points 0x00557E40) is not given in a ported career
+// (the engine, round CAREER3e), so these are all it gets - then the levels it opens.
 const LEVEL_SCRIPTS = `script ported_career_index {
     GetArraySize ported_careers
     num_careers = <array_size>
@@ -373,11 +374,11 @@ script ported_career_goal_won {
     if ! GotParam index {
         return
     }
-    extra = ((ported_careers [<index>].per_goal) - 1)
-    if (<extra> > 0) {
+    per_goal = (ported_careers [<index>].per_goal)
+    if (<per_goal> > 0) {
         while {
             GoalManager_AddGoalPoint
-        } repeat <extra>
+        } repeat <per_goal>
     }
     levels = (ported_careers [<index>].levels)
     GetArraySize <levels>
@@ -481,6 +482,18 @@ const HIGH_SCORES_GATE =
     "    if GameModeEquals is_ported_career {\n        gamemode_end_run_maybe_save\n        return\n    }\n";
 const RETRY_ANCHOR = /^ {4}change ParseNodeArrayIgnoreGaps=1 *\n {4}retry *\n/gm;
 const RETRY_HOOK = "    if GameModeEquals is_ported_career {\n        ported_career_retry\n    }\n";
+// The classic intro (PlayClassicIntroCameras - the run's start, its end, the pause menu's goal cameras) shows each goal
+// for its timer or until its camera ends. A goal's panel is made by a spawned script (display_classic_goal_intro_panel)
+// in classic_intro_root on a later frame, and the container goes when the list ends. For a goal with no intro camera
+// (THPS3's: no view_goals_cameras - CAREER3d's R9) the "camera" had ended at once, so the whole list went by in one
+// frame, the container died before its panels were made, and their parentless panels' Die faulted
+// (UiWidget::invoke_method_by_name 0x004A89B0 reads the parent). THUG2's own classic goals all have a camera (each
+// level's first classic goal has one and the rest inherit it - classic_mode_process_intro_cameras), so for them the
+// rule below changes nothing: a camera's end counts only for a goal that has one; one without shows for its timer.
+const INTRO_CAMERA_END = /^( {20})if SkaterCamAnimFinished \{ *\n {24}break *\n {20}\} *\n/gm;
+const introCameraEnd = (indent: string): string =>
+    `${indent}if StructureContains structure=(<GoalList> [<index>]) view_goals_cameras {\n` +
+    `${indent}    if SkaterCamAnimFinished {\n${indent}        break\n${indent}    }\n${indent}}\n`;
 export function addToClassicMenu(text: string, careers: readonly Career[]): string {
     if (!careers.length) return text;
     if (countOf(text, CLASSIC_ANCHOR) !== 1)
@@ -499,7 +512,12 @@ export function addToClassicMenu(text: string, careers: readonly Career[]): stri
     text = replaceFirst(text, HIGH_SCORES_ANCHOR, HIGH_SCORES_ANCHOR + HIGH_SCORES_GATE);
     const retryAt = [...text.matchAll(RETRY_ANCHOR)];
     if (retryAt.length !== 1) exitWith("classic_mode_menu.qb: classic_mode_retry's retry not found once");
-    return text.slice(0, retryAt[0]!.index) + RETRY_HOOK + text.slice(retryAt[0]!.index);
+    text = text.slice(0, retryAt[0]!.index) + RETRY_HOOK + text.slice(retryAt[0]!.index);
+    const cameraAt = [...text.matchAll(INTRO_CAMERA_END)];
+    if (cameraAt.length !== 1)
+        exitWith("classic_mode_menu.qb: PlayClassicIntroCameras' SkaterCamAnimFinished not found once");
+    const at = cameraAt[0]!;
+    return text.slice(0, at.index) + introCameraEnd(at[1]!) + text.slice(at.index + at[0].length);
 }
 
 // The front end (the new front end's main menu scripts): the CAREER menu's items and each career's level list.

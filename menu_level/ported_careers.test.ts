@@ -83,6 +83,17 @@ const CLASSIC = `script classic_mode_retry {
 script classic_mode_do_high_scores {
     UpdateRecords 
 }
+script PlayClassicIntroCameras {
+                while {
+                    if classic_intro_root:GetSingleTag pressed_x {
+                        break 
+                    } 
+                    if SkaterCamAnimFinished {
+                        break 
+                    } 
+                    wait 1 gameframes 
+                } 
+}
 script CheckClassicAdvancementStatus {
     if ! GameModeEquals is_classic {
         return
@@ -206,4 +217,17 @@ test("front end: an item per career after THUG STORY", () => {
     const text = addToFrontEnd(FRONT_END, [CAREER]);
     assert.match(text, /THUG STORY.*\n {4}add_roundbar_menu_item text="THPS4 CAREER" id=menu_newfe_career_thps4 /);
     assert.match(text, /script newfe_ported_career_menu \{/);
+});
+
+test("the classic intro shows a goal without a camera for its timer (R9)", () => {
+    // (classic_mode_menu.qb PlayClassicIntroCameras' wait loop, as the game's file decompiles)
+    const text = addToClassicMenu(CLASSIC, [CAREER]);
+    assert.ok(
+        text.includes(
+            "                    if StructureContains structure=(<GoalList> [<index>]) view_goals_cameras {\n" +
+                "                        if SkaterCamAnimFinished {\n                            break\n" +
+                "                        }\n                    }\n                    wait 1 gameframes \n",
+        ),
+    );
+    assert.equal(addToClassicMenu(CLASSIC, []), CLASSIC);
 });
