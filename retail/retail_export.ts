@@ -632,10 +632,10 @@ export function levelFiles(
     return out;
 }
 
-// What a converter brings along for its levels (models, anims, skeletons - shared by its levels).
+// What a converter brings along for its levels (models, anims, skeletons, sounds - shared by its levels).
 export function stagingFiles(from: string, staging: string): PlannedFile[] {
     const out: PlannedFile[] = [];
-    for (const folder of ["models", "anims", "skeletons"]) {
+    for (const folder of ["models", "anims", "skeletons", "sounds"]) {
         const dir = path.join(from, staging, folder);
         for (const rel of listFiles(dir)) {
             out.push({
