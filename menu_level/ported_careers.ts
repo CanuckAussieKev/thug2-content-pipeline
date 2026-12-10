@@ -585,6 +585,16 @@ script ported_career_end_run_stats {
     }
     gamemode_end_run_maybe_save
 }
+script ported_career_stats_item {
+    if root_window:GetSingleTag no_exit_pause_menu {
+        ported_career_active_index
+        if GotParam index {
+            if StructureContains structure=(ported_careers [<index>]) stats {
+                add_roundbar_menu_item text="EDIT STATS" id=menu_ported_career_stats pad_choose_script=create_classic_stats_menu pad_choose_params={end_run}
+            }
+        }
+    }
+}
 script ported_career_level_allowed {
     if (<level> = Load_MainMenu) {
         return allowed=1
@@ -672,6 +682,18 @@ const HIGH_SCORES_GATE =
 // (the career saved as the run's end closes: its stats just spent on the stats screen)
 const END_RUN_SAVE_ANCHOR = "script gamemode_end_run_maybe_save {\n";
 const END_RUN_SAVE = "    if GameModeEquals is_ported_career {\n        PortedCareer_Save\n    }\n";
+// The end-of-run menu's EDIT STATS (round C3MENU): THPS3's end-of-run menu has "Edit stats" (game.qb
+// Refresh_EndofRunMenu: the stats menu, every run's end), where a stat is raised with a point and lowered for one back
+// (ApplyStatChange, THPS3.exe 0x004BCF10) - points are moved between runs. Classic's end of run is the pause menu with
+// no exit (no_exit_pause_menu), whose pause options get it: ported_career_stats_item adds it there for a career with
+// stats of its own, opening classic's stats screen (create_classic_stats_menu: raise with a point, lower for one back)
+// with end_run - its Done / Back go on as the run's end does (gamemode_end_run_maybe_save: the career saved, this menu
+// again). Mid-run THPS3's pause menu (RefreshGameMenu) has no stats; classic's YOUR OPTIONS > VIEW STATS stays as
+// THUG2 has it.
+const PAUSE_OPTIONS_END =
+    /^( *)add_roundbar_menu_item text="VIEW GOALS" id=menu_classic_goals_list pad_choose_script=classic_mode_view_goals *\n/gm;
+const PAUSE_STATS_ITEM = (indent: string): string =>
+    `${indent}if GameModeEquals is_ported_career {\n${indent}    ported_career_stats_item\n${indent}}\n`;
 const RETRY_ANCHOR = /^ {4}change ParseNodeArrayIgnoreGaps=1 *\n {4}retry *\n/gm;
 const RETRY_HOOK = "    if GameModeEquals is_ported_career {\n        ported_career_retry\n    }\n";
 // The classic intro (PlayClassicIntroCameras - the run's start, its end, the pause menu's goal cameras) shows each goal
@@ -710,6 +732,11 @@ export function addToClassicMenu(text: string, careers: readonly Career[]): stri
     const retryAt = [...text.matchAll(RETRY_ANCHOR)];
     if (retryAt.length !== 1) exitWith("classic_mode_menu.qb: classic_mode_retry's retry not found once");
     text = text.slice(0, retryAt[0]!.index) + RETRY_HOOK + text.slice(retryAt[0]!.index);
+    const goalsAt = [...text.matchAll(PAUSE_OPTIONS_END)];
+    if (goalsAt.length !== 1)
+        exitWith("classic_mode_menu.qb: classic_mode_menu_add_pause_options' VIEW GOALS not found once");
+    const goalsEnd = goalsAt[0]!.index + goalsAt[0]![0].length;
+    text = text.slice(0, goalsEnd) + PAUSE_STATS_ITEM(goalsAt[0]![1]!) + text.slice(goalsEnd);
     const cameraAt = [...text.matchAll(INTRO_CAMERA_END)];
     if (cameraAt.length !== 1)
         exitWith("classic_mode_menu.qb: PlayClassicIntroCameras' SkaterCamAnimFinished not found once");

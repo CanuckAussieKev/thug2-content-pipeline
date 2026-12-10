@@ -24,6 +24,7 @@ import {
     thawPositionScaleFlags,
 } from "./level_select.ts";
 import { coverage, PICTOGRAMS, readImg, strayInk, writeImg } from "./level_select_icons.ts";
+import { addLevelEditor } from "./make_menu_level.ts";
 import { addPhotoMenu } from "./photo_menu.ts";
 import { parseArguments, skipStatement } from "./qb_walk.ts";
 
@@ -236,4 +237,23 @@ test("addDemoMenu: DEMOS / STOP RECORDING before DEBUG OPTIONS, the menus' scrip
     assert.match(out, /if Demo_Item item=recording \{/);
     assert.ok(out.indexOf("script demo_list_create {") > out.indexOf("script create_pause_menu {"));
     assert.ok(out.indexOf("script demo_menu_create {") < out.indexOf("__register_checksums__"));
+});
+
+test("the pause menu's tools (DEBUG OPTIONS, DEMOS, PHOTO MODE) behind one gate: none in a ported career (C3MENU)", () => {
+    const pause =
+        "script create_pause_menu {\n    if ! InNetGame {\n" +
+        '        add_roundbar_menu_item text="YOUR OPTIONS" id=menu_your_options pad_choose_script=create_your_options_menu \n' +
+        "    } \n" +
+        '    add_roundbar_menu_item text="GAME OPTIONS" id=menu_game_options pad_choose_script=create_options_menu \n' +
+        "} \n__register_checksums__ a b\n";
+    const out = addPhotoMenu(addDemoMenu(addLevelEditor(pause)));
+    const gate = out.indexOf("        if ! GameModeEquals is_ported_career {\n");
+    const gateEnd = out.indexOf("\n        } \n", out.indexOf('text="DEBUG OPTIONS"'));
+    assert.ok(gate > out.indexOf('text="YOUR OPTIONS"'));
+    for (const item of ['text="DEMOS"', 'text="STOP RECORDING"', 'text="PHOTO MODE"', 'text="DEBUG OPTIONS"']) {
+        const at = out.indexOf(item);
+        assert.ok(at > gate && at < gateEnd, item);
+    }
+    assert.ok(gateEnd < out.indexOf('text="GAME OPTIONS"'));
+    assert.match(out, /if ! CD \{\n {16}add_roundbar_menu_item text="DEBUG OPTIONS"/);
 });

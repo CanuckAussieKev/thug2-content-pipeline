@@ -602,9 +602,15 @@ export function addLevelEditor(text: string): string {
     // pause menu returns earlier): Neversoft's own hub of debug menus (gamemenu.qb create_debug_options_menu), which the
     // retail pause menu never offers; shown while CD is false - the game's [features] debug_mode
     // (src/engine/sys/debug_mode.h).
+    // The block is the pause menu's one gate for the tools of ours and Neversoft's (DEBUG OPTIONS here; DEMOS / STOP
+    // RECORDING, PHOTO MODE and RIDE BMX, which demo_menu / photo_menu / thaw_bmx put before DEBUG OPTIONS, inside it):
+    // none of them in a ported career (round C3MENU). Its pause menu offers what the source game's career pause menu
+    // offers - THPS3's (game.qb RefreshGameMenu / Refresh_EndofRunMenu) and THPS4's (gamemenu.qb create_pause_menu)
+    // have no tools in a retail build: their debug items (debug menu, Skip to Restart, Reset Level Goals) only `if ! CD`.
     const item =
-        `${indent}if ! CD {\n${indent}    add_roundbar_menu_item text="DEBUG OPTIONS" id=menu_debug_options ` +
-        `pad_choose_script=create_debug_options_menu \n${indent}} \n`;
+        `${indent}if ! GameModeEquals is_ported_career {\n${indent}    if ! CD {\n${indent}        add_roundbar_menu_item ` +
+        `text="DEBUG OPTIONS" id=menu_debug_options pad_choose_script=create_debug_options_menu \n${indent}    } \n` +
+        `${indent}} \n`;
     text = text.slice(0, options.end()) + item + text.slice(options.end());
     const register = text.indexOf("\n__register_checksums__");
     const at = register >= 0 ? register + 1 : text.length;

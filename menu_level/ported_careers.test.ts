@@ -77,7 +77,14 @@ const GAME_MODES = [
     "",
 ].join("\n");
 
-const CLASSIC = `script classic_mode_retry {
+const CLASSIC = `script classic_mode_menu_add_pause_options {
+    add_roundbar_menu_item text="RETRY LEVEL" id=menu_classic_retry pad_choose_script=classic_mode_retry 
+    if root_window:GetSingleTag no_exit_pause_menu {
+        add_roundbar_menu_item text="VIEW GOAL CAMERAS" id=menu_classic_goals pad_choose_script=classic_mode_view_goal_cameras 
+    } 
+    add_roundbar_menu_item text="VIEW GOALS" id=menu_classic_goals_list pad_choose_script=classic_mode_view_goals 
+} 
+script classic_mode_retry {
     change classic_mode_skip_intro=1 
     change ParseNodeArrayIgnoreGaps=1 
     retry 
@@ -310,5 +317,25 @@ test("the career's stats (C3STATS): in its global entry, checked, spent at the r
     assert.match(
         levels,
         /script ported_career_stat_point_got \{\n {4}Obj_ClearExceptions\n {4}AwardStatPoint\n {4}PortedCareer_SetFlag flag=<flag>/,
+    );
+});
+
+test("the end-of-run menu's EDIT STATS (C3MENU): THPS3's Edit stats, for a career with stats, in classic's stats screen", () => {
+    const classic = addToClassicMenu(CLASSIC, [CAREER]);
+    assert.ok(
+        classic.includes(
+            '    add_roundbar_menu_item text="VIEW GOALS" id=menu_classic_goals_list pad_choose_script=classic_mode_view_goals \n' +
+                "    if GameModeEquals is_ported_career {\n        ported_career_stats_item\n    }\n} \n",
+        ),
+    );
+    const levels = addToLevels(LEVELS, [CAREER]);
+    assert.ok(
+        levels.includes(
+            "script ported_career_stats_item {\n    if root_window:GetSingleTag no_exit_pause_menu {\n" +
+                "        ported_career_active_index\n        if GotParam index {\n" +
+                "            if StructureContains structure=(ported_careers [<index>]) stats {\n" +
+                '                add_roundbar_menu_item text="EDIT STATS" id=menu_ported_career_stats ' +
+                "pad_choose_script=create_classic_stats_menu pad_choose_params={end_run}\n",
+        ),
     );
 });
