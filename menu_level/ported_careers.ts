@@ -737,6 +737,26 @@ export function addToGameModes(text: string, careers: readonly Career[]): string
     return beforeRegister(text, portedRules(text, "career", CAREER_MODE) + portedRules(text, "classic", CLASSIC_MODE));
 }
 
+// The pause menu's career items of a ported career (gamemenu_pause.qb, round C4GOALS): the ported career's mode has
+// is_career=0 (THUG2's story never runs), so THUG2's own career items - its is_career block: retry, end the goal's run -
+// never show there. A career whose source game has its own career items in its pause menu (THPS4's create_pause_menu:
+// END CURRENT RUN in a competition, RETRY LAST GOAL, END CURRENT GOAL) makes them in its levels' career .qb as
+// `ported_career_pause_items` (the THPS4 converter's thps4_pause.ts), called here before classic's pause options; a
+// career with none (THPS3's: classic's rules, classic's items) defines no such script.
+const PAUSE_CLASSIC_OPTIONS = /^( {4})if GameModeEquals is_classic \{ *\n {8}classic_mode_menu_add_pause_options *\n/gm;
+export const PAUSE_ITEMS_SCRIPT = "ported_career_pause_items";
+// (`required` false: a menu of a mod's - Anteara Mod's - without that call is left as it is)
+export function addCareerPauseItems(text: string, required = true): string {
+    const at = [...text.matchAll(PAUSE_CLASSIC_OPTIONS)];
+    if (at.length !== 1 && !required) return text;
+    if (at.length !== 1) exitWith("gamemenu_pause.qb: classic_mode_menu_add_pause_options' call not found once");
+    const i = at[0]!.index;
+    const hook =
+        `    if GameModeEquals is_ported_career {\n        if ScriptExists ${PAUSE_ITEMS_SCRIPT} {\n` +
+        `            ${PAUSE_ITEMS_SCRIPT}\n        }\n    }\n`;
+    return text.slice(0, i) + hook + text.slice(i);
+}
+
 // Classic's end of run (classic_mode_menu.qb): CheckClassicAdvancementStatus writes THUG2's classic progress (its global
 // flags GAME_CLASSIC_UNLOCKED_* / GAME_COMPLETED_CLASSIC_*, UnlockOldTHPSLevel) - nothing of a ported career goes
 // there: it returns at once in a ported career (portedclassic has is_classic too).

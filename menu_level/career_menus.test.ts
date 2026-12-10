@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addCareerProgress, scopeYourOptions } from "./career_menus.ts";
+import { addCareerProgress, scopeStatsMenu, scopeYourOptions } from "./career_menus.ts";
 
 // create_your_options_menu as NeverScript writes it (the parts the edit reads).
 const OPTIONS =
@@ -62,4 +62,27 @@ test("GAME PROGRESS: a ported career goes to its own screen first; the screen's 
     assert.ok(out.indexOf("script ported_career_progress_menu_create {") < out.indexOf("__register_checksums__"));
     assert.match(out, /id=ported_progress_root/);
     assert.match(out, /script ported_career_progress_menu_exit \{[\s\S]*create_your_options_menu/);
+});
+
+// (round C4GOALS) the stats screen's is_classic tests as StatsInCareer; classic's screen given the caller's parameters,
+// its exit the caller's done_button_pad_choose_script.
+test("scopeStatsMenu: StatsInCareer, the classic screen with the caller's done script", () => {
+    const tests = "    if GameModeEquals is_classic {\n        x \n    } \n".repeat(9);
+    const stats =
+        "script classic_stats_pad_choose {\n    if GotParam end_run {\n    } else {\n" +
+        "        stats_menu_exit \n    } \n} \nscript create_stats_menu {\n" +
+        "    if GameModeEquals is_classic {\n        create_classic_stats_menu \n        return \n    } \n" +
+        tests +
+        "} \n";
+    const out = scopeStatsMenu(stats);
+    assert.equal(out.includes("is_classic"), false);
+    assert.equal(out.split("if StatsInCareer {").length - 1, 10);
+    assert.ok(out.includes("create_classic_stats_menu <...> \n"));
+    assert.ok(
+        out.includes(
+            "        if GotParam done_button_pad_choose_script {\n            <done_button_pad_choose_script> \n" +
+                "            return \n        } \n        stats_menu_exit \n",
+        ),
+    );
+    assert.equal(scopeStatsMenu("script other {\n}\n", false), "script other {\n}\n");
 });

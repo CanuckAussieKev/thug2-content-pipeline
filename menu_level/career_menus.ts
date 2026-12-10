@@ -42,6 +42,38 @@ export function scopeYourOptions(text: string): string {
     return text.slice(0, start) + body + text.slice(end);
 }
 
+// The stats screen (gamemenu_stats.qb, round C4GOALS): its tests of where the skater's stats are - classic's screen
+// (create_classic_stats_menu: a stat raised for a point, lowered for one back, the stats the career's) under
+// `GameModeEquals is_classic` - ask the game's StatsInCareer instead (src/game/skate/ported_career.h stats_in_career:
+// classic rules, or a ported career that owns its stats on any rules - THPS4's career, career rules, gets classic's
+// screen as THPS3's does; THUG2's story and classic as before). create_stats_menu hands its parameters on to classic's
+// screen, whose Done / Back then run the caller's done_button_pad_choose_script when it gives one (THPS4's goal reward:
+// goal_give_rewards opens the stats screen after a stat point and waits for its goal_stats_menu_exit) - else as before.
+export const STATS_QB = "scripts\\game\\menu\\gamemenu_stats.qb";
+const STATS_CLASSIC_TEST = "GameModeEquals is_classic";
+const STATS_EXIT = "        stats_menu_exit \n    } \n} \nscript create_stats_menu {\n";
+// (`required` false: a mod's screen - Anteara Mod's - that isn't THUG2's in these places is left as it is)
+export function scopeStatsMenu(text: string, required = true): string {
+    const original = text;
+    const fail = (why: string): string => (required ? exitWith(`gamemenu_stats.qb: ${why}`) : original);
+    const tests = text.split(STATS_CLASSIC_TEST).length - 1;
+    if (tests !== 10) return fail(`${tests} is_classic tests, 10 expected`);
+    text = text.replaceAll(STATS_CLASSIC_TEST, "StatsInCareer");
+    const dispatch = "script create_stats_menu {\n    if StatsInCareer {\n        create_classic_stats_menu \n";
+    if (text.split(dispatch).length !== 2) return fail("create_stats_menu's classic screen not found once");
+    text = text.replace(
+        dispatch,
+        "script create_stats_menu {\n    if StatsInCareer {\n        create_classic_stats_menu <...> \n",
+    );
+    if (text.split(STATS_EXIT).length !== 2) return fail("classic_stats_pad_choose's exit not found once");
+    return text.replace(
+        STATS_EXIT,
+        "        if GotParam done_button_pad_choose_script {\n            <done_button_pad_choose_script> \n" +
+            "            return \n        } \n" +
+            STATS_EXIT,
+    );
+}
+
 // The ported career's progress screen: the root the new front end draws as the career's progress (its pad handlers
 // back to YOUR OPTIONS - the screen has nothing to choose).
 export const PROGRESS_SCRIPTS = `script ported_career_progress_menu_create {

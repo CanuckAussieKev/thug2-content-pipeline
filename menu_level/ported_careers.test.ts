@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+    addCareerPauseItems,
     addToClassicMenu,
     addToCompetition,
     addToFrontEnd,
@@ -383,4 +384,17 @@ test("the end-of-run menu's EDIT STATS (C3MENU): THPS3's Edit stats, for a caree
                 "pad_choose_script=create_classic_stats_menu pad_choose_params={end_run}\n",
         ),
     );
+});
+
+test("the pause menu's career items (C4GOALS): the career's ported_career_pause_items before classic's options", () => {
+    const pause =
+        "script create_pause_menu {\n    if GameModeEquals is_classic {\n        classic_mode_menu_add_pause_options \n    } \n}\n";
+    assert.equal(
+        addCareerPauseItems(pause),
+        "script create_pause_menu {\n    if GameModeEquals is_ported_career {\n" +
+            "        if ScriptExists ported_career_pause_items {\n            ported_career_pause_items\n        }\n    }\n" +
+            "    if GameModeEquals is_classic {\n        classic_mode_menu_add_pause_options \n    } \n}\n",
+    );
+    // (a mod's menu without the call: left as it is when not required)
+    assert.equal(addCareerPauseItems("script x {\n}\n", false), "script x {\n}\n");
 });
