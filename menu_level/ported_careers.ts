@@ -223,9 +223,9 @@ export function careersGlobal(careers: readonly Career[]): string {
 // ported_career_level_allowed: whether a level may be loaded in the active career (one of its levels, or the main menu).
 // ported_career_comp_results (round C3COMP; goal_competition.qb's goal_comp_show_results in a ported career -
 // addToCompetition): a competition's end as THPS3's CompEndSequence - the final results (the place and its medal,
-// comp_final_anchor up: the new front end draws them; its speech box made once the standings' one is gone -
-// goal_comp_continue's speech_box_exit, after the event that brings it, takes speech_box_anchor away when its morph
-// ends), then on X the goal won for a medal (first to third) or let go,
+// comp_final_anchor up: the new front end draws them; its speech box - the X that goes on - made once the standings'
+// one is gone: goal_comp_continue takes speech_box_anchor away after firing the event that brings this; and not in
+// goal_comp_speech_box_style, which kills its box after a while), then on X the goal won for a medal (first to third) or let go,
 // and in a classic career (THPS3) the run ended as classic's END RUN does (classic_mode_choose_end_run: the timed run's
 // expiry, then the run's end screens) - the competition is the run: the timed run waits while it is under way (the
 // engine - TimedScoreRunGoal). In a career-rules career (THPS4's London, College, Zoo comps) the skater skates on.
@@ -329,7 +329,7 @@ script ported_career_comp_results {
         }
         wait 1 gameframe
     } repeat 300
-    create_speech_box text=<text> no_pad_start pad_choose_script=ported_career_comp_results_done pad_choose_params={goal_id=<goal_id> place=<place>} style=goal_comp_speech_box_style
+    create_speech_box text=<text> no_pad_start pad_choose_script=ported_career_comp_results_done pad_choose_params={goal_id=<goal_id> place=<place>}
 }
 script ported_career_comp_results_done {
     speech_box_exit
