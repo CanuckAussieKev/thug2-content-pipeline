@@ -211,7 +211,10 @@ export function careersGlobal(careers: readonly Career[]): string {
 // flag, or a rule that holds now - start; goals / all, CAREER3's R1: GoalManager_HasWonGoal over the listed levels'
 // goals). ported_career_level_qb (load_level, after the level's own .qb files): the competition scripts (round C3COMP:
 // goal_competition.qb is in THUG2's data but not in its qdir.txt - THUG2 has no competitions; a career's competition
-// goals, THPS3's Rio, Skater Island and Tokyo, need them), the level's career .qb and its nodes.
+// goals, THPS3's Rio, Skater Island and Tokyo, need them), the level's career .qb and its nodes - the .qb loaded with
+// KeepNames (round C4CAR, the engine's LoadQB flag): its checksum names kept for PortedCareer_AddNodes, which makes the
+// career nodes' prefixes from them as a level's node array does; without them every Create / Kill prefix= naming only
+// career nodes found nothing (College's "Skitch the Professor's car": no car, no thieves).
 // ported_career_level_goals (load_level, in place of goals_script): the career's goals script, then its start goal
 // (CAREER3's R4). ported_career_goal_won (the engine, a career's goal won): the career's points - per_goal of them (THPS4:
 // one, as its CGoal::Win 0x004E6470 -> 0x004E9A10; THPS3: none). THUG2's own point for every won goal
@@ -271,7 +274,7 @@ script ported_career_level_qb {
     LoadQB "${COMPETITION_QB}" LevelSpecific
     if StructureContains structure=<level_info> career_qb {
         printf "ported career: the level's career qb"
-        LoadQB (<level_info>.career_qb) LevelSpecific
+        LoadQB (<level_info>.career_qb) LevelSpecific KeepNames
         if StructureContains structure=<level_info> career_nodes {
             PortedCareer_AddNodes nodes=(<level_info>.career_nodes)
             CleanUpAndRemoveSymbol (<level_info>.career_nodes)
