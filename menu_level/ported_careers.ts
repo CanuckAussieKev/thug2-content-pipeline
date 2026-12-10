@@ -708,6 +708,13 @@ const INTRO_CAMERA_END = /^( {20})if SkaterCamAnimFinished \{ *\n {24}break *\n 
 const introCameraEnd = (indent: string): string =>
     `${indent}if StructureContains structure=(<GoalList> [<index>]) view_goals_cameras {\n` +
     `${indent}    if SkaterCamAnimFinished {\n${indent}        break\n${indent}    }\n${indent}}\n`;
+// How long the intro shows a goal (classic_mode_process_intro_cameras: every goal's `timer` 180 frames): a goal's own
+// `view_goals_frames` when it has one - a ported career's converter gives THPS3's (its GameStart shows the score goals
+// and S-K-A-T-E 120 frames each, under one fly-over camera that runs on across them; with THUG2's 180 the camera ended
+// in the third and the fourth started it again - round SUBHOUSES). THUG2's own goals have none: theirs as before.
+const INTRO_GOAL_PARAMS = /^( +)GoalManager_GetGoalParams name=\(\(<GoalList> \[<index>\]\)\.goalId\) *\n/gm;
+const INTRO_TIMER = /^( +)timer = 180 *\n/gm;
+const PROCESS_INTRO_ANCHOR = "script classic_mode_process_intro_cameras ";
 export function addToClassicMenu(text: string, careers: readonly Career[]): string {
     if (!careers.length) return text;
     if (countOf(text, CLASSIC_ANCHOR) !== 1)
@@ -741,7 +748,31 @@ export function addToClassicMenu(text: string, careers: readonly Career[]): stri
     if (cameraAt.length !== 1)
         exitWith("classic_mode_menu.qb: PlayClassicIntroCameras' SkaterCamAnimFinished not found once");
     const at = cameraAt[0]!;
-    return text.slice(0, at.index) + introCameraEnd(at[1]!) + text.slice(at.index + at[0].length);
+    text = text.slice(0, at.index) + introCameraEnd(at[1]!) + text.slice(at.index + at[0].length);
+    return addIntroFrames(text);
+}
+
+// INTRO_GOAL_PARAMS / INTRO_TIMER in classic_mode_process_intro_cameras: the parameter cleared before each goal's are
+// read (the loop's goals share the script's parameters), the timer the goal's own when it has one.
+function addIntroFrames(text: string): string {
+    const start = text.indexOf(PROCESS_INTRO_ANCHOR);
+    if (start < 0 || text.indexOf(PROCESS_INTRO_ANCHOR, start + 1) >= 0)
+        exitWith("classic_mode_menu.qb: classic_mode_process_intro_cameras not found once");
+    const end = text.indexOf("\nscript ", start + 1);
+    let body = text.slice(start, end < 0 ? text.length : end);
+    const params = [...body.matchAll(INTRO_GOAL_PARAMS)];
+    const timer = [...body.matchAll(INTRO_TIMER)];
+    if (params.length !== 1 || timer.length !== 1)
+        exitWith("classic_mode_menu.qb: classic_mode_process_intro_cameras' goal parameters / timer not found once");
+    const t = timer[0]!;
+    const ti = t[1]!;
+    body =
+        body.slice(0, t.index + t[0].length) +
+        `${ti}if GotParam view_goals_frames {\n${ti}    timer = <view_goals_frames>\n${ti}}\n` +
+        body.slice(t.index + t[0].length);
+    const g = params[0]!;
+    body = `${body.slice(0, g.index)}${g[1]!}RemoveParameter view_goals_frames\n${body.slice(g.index)}`;
+    return text.slice(0, start) + body + (end < 0 ? "" : text.slice(end));
 }
 
 // Classic's run ends in the timed score run goal's expiry (goal_timed_score_run.qb goal_timed_score_run_expire - the

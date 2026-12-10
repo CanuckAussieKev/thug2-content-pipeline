@@ -112,6 +112,15 @@ script CheckClassicAdvancementStatus {
         return
     }
 }
+script classic_mode_process_intro_cameras {show_beaten = 0 
+    while {
+        RemoveParameter view_goals_cameras 
+        GoalManager_GetGoalParams name=((<GoalList> [<index>]).goalId) 
+        show = 0 
+        timer = 180 
+        style = classic_goal_intro_style 
+    } repeat <array_size> 
+} 
 `;
 
 const FRONT_END = `script newfe_career_menu {
@@ -245,6 +254,20 @@ test("the classic intro shows a goal without a camera for its timer (R9)", () =>
         ),
     );
     assert.equal(addToClassicMenu(CLASSIC, []), CLASSIC);
+});
+
+test("the classic intro shows a goal for its own view_goals_frames when it has them (SUBHOUSES)", () => {
+    const text = addToClassicMenu(CLASSIC, [CAREER]);
+    assert.ok(
+        text.includes(
+            "        RemoveParameter view_goals_frames\n        GoalManager_GetGoalParams name=((<GoalList> [<index>]).goalId) \n",
+        ),
+    );
+    assert.ok(
+        text.includes(
+            "        timer = 180 \n        if GotParam view_goals_frames {\n            timer = <view_goals_frames>\n        }\n",
+        ),
+    );
 });
 
 test("the timed score run's expiry ends a ported classic run as classic's (C3RUN)", () => {
