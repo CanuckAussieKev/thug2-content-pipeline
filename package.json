@@ -38,6 +38,7 @@
     "thaw_bmx/convert.ts",
     "thaw_bmx/dump_scripts.ts",
     "thaw_bmx/survey.ts",
+    "thps4_skater/convert.ts",
     "thug2_levels/thugpro_apply.ts",
     "thug2_levels/thugpro_compare.ts"
   ],

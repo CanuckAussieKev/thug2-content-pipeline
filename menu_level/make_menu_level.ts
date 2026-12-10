@@ -73,6 +73,7 @@ import * as hdUi from "../hd_textures/ui.ts"; // (--hd-ui: the menus' images and
 import { PIPELINE } from "../pipeline.ts";
 import * as propPacks from "../prop_packs/prop_packs.ts"; // (the level editor's prop packs, copied back in)
 import * as thawBmxInstall from "../thaw_bmx/install.ts"; // (THAW's BMX: bike, skeleton, animations - phase 1)
+import * as thps4SkaterInstall from "../thps4_skater/install.ts"; // (THPS4's luge / slalom / cart clips)
 import * as thug2Levels from "../thug2_levels/thugpro_apply.ts"; // (THUGPRO's changes to THUG2's levels: TP-42)
 import * as artPicksFile from "./art_picks.ts"; // (the user's decided pictures and the shared placeholder)
 import * as careerComplete from "./career_complete.ts"; // (GAME OPTIONS' CREATE 100% CAS)
@@ -1353,13 +1354,27 @@ async function main(): Promise<number> {
 
         // THAW's BMX (tools/pipeline/thaw_bmx/convert.ts): its bike, skeleton, animations and scripts, when the game has the
         // converter's staging folder.
+        const specialItemsAdded: string[] = [];
         const bmx = thawBmxInstall.installFiles(game, out);
         if (bmx.length) {
             print(`THAW's BMX: copied ${bmx.join(", ")}`);
             // (its scripts after the game's special items: the details structure, the animation load scripts)
-            const added = thawBmxInstall.specialItemsAddition(game) ?? "";
+            specialItemsAdded.push(thawBmxInstall.specialItemsAddition(game) ?? "");
+        }
+        // THPS4's skater ride animations (tools/pipeline/thps4_skater: the ported THPS4 career's luge, slalom and cart
+        // races), when the game has the converted THPS4 levels: the clips, and their load script after the special items.
+        const thps4Skater = thps4SkaterInstall.installInto(
+            game,
+            out,
+            loadingArtOverrides.thps4 ?? loadingArtGames.DEFAULT_INSTALLS.thps4,
+        );
+        if (thps4Skater !== null) {
+            print(`THPS4's skater rides: ${thps4Skater.files} files (${thps4Skater.report.join("; ")})`);
+            specialItemsAdded.push(thps4Skater.script);
+        }
+        if (specialItemsAdded.length) {
             const items = decompile(prxFile(qbScripts, thawBmxInstall.SPECIAL_ITEMS), "specialitems.qb");
-            write(`${items}\n${added}`, thawBmxInstall.SPECIAL_ITEMS);
+            write([items, ...specialItemsAdded].join("\n"), thawBmxInstall.SPECIAL_ITEMS);
         }
 
         // The standard main menu with the new front end's items (the game uses front_end\ while [features]
