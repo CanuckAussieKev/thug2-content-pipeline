@@ -170,6 +170,10 @@ export function careersGlobal(careers: readonly Career[]): string {
 // one, as its CGoal::Win 0x004E6470 -> 0x004E9A10; THPS3: none). THUG2's own point for every won goal
 // (Objective::get_prize_struct 0x00555DF0 -> GoalManager::show_goal_points 0x00557E40) is not given in a ported career
 // (the engine, round CAREER3e), so these are all it gets - then the levels it opens.
+// The career's level list (newfe_ported_career_menu career=<id> [back=<script>]: open levels to play, locked ones with
+// their price; Back runs `back`, the front end's CAREER menu unless given) is here too, not with the front end's
+// scripts: the pause menus open it in a level (ported_career_change_level_menu - addToLevelSelect).
+// ported_career_level_allowed: whether a level may be loaded in the active career (one of its levels, or the main menu).
 const LEVEL_SCRIPTS = `script ported_career_index {
     GetArraySize ported_careers
     num_careers = <array_size>
@@ -407,6 +411,109 @@ script ported_career_open_by_goals {
         create_panel_message id=ported_career_unlocked text=<unlocked_text> time=3000
     }
 }
+script newfe_ported_career_menu {
+    if ! GotParam back {
+        back = newfe_career_menu
+    }
+    ported_career_index career=<career>
+    if ! GotParam index {
+        <back>
+        return
+    }
+    title = (ported_careers [<index>].title)
+    levels = (ported_careers [<index>].levels)
+    make_new_roundbar_menu title=<title> pos=(130.0, 100.0) spacing=6 pad_back_script=generic_menu_pad_back pad_back_params={callback=<back>} vmenu_id=newfe_ported_career_vmenu
+    if ((ported_careers [<index>].per_goal) > 0) {
+        GoalManager_GetNumberOfGoalPoints
+        FormatText TextName=points_text "GOAL POINTS: %p" p=<goal_points>
+        add_roundbar_menu_item text=<points_text> id=menu_newfe_ported_points not_focusable
+    }
+    GetArraySize <levels>
+    num_levels = <array_size>
+    l = 0
+    while {
+        level_info = (<levels> [<l>])
+        ported_career_level_item career=<career> back=<back> levels=<levels> <level_info>
+        l = (<l> + 1)
+    } repeat <num_levels>
+    roundbar_menu_finish build_pause_parts=0
+}
+script ported_career_level_item {
+    GetArraySize <goals>
+    num_goals = <array_size>
+    won = 0
+    g = 0
+    if (<num_goals> > 0) {
+        while {
+            if GoalManager_HasWonGoal name=(<goals> [<g>]) {
+                won = (<won> + 1)
+            }
+            g = (<g> + 1)
+        } repeat <num_goals>
+    }
+    ported_career_level_open <...>
+    if (<open> = 1) {
+        FormatText TextName=item_text "%t  %w/%n" t=<title> w=<won> n=<num_goals>
+        add_roundbar_menu_item text=<item_text> pad_choose_script=ported_career_play pad_choose_params={level=<load_script>}
+        return
+    }
+    ported_career_price <...>
+    if (<price> > 0) {
+        FormatText TextName=item_text "%t  LOCKED - %p POINTS" t=<title> p=<price>
+        if GoalManager_HasGoalPoints <price> {
+            add_roundbar_menu_item text=<item_text> pad_choose_script=ported_career_unlock pad_choose_params={career=<career> back=<back> flag=<flag> points=<price>}
+        } else {
+            add_roundbar_menu_item text=<item_text> not_focusable
+        }
+        return
+    }
+    FormatText TextName=item_text "%t  LOCKED" t=<title>
+    add_roundbar_menu_item text=<item_text> not_focusable
+}
+script ported_career_unlock {
+    if GoalManager_HasGoalPoints <points> {
+        GoalManager_SpendGoalPoints <points>
+        PortedCareer_SetFlag flag=<flag>
+    }
+    newfe_ported_career_menu career=<career> back=<back>
+}
+script ported_career_play {
+    SpawnScript level_select_change_level params={level=<level>}
+}
+script ported_career_active_index {
+    GetArraySize ported_careers
+    num_careers = <array_size>
+    c = 0
+    while {
+        if PortedCareer_Active career=(ported_careers [<c>].career) {
+            return index=<c>
+        }
+        c = (<c> + 1)
+    } repeat <num_careers>
+}
+script ported_career_change_level_menu {
+    ported_career_active_index
+    if GotParam end_run {
+        back = create_end_run_menu
+    } else {
+        back = create_pause_menu
+    }
+    if ! GotParam index {
+        <back>
+        return
+    }
+    newfe_ported_career_menu career=(ported_careers [<index>].career) back=<back>
+}
+script ported_career_level_allowed {
+    if (<level> = Load_MainMenu) {
+        return allowed=1
+    }
+    ported_career_level load_script=<level>
+    if GotParam level_info {
+        return allowed=1
+    }
+    return allowed=0
+}
 `;
 
 // load_level's dispatches: in a ported career, the career's .qb of the level after the level's own .qb files (before
@@ -537,7 +644,40 @@ export function addToTimedScoreRun(text: string, careers: readonly Career[]): st
     return text.slice(0, at[0]!.index) + ported + text.slice(at[0]!.index);
 }
 
-// The front end (the new front end's main menu scripts): the CAREER menu's items and each career's level list.
+// A ported career's level changes (gamemenu_levelselect.qb). THUG2's level select is never opened in a ported career:
+// launch_level_select_menu - every way to it in a level, the pause menu's CHANGE LEVEL (the end of a classic run's
+// too: classic's pause menu shows it then) and the end-run menu's CHANGE LEVELS - opens the career's own level list
+// instead, its Back the menu it came from (as level_select_menu_exit: the end-run menu with end_run, else the pause
+// menu). Before, a THPS3 run's end offered THUG2's classic level select, and its Barcelona loaded in the ported career
+// (round C3FIX). level_select_change_level - every menu's level change, the career list's too (ported_career_play) -
+// refuses a level outside the active career (ported_career_level_allowed): nothing in a ported career loads one.
+const LEVEL_SELECT_ANCHOR = /^script launch_level_select_menu \{ *\n/gm;
+const LEVEL_SELECT_GATE =
+    "    if GameModeEquals is_ported_career {\n        ported_career_change_level_menu <...>\n        return\n    }\n";
+const CHANGE_LEVEL_ANCHOR = /^script level_select_change_level \{ *\n/gm;
+const CHANGE_LEVEL_GATE = `    if GameModeEquals is_ported_career {
+        ported_career_level_allowed level=<level>
+        if (<allowed> = 0) {
+            printf "ported career: a level outside the career refused"
+            return
+        }
+        RemoveParameter allowed
+    }
+`;
+function afterHead(text: string, anchor: RegExp, added: string, what: string): string {
+    const at = [...text.matchAll(anchor)];
+    if (at.length !== 1) exitWith(`gamemenu_levelselect.qb: ${what} not found once`);
+    const end = at[0]!.index + at[0]![0].length;
+    return text.slice(0, end) + added + text.slice(end);
+}
+export function addToLevelSelect(text: string, careers: readonly Career[]): string {
+    if (!careers.length) return text;
+    text = afterHead(text, LEVEL_SELECT_ANCHOR, LEVEL_SELECT_GATE, "launch_level_select_menu");
+    return afterHead(text, CHANGE_LEVEL_ANCHOR, CHANGE_LEVEL_GATE, "level_select_change_level");
+}
+
+// The front end (the new front end's main menu scripts): the CAREER menu's items and opening a career (its level list
+// is in Levels.qb - LEVEL_SCRIPTS).
 const MENU_SCRIPTS = `script change_gamemode_portedcareer {
     printf "********** CHANGING GAME MODE TO PORTED CAREER"
     EnableSun
@@ -555,72 +695,6 @@ script newfe_ported_career_open {
         change_gamemode_portedcareer mode=(ported_careers [<index>].mode)
     }
     newfe_ported_career_menu career=<career>
-}
-script newfe_ported_career_menu {
-    ported_career_index career=<career>
-    if ! GotParam index {
-        newfe_career_menu
-        return
-    }
-    title = (ported_careers [<index>].title)
-    levels = (ported_careers [<index>].levels)
-    make_new_roundbar_menu title=<title> pos=(130.0, 100.0) spacing=6 pad_back_script=generic_menu_pad_back pad_back_params={callback=newfe_career_menu} vmenu_id=newfe_ported_career_vmenu
-    if ((ported_careers [<index>].per_goal) > 0) {
-        GoalManager_GetNumberOfGoalPoints
-        FormatText TextName=points_text "GOAL POINTS: %p" p=<goal_points>
-        add_roundbar_menu_item text=<points_text> id=menu_newfe_ported_points not_focusable
-    }
-    GetArraySize <levels>
-    num_levels = <array_size>
-    l = 0
-    while {
-        level_info = (<levels> [<l>])
-        ported_career_level_item career=<career> levels=<levels> <level_info>
-        l = (<l> + 1)
-    } repeat <num_levels>
-    roundbar_menu_finish build_pause_parts=0
-}
-script ported_career_level_item {
-    GetArraySize <goals>
-    num_goals = <array_size>
-    won = 0
-    g = 0
-    if (<num_goals> > 0) {
-        while {
-            if GoalManager_HasWonGoal name=(<goals> [<g>]) {
-                won = (<won> + 1)
-            }
-            g = (<g> + 1)
-        } repeat <num_goals>
-    }
-    ported_career_level_open <...>
-    if (<open> = 1) {
-        FormatText TextName=item_text "%t  %w/%n" t=<title> w=<won> n=<num_goals>
-        add_roundbar_menu_item text=<item_text> pad_choose_script=ported_career_play pad_choose_params={level=<load_script>}
-        return
-    }
-    ported_career_price <...>
-    if (<price> > 0) {
-        FormatText TextName=item_text "%t  LOCKED - %p POINTS" t=<title> p=<price>
-        if GoalManager_HasGoalPoints <price> {
-            add_roundbar_menu_item text=<item_text> pad_choose_script=ported_career_unlock pad_choose_params={career=<career> flag=<flag> points=<price>}
-        } else {
-            add_roundbar_menu_item text=<item_text> not_focusable
-        }
-        return
-    }
-    FormatText TextName=item_text "%t  LOCKED" t=<title>
-    add_roundbar_menu_item text=<item_text> not_focusable
-}
-script ported_career_unlock {
-    if GoalManager_HasGoalPoints <points> {
-        GoalManager_SpendGoalPoints <points>
-        PortedCareer_SetFlag flag=<flag>
-    }
-    newfe_ported_career_menu career=<career>
-}
-script ported_career_play {
-    SpawnScript level_select_change_level params={level=<level>}
 }
 `;
 

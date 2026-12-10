@@ -1197,7 +1197,10 @@ async function main(): Promise<number> {
         const mapNames = levelMap.mapTextures(sectionList);
 
         const overlaySelect = (text: string): string =>
-            levelSelect.editLevelSelect(dropUninstalledDefault(addSkateshopSign(text), game), sectionList);
+            portedCareers.addToLevelSelect(
+                levelSelect.editLevelSelect(dropUninstalledDefault(addSkateshopSign(text), game), sectionList),
+                careers,
+            );
         const overlaySprites = (text: string): string => levelSelect.editSprites(text, sectionList);
         const selectText = overlaySelect(select);
         write(selectText, "scripts/game/menu/gamemenu_levelselect.qb");

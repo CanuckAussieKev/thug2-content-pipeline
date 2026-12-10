@@ -6,6 +6,7 @@ import {
     addToClassicMenu,
     addToFrontEnd,
     addToGameModes,
+    addToLevelSelect,
     addToLevels,
     addToTimedScoreRun,
     type Career,
@@ -120,6 +121,9 @@ test("Levels: the career .qb before preselect_random_parts, the goals dispatch b
     assert.ok(text.indexOf("ported_career_level_goals load_script") < text.indexOf("if gotparam goals_script"));
     assert.ok(text.indexOf("ported_careers = [") < text.indexOf("__register_checksums__"));
     assert.match(text, /script ported_career_goal_won \{/);
+    // (the career's level list is global: the pause menus open it in a level - C3FIX)
+    assert.match(text, /script newfe_ported_career_menu \{/);
+    assert.match(text, /script ported_career_change_level_menu \{/);
     const global = careersGlobal([CAREER]);
     assert.match(global, /\{career=thps4 title="THPS4 CAREER" per_goal=1 mode=portedcareer levels=\[/);
     assert.ok(
@@ -165,8 +169,7 @@ test("levels_open: THPS4's PreReq_flags as a part of an all rule with the points
     const levels = addToLevels(LEVELS, [CAREER]);
     assert.match(levels, /script ported_career_price \{/);
     assert.match(levels, /script ported_career_levels_open \{/);
-    const text = addToFrontEnd(FRONT_END, [CAREER]);
-    assert.match(text, /ported_career_price <\.\.\.>\n {4}if \(<price> > 0\) \{/);
+    assert.match(levels, /ported_career_price <\.\.\.>\n {4}if \(<price> > 0\) \{/);
 });
 
 test("classic's advancement returns at once in a ported career (R3)", () => {
@@ -217,7 +220,7 @@ test("game modes: the entries, mode_portedcareer from mode_career, mode_portedcl
 test("front end: an item per career after THUG STORY", () => {
     const text = addToFrontEnd(FRONT_END, [CAREER]);
     assert.match(text, /THUG STORY.*\n {4}add_roundbar_menu_item text="THPS4 CAREER" id=menu_newfe_career_thps4 /);
-    assert.match(text, /script newfe_ported_career_menu \{/);
+    assert.doesNotMatch(text, /script newfe_ported_career_menu \{/);
 });
 
 test("the classic intro shows a goal without a camera for its timer (R9)", () => {
@@ -247,4 +250,22 @@ test("the timed score run's expiry ends a ported classic run as classic's (C3RUN
                 "        case classic {\n            classic_mode_end_run \n        }\n",
         ),
     );
+});
+
+test("a ported career never opens THUG2's level select nor loads a level outside it (C3FIX)", () => {
+    // (gamemenu_levelselect.qb as the game's file decompiles - level_select_change_level after editLevelSelect)
+    const select =
+        "script launch_level_select_menu {\n    hide_current_goal \n    create_level_select_menu <...> \n} \n" +
+        "script level_select_change_level {\n    LevelEditor_PickLevel <...> \n    really_change_level <...> \n} \n";
+    assert.equal(addToLevelSelect(select, []), select);
+    const text = addToLevelSelect(select, [CAREER]);
+    assert.ok(
+        text.includes(
+            "script launch_level_select_menu {\n    if GameModeEquals is_ported_career {\n" +
+                "        ported_career_change_level_menu <...>\n        return\n    }\n    hide_current_goal \n",
+        ),
+    );
+    const change = text.indexOf("script level_select_change_level {\n");
+    const allowed = text.indexOf("ported_career_level_allowed level=<level>");
+    assert.ok(change >= 0 && allowed > change && allowed < text.indexOf("LevelEditor_PickLevel"));
 });
