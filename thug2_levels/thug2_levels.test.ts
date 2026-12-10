@@ -8,7 +8,7 @@ import { test } from "node:test";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { checksum, Name, type QbValue, Struct, Vector } from "thug2-level-converter-core/level_port/qb.ts";
 import { encodeValue, scriptSpans } from "thug2-level-converter-core/level_port/qb_write.ts";
-import type * as thug2Col from "thug2-level-converter-core/level_port/thug2_col.ts";
+import * as thug2Col from "thug2-level-converter-core/level_port/thug2_col.ts";
 import { Float } from "thug2-level-converter-core/lib/numbers.ts";
 import { type Context, colChanges, type Entry, KLASSES, mergeEdits, nodeChanges, sameValue } from "./diff.ts";
 import { loadRegister } from "./register.ts";
@@ -23,6 +23,7 @@ import {
     putGlobals,
     refusal,
     splitOutside,
+    thugproObject,
 } from "./thugpro_apply.ts";
 
 const names = new Map<number, string>();
@@ -316,4 +317,21 @@ test("keptEdits: an entry's original_objects keep the original game's collision"
     assert.deepEqual(keptEdits({ ...e, original_objects: ["a", "B"] } as Entry), [{}]);
     const { original_objects: _, ...plain } = e;
     assert.deepEqual(keptEdits(plain as Entry), [e.edits]);
+});
+
+test("thugproObject: THUGPRO's object gets a tree of its own faces (its file's leaves list vertex indices)", () => {
+    // THUGPRO's file as its tool writes it: the leaf lists the faces' vertex indices (up to 5 for 2 faces)
+    const theirs = obj("Piece01", [
+        [1, 0, 0, 1, 2],
+        [1, 0, 3, 4, 5],
+    ]);
+    theirs.bsp = { kind: "leaf", faces: [0, 1, 2, 3, 4, 5], low: 3 };
+    const other = obj("Other01", [[1, 0, 0, 1, 2]]);
+    for (const o of [other, theirs]) thug2Col.setReaches(o);
+    const file = thug2Col.writeCol({ objects: [other, theirs] });
+    const o = thugproObject(file, checksum("Piece01"));
+    assert.ok(o);
+    assert.deepEqual(o.faces, theirs.faces);
+    assert.deepEqual(o.bsp, { kind: "leaf", faces: [0, 1], low: 3 });
+    assert.equal(thugproObject(file, checksum("Missing01")), undefined);
 });
