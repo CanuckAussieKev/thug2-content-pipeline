@@ -274,6 +274,19 @@ export interface LevelOutput {
     report: string[];
 }
 
+// A collision object of THUGPRO's collision file `data` by its checksum, with a BSP tree of its own faces (or undefined).
+// THUGPRO's trees are a tool's, not the game's own: their leaves list vertex indices (TR's SkWare_Main_8a_QP: one leaf
+// of 51 entries up to 31 for its 17 faces) - faces past the object's. The engine refuses a collision file whose leaves
+// reach past their object's faces (the whole file: TR had no collision, and its first LevelObject on a collision-only
+// sector crashed - round STORYCRASH). So their trees aren't read and the object gets one built as the shipped files'
+// (thug2Col.buildTree).
+export function thugproObject(data: Uint8Array, checksum: number): thug2Col.ColObject | undefined {
+    const theirs = thug2Col
+        .readCol(data, "THUGPRO col", [thug2Col.VERSION], { tree: false })
+        .objects.find((x) => x.checksum === checksum);
+    return theirs === undefined ? undefined : { ...theirs, bsp: thug2Col.buildTree(theirs.verts, theirs.faces) };
+}
+
 export function applyLevel(
     L: string,
     entries: readonly Entry[],
@@ -517,10 +530,7 @@ export function applyLevel(
         for (const g of geometry) {
             const k = qb.checksum(g.name);
             const tpCol = thugpro.file(`levels\\${L}\\${L}.col.xbx`);
-            const o =
-                tpCol === null
-                    ? undefined
-                    : thug2Col.readCol(tpCol, "THUGPRO col").objects.find((x) => x.checksum === k);
+            const o = tpCol === null ? undefined : thugproObject(tpCol, k);
             if (o === undefined) throw new Error(`THUGPRO's ${L} collision has no ${g.name}`);
             col = {
                 ...col,
