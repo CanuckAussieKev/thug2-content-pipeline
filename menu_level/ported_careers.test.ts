@@ -85,6 +85,10 @@ const CLASSIC = `script classic_mode_retry {
 script classic_mode_do_high_scores {
     UpdateRecords 
 }
+script gamemode_end_run_maybe_save {
+    if ScreenElementExists id=current_menu_anchor {
+    } 
+}
 script PlayClassicIntroCameras {
                 while {
                     if classic_intro_root:GetSingleTag pressed_x {
@@ -193,7 +197,7 @@ test("classic's retry activates a ported career's start goal again (R4b)", () =>
     assert.ok(
         text.includes(
             "script classic_mode_do_high_scores {\n    if GameModeEquals is_ported_career {\n" +
-                "        gamemode_end_run_maybe_save\n        return\n    }\n    UpdateRecords \n",
+                "        ported_career_end_run_stats\n        return\n    }\n    UpdateRecords \n",
         ),
     );
     const levels = addToLevels(LEVELS, [CAREER]);
@@ -268,4 +272,43 @@ test("a ported career never opens THUG2's level select nor loads a level outside
     const change = text.indexOf("script level_select_change_level {\n");
     const allowed = text.indexOf("ported_career_level_allowed level=<level>");
     assert.ok(change >= 0 && allowed > change && allowed < text.indexOf("LevelEditor_PickLevel"));
+});
+
+test("the career's stats (C3STATS): in its global entry, checked, spent at the run's end only with its own", () => {
+    const start = {
+        air: 5,
+        run: 5,
+        ollie: 5,
+        speed: 5,
+        spin: 5,
+        switch: 5,
+        flip_speed: 5,
+        rail_balance: 5,
+        lip_balance: 5,
+        manual_balance: 5,
+    };
+    const global = careersGlobal([{ ...CAREER, stats: { start, points_available: 2 } }]);
+    assert.match(
+        global,
+        / mode=portedcareer stats=\{air=5 run=5 ollie=5 speed=5 spin=5 switch=5 flip_speed=5 rail_balance=5 lip_balance=5 manual_balance=5 points_available=2\} levels=\[/,
+    );
+    assert.doesNotMatch(careersGlobal([CAREER]), /stats=/);
+    // (the run's end: the stats screen for a career with stats - else straight on -, the career saved as it closes)
+    const classic = addToClassicMenu(CLASSIC, [CAREER]);
+    assert.ok(
+        classic.includes(
+            "script gamemode_end_run_maybe_save {\n    if GameModeEquals is_ported_career {\n        PortedCareer_Save\n    }\n",
+        ),
+    );
+    const levels = addToLevels(LEVELS, [CAREER]);
+    assert.match(
+        levels,
+        /script ported_career_end_run_stats \{[^}]*StructureContains structure=\(ported_careers \[<index>\]\) stats \{\n {12}classic_mode_do_end_run_stats/,
+    );
+    // (the stat point pick-up: gone once its career flag is set; got: a stat point, its flag, the level's count)
+    assert.match(levels, /script ported_career_stat_point \{\n {4}if PortedCareer_GetFlag flag=<flag> \{\n {8}Die/);
+    assert.match(
+        levels,
+        /script ported_career_stat_point_got \{\n {4}Obj_ClearExceptions\n {4}AwardStatPoint\n {4}PortedCareer_SetFlag flag=<flag>/,
+    );
 });

@@ -60,9 +60,35 @@ export interface Career {
     game: string;
     points: { kind: "goal_points"; per_goal: number } | { kind: "none" };
     flow?: "career" | "classic";
+    // (round C3STATS) the career's own skater stats: put on the skater while it runs (THUG2's put aside), saved with
+    // its progress; `start` each of THUG2's stats at a new career, `points_available` the stat points to spend then.
+    // A career without them plays on THUG2's own stats (THPS4's, for now).
+    stats?: CareerStats;
     levels: CareerLevel[];
     left_out: { what: string; reason: string; source: string }[];
 }
+
+export interface CareerStats {
+    start: Record<string, number>;
+    points_available: number;
+    source?: string;
+}
+
+// THUG2's stats (stat_names) - a career's stats name each of them - and their range on classic's stats screen
+// (stats_change_menu_right / _left: 0..10).
+export const STAT_NAMES = [
+    "air",
+    "run",
+    "ollie",
+    "speed",
+    "spin",
+    "switch",
+    "flip_speed",
+    "rail_balance",
+    "lip_balance",
+    "manual_balance",
+] as const;
+const STAT_MAX = 10;
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const DATA_PATH = /^[A-Za-z0-9_\\]+\.qb$/;
@@ -73,6 +99,16 @@ function checkCareer(career: Career, file: string): void {
     if (!/^[a-z0-9_]+$/.test(career.id)) bad(`id "${career.id}" isn't [a-z0-9_]+`);
     if (career.flow !== undefined && career.flow !== "career" && career.flow !== "classic")
         bad(`flow "${String(career.flow)}" isn't career or classic`);
+    if (career.stats !== undefined) {
+        const whole = (v: unknown, most: number): boolean =>
+            Number.isInteger(v) && (v as number) >= 0 && (v as number) <= most;
+        const named = Object.keys(career.stats.start).sort();
+        if (named.join(" ") !== [...STAT_NAMES].sort().join(" "))
+            bad(`stats.start names ${named.join(" ")}, not THUG2's stats ${STAT_NAMES.join(" ")}`);
+        for (const [stat, value] of Object.entries(career.stats.start))
+            if (!whole(value, STAT_MAX)) bad(`stats.start.${stat} ${String(value)} isn't 0..${STAT_MAX}`);
+        if (!whole(career.stats.points_available, 1000)) bad("stats.points_available isn't a whole number 0..1000");
+    }
     for (const level of career.levels) {
         if (level.career_qb !== undefined && !DATA_PATH.test(level.career_qb))
             bad(`career_qb "${level.career_qb}" isn't a data path`);
@@ -140,7 +176,13 @@ export function careersGlobal(careers: readonly Career[]): string {
     for (const career of careers) {
         const perGoal = career.points.kind === "goal_points" ? career.points.per_goal : 0;
         const mode = career.flow === "classic" ? CLASSIC_MODE : CAREER_MODE;
-        lines.push(`    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode} levels=[`);
+        const stats =
+            career.stats === undefined
+                ? ""
+                : ` stats={${STAT_NAMES.map((n) => `${n}=${career.stats!.start[n]!}`).join(" ")} points_available=${career.stats.points_available}}`;
+        lines.push(
+            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats} levels=[`,
+        );
         for (const level of career.levels) {
             const extra = [
                 level.career_qb !== undefined ? ` career_qb=${quoted(level.career_qb)}` : "",
@@ -504,6 +546,43 @@ script ported_career_change_level_menu {
     }
     newfe_ported_career_menu career=(ported_careers [<index>].career) back=<back>
 }
+script ported_career_stat_point {
+    if PortedCareer_GetFlag flag=<flag> {
+        Die
+    }
+    Obj_RotX angle=90 speed=20000
+    Obj_RotZ speed=250
+    Obj_SetInnerRadius 8
+    Obj_SetException ex=ObjectInRadius scr=ported_career_stat_point_got params={flag=<flag> flags=<flags>}
+}
+script ported_career_stat_point_got {
+    Obj_ClearExceptions
+    AwardStatPoint
+    PortedCareer_SetFlag flag=<flag>
+    got = 0
+    GetArraySize <flags>
+    num_flags = <array_size>
+    f = 0
+    while {
+        if PortedCareer_GetFlag flag=(<flags> [<f>]) {
+            got = (<got> + 1)
+        }
+        f = (<f> + 1)
+    } repeat <num_flags>
+    FormatText TextName=stat_text "%g of %n Stat Points" g=<got> n=<num_flags>
+    create_panel_message id=ported_career_stat_point text=<stat_text> time=2000
+    Die
+}
+script ported_career_end_run_stats {
+    ported_career_active_index
+    if GotParam index {
+        if StructureContains structure=(ported_careers [<index>]) stats {
+            classic_mode_do_end_run_stats
+            return
+        }
+    }
+    gamemode_end_run_maybe_save
+}
 script ported_career_level_allowed {
     if (<level> = Load_MainMenu) {
         return allowed=1
@@ -587,7 +666,10 @@ export function addToGameModes(text: string, careers: readonly Career[]): string
 const CLASSIC_ANCHOR = "script CheckClassicAdvancementStatus {\n";
 const HIGH_SCORES_ANCHOR = "script classic_mode_do_high_scores {\n";
 const HIGH_SCORES_GATE =
-    "    if GameModeEquals is_ported_career {\n        gamemode_end_run_maybe_save\n        return\n    }\n";
+    "    if GameModeEquals is_ported_career {\n        ported_career_end_run_stats\n        return\n    }\n";
+// (the career saved as the run's end closes: its stats just spent on the stats screen)
+const END_RUN_SAVE_ANCHOR = "script gamemode_end_run_maybe_save {\n";
+const END_RUN_SAVE = "    if GameModeEquals is_ported_career {\n        PortedCareer_Save\n    }\n";
 const RETRY_ANCHOR = /^ {4}change ParseNodeArrayIgnoreGaps=1 *\n {4}retry *\n/gm;
 const RETRY_HOOK = "    if GameModeEquals is_ported_career {\n        ported_career_retry\n    }\n";
 // The classic intro (PlayClassicIntroCameras - the run's start, its end, the pause menu's goal cameras) shows each goal
@@ -613,11 +695,16 @@ export function addToClassicMenu(text: string, careers: readonly Career[]): stri
     // a ported career's start goal is activated again after it)
     // (and the end of a run writes nothing of THUG2's: classic_mode_do_high_scores' UpdateRecords puts the run's scores
     // into THUG2's records - highscores::game_records, saved with THUG2's options (save_contents.cpp
-    // write_global_info) - and its stats menu spends THUG2's skater's stat points; a ported career's run goes straight
-    // to the end-run menu)
+    // write_global_info); a ported career's run skips them. Its stats screen (classic_mode_do_end_run_stats: when
+    // there are stat points to spend) runs for a career with its own stats - the engine has put them on the skater in
+    // place of THUG2's classic stats (round C3STATS); a career without them goes straight to the end-run menu, so
+    // THUG2's stat points are never spent in it)
     if (countOf(text, HIGH_SCORES_ANCHOR) !== 1)
         exitWith("classic_mode_menu.qb: classic_mode_do_high_scores not found once");
     text = replaceFirst(text, HIGH_SCORES_ANCHOR, HIGH_SCORES_ANCHOR + HIGH_SCORES_GATE);
+    if (countOf(text, END_RUN_SAVE_ANCHOR) !== 1)
+        exitWith("classic_mode_menu.qb: gamemode_end_run_maybe_save not found once");
+    text = replaceFirst(text, END_RUN_SAVE_ANCHOR, END_RUN_SAVE_ANCHOR + END_RUN_SAVE);
     const retryAt = [...text.matchAll(RETRY_ANCHOR)];
     if (retryAt.length !== 1) exitWith("classic_mode_menu.qb: classic_mode_retry's retry not found once");
     text = text.slice(0, retryAt[0]!.index) + RETRY_HOOK + text.slice(retryAt[0]!.index);
