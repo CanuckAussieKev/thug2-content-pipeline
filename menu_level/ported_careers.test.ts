@@ -290,7 +290,7 @@ test("the career's stats (C3STATS): in its global entry, checked, spent at the r
     const global = careersGlobal([{ ...CAREER, stats: { start, points_available: 2 } }]);
     assert.match(
         global,
-        / mode=portedcareer stats=\{air=5 run=5 ollie=5 speed=5 spin=5 switch=5 flip_speed=5 rail_balance=5 lip_balance=5 manual_balance=5 points_available=2\} levels=\[/,
+        / mode=portedcareer stats=\{air=5 run=5 ollie=5 speed=5 spin=5 `switch`=5 flip_speed=5 rail_balance=5 lip_balance=5 manual_balance=5 points_available=2\} levels=\[/,
     );
     assert.doesNotMatch(careersGlobal([CAREER]), /stats=/);
     // (the run's end: the stats screen for a career with stats - else straight on -, the career saved as it closes)

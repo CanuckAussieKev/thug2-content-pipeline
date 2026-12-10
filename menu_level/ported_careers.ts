@@ -89,6 +89,8 @@ export const STAT_NAMES = [
     "manual_balance",
 ] as const;
 const STAT_MAX = 10;
+// A name as a NeverScript key: one of its keywords (the switch stat) in backquotes.
+const nsKey = (name: string): string => (name === "switch" ? "`switch`" : name);
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const DATA_PATH = /^[A-Za-z0-9_\\]+\.qb$/;
@@ -179,7 +181,7 @@ export function careersGlobal(careers: readonly Career[]): string {
         const stats =
             career.stats === undefined
                 ? ""
-                : ` stats={${STAT_NAMES.map((n) => `${n}=${career.stats!.start[n]!}`).join(" ")} points_available=${career.stats.points_available}}`;
+                : ` stats={${STAT_NAMES.map((n) => `${nsKey(n)}=${career.stats!.start[n]!}`).join(" ")} points_available=${career.stats.points_available}}`;
         lines.push(
             `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats} levels=[`,
         );
