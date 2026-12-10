@@ -23,6 +23,7 @@ export const CAREERS_FOLDER = "careers";
 export const GAME_MODES_QB = "scripts\\gamemodes\\gamemode.qb";
 export const CLASSIC_MENU_QB = "scripts\\game\\menu\\classic_mode_menu.qb";
 export const TIMED_SCORE_RUN_QB = "scripts\\game\\goals\\goal_timed_score_run.qb";
+export const COMPETITION_QB = "scripts\\game\\goals\\goal_competition.qb";
 // The game modes a career runs in (career-framework.md): career mode's rules (THPS4: free roam, goals from the pros)
 // or classic's (two-minute runs - THPS3, CAREER3's R3). Both have is_ported_career=1.
 export const CAREER_MODE = "portedcareer";
@@ -208,7 +209,9 @@ export function careersGlobal(careers: readonly Career[]): string {
 // The scripts every game mode can reach (Levels.qb). ported_career_level: the active career's entry of a level (by its
 // load script) - `career` (its index), `level_info`. ported_career_level_open: whether a level of a career is open (its
 // flag, or a rule that holds now - start; goals / all, CAREER3's R1: GoalManager_HasWonGoal over the listed levels'
-// goals). ported_career_level_qb (load_level, after the level's own .qb files): the level's career .qb and its nodes.
+// goals). ported_career_level_qb (load_level, after the level's own .qb files): the competition scripts (round C3COMP:
+// goal_competition.qb is in THUG2's data but not in its qdir.txt - THUG2 has no competitions; a career's competition
+// goals, THPS3's Rio, Skater Island and Tokyo, need them), the level's career .qb and its nodes.
 // ported_career_level_goals (load_level, in place of goals_script): the career's goals script, then its start goal
 // (CAREER3's R4). ported_career_goal_won (the engine, a career's goal won): the career's points - per_goal of them (THPS4:
 // one, as its CGoal::Win 0x004E6470 -> 0x004E9A10; THPS3: none). THUG2's own point for every won goal
@@ -218,6 +221,14 @@ export function careersGlobal(careers: readonly Career[]): string {
 // their price; Back runs `back`, the front end's CAREER menu unless given) is here too, not with the front end's
 // scripts: the pause menus open it in a level (ported_career_change_level_menu - addToLevelSelect).
 // ported_career_level_allowed: whether a level may be loaded in the active career (one of its levels, or the main menu).
+// ported_career_comp_results (round C3COMP; goal_competition.qb's goal_comp_show_results in a ported career -
+// addToCompetition): a competition's end as THPS3's CompEndSequence - the final results (the place and its medal,
+// comp_final_anchor up: the new front end draws them; its speech box made once the standings' one is gone -
+// goal_comp_continue's speech_box_exit, after the event that brings it, takes speech_box_anchor away when its morph
+// ends), then on X the goal won for a medal (first to third) or let go,
+// and in a classic career (THPS3) the run ended as classic's END RUN does (classic_mode_choose_end_run: the timed run's
+// expiry, then the run's end screens) - the competition is the run: the timed run waits while it is under way (the
+// engine - TimedScoreRunGoal). In a career-rules career (THPS4's London, College, Zoo comps) the skater skates on.
 const LEVEL_SCRIPTS = `script ported_career_index {
     GetArraySize ported_careers
     num_careers = <array_size>
@@ -257,6 +268,7 @@ script ported_career_level_qb {
     if ! GotParam level_info {
         return
     }
+    LoadQB "${COMPETITION_QB}" LevelSpecific
     if StructureContains structure=<level_info> career_qb {
         printf "ported career: the level's career qb"
         LoadQB (<level_info>.career_qb) LevelSpecific
@@ -287,6 +299,59 @@ script ported_career_retry {
         return
     }
     SpawnScript ported_career_start_goal params={goal=ported_career_level_start_goal after_retry}
+}
+script ported_career_comp_results {
+    place = 0
+    if PlaceIs 1 {
+        place = 1
+        text = "Congratulations! You won the gold medal!"
+    } else {
+        if PlaceIs 2 {
+            place = 2
+            text = "Congratulations! You won the silver medal!"
+        } else {
+            if PlaceIs 3 {
+                place = 3
+                text = "Congratulations! You won the bronze medal!"
+            } else {
+                text = "You did not place. Maybe next time."
+            }
+        }
+    }
+    printf "ported career: the competition's final results"
+    if ObjectExists id=comp_final_anchor {
+        DestroyScreenElement id=comp_final_anchor
+    }
+    CreateScreenElement type=ContainerElement parent=root_window id=comp_final_anchor pos=(0.0, 0.0) not_focusable
+    while {
+        if ! ObjectExists id=speech_box_anchor {
+            break
+        }
+        wait 1 gameframe
+    } repeat 300
+    create_speech_box text=<text> no_pad_start pad_choose_script=ported_career_comp_results_done pad_choose_params={goal_id=<goal_id> place=<place>} style=goal_comp_speech_box_style
+}
+script ported_career_comp_results_done {
+    speech_box_exit
+    if ObjectExists id=comp_final_anchor {
+        DestroyScreenElement id=comp_final_anchor
+    }
+    restore_start_key_binding
+    unpause_trick_text
+    UnPauseSkaters
+    if (<place> > 0) {
+        GoalManager_WinGoal name=<goal_id>
+    } else {
+        GoalManager_DeactivateGoal name=<goal_id>
+    }
+    if GameModeEquals is_classic {
+        SpawnScript ported_career_comp_end_run
+    }
+}
+script ported_career_comp_end_run {
+    wait 2 gameframes
+    printf "ported career: the competition is over - the run ends"
+    classic_mode_choose_end_run
 }
 script ported_career_start_goal {
     if GotParam after_retry {
@@ -758,6 +823,24 @@ export function addToTimedScoreRun(text: string, careers: readonly Career[]): st
     const indent = at[0]![1]!;
     const ported = `${indent}case ${CLASSIC_MODE} {\n${indent}    classic_mode_end_run\n${indent}}\n`;
     return text.slice(0, at[0]!.index) + ported + text.slice(at[0]!.index);
+}
+
+// A competition's end (goal_competition.qb goal_comp_show_results - after the third heat's standings): THUG2's own is a
+// speech box per medal with nothing to go on from (its pad_choose_script nullscript - goal_comp_expire2 then waits for an
+// event nothing fires), the goal lost without a medal; in a ported career the final results and the run's end are the
+// career's (ported_career_comp_results - round C3COMP).
+const COMP_RESULTS_HEAD = /^script goal_comp_show_results \{ *\n/gm;
+const COMP_RESULTS_GATE = `    if GameModeEquals is_ported_career {
+        ported_career_comp_results goal_id=<goal_id>
+        return
+    }
+`;
+export function addToCompetition(text: string, careers: readonly Career[]): string {
+    if (!careers.length) return text;
+    const at = [...text.matchAll(COMP_RESULTS_HEAD)];
+    if (at.length !== 1) exitWith("goal_competition.qb: goal_comp_show_results not found once");
+    const end = at[0]!.index + at[0]![0].length;
+    return text.slice(0, end) + COMP_RESULTS_GATE + text.slice(end);
 }
 
 // A ported career's level changes (gamemenu_levelselect.qb). THUG2's level select is never opened in a ported career:

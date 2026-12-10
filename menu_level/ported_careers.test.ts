@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
     addToClassicMenu,
+    addToCompetition,
     addToFrontEnd,
     addToGameModes,
     addToLevelSelect,
@@ -261,6 +262,27 @@ test("the timed score run's expiry ends a ported classic run as classic's (C3RUN
                 "        case classic {\n            classic_mode_end_run \n        }\n",
         ),
     );
+});
+
+test("a competition's end in a ported career is the career's final results, then the run's end (C3COMP)", () => {
+    // (goal_competition.qb goal_comp_show_results, as the game's file decompiles)
+    const results =
+        "script goal_comp_show_results {\n    if PlaceIs 1 {\n        GoalManager_WinGoal name=<goal_id> \n    } \n} \n";
+    assert.equal(addToCompetition(results, []), results);
+    const text = addToCompetition(results, [CAREER]);
+    assert.ok(
+        text.startsWith(
+            "script goal_comp_show_results {\n    if GameModeEquals is_ported_career {\n" +
+                "        ported_career_comp_results goal_id=<goal_id>\n        return\n    }\n    if PlaceIs 1 {\n",
+        ),
+    );
+});
+
+test("a ported career's level loads the competition scripts THUG2 leaves out (C3COMP)", () => {
+    const text = addToLevels(LEVELS, [CAREER]);
+    assert.ok(text.includes('    LoadQB "scripts\\game\\goals\\goal_competition.qb" LevelSpecific\n'));
+    assert.ok(text.includes("script ported_career_comp_results {"));
+    assert.ok(text.includes("    classic_mode_choose_end_run\n"));
 });
 
 test("a ported career never opens THUG2's level select nor loads a level outside it (C3FIX)", () => {

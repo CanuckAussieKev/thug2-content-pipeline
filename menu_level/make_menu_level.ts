@@ -1147,6 +1147,7 @@ async function main(): Promise<number> {
         const overlayGameModes = (text: string): string => portedCareers.addToGameModes(text, careers);
         const overlayClassicMenu = (text: string): string => portedCareers.addToClassicMenu(text, careers);
         const overlayTimedScoreRun = (text: string): string => portedCareers.addToTimedScoreRun(text, careers);
+        const overlayCompetition = (text: string): string => portedCareers.addToCompetition(text, careers);
         if (careers.length) {
             write(
                 overlayGameModes(decompile(prxFile(qbScripts, portedCareers.GAME_MODES_QB), "gamemode.qb")),
@@ -1163,6 +1164,16 @@ async function main(): Promise<number> {
                     decompile(prxFile(qbScripts, portedCareers.TIMED_SCORE_RUN_QB), "goal_timed_score_run.qb"),
                 ),
                 portedCareers.TIMED_SCORE_RUN_QB,
+            );
+            write(
+                // (a loose file of the game's - not in qb_scripts.prx, not in qdir.txt)
+                overlayCompetition(
+                    decompile(
+                        fs.readFileSync(path.join(game, "Data", ...portedCareers.COMPETITION_QB.split("\\"))),
+                        "goal_competition.qb",
+                    ),
+                ),
+                portedCareers.COMPETITION_QB,
             );
             print(`Ported careers: ${careers.map((c) => `${c.id} (${c.levels.length} levels)`).join(", ")}`);
         }
