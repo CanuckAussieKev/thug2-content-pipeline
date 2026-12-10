@@ -22,6 +22,7 @@ import { countOf, replaceFirst } from "./level_select.ts";
 export const CAREERS_FOLDER = "careers";
 export const GAME_MODES_QB = "scripts\\gamemodes\\gamemode.qb";
 export const CLASSIC_MENU_QB = "scripts\\game\\menu\\classic_mode_menu.qb";
+export const TIMED_SCORE_RUN_QB = "scripts\\game\\goals\\goal_timed_score_run.qb";
 // The game modes a career runs in (career-framework.md): career mode's rules (THPS4: free roam, goals from the pros)
 // or classic's (two-minute runs - THPS3, CAREER3's R3). Both have is_ported_career=1.
 export const CAREER_MODE = "portedcareer";
@@ -518,6 +519,22 @@ export function addToClassicMenu(text: string, careers: readonly Career[]): stri
         exitWith("classic_mode_menu.qb: PlayClassicIntroCameras' SkaterCamAnimFinished not found once");
     const at = cameraAt[0]!;
     return text.slice(0, at.index) + introCameraEnd(at[1]!) + text.slice(at.index + at[0].length);
+}
+
+// Classic's run ends in the timed score run goal's expiry (goal_timed_score_run.qb goal_timed_score_run_expire - the
+// two-minute clock's end, or the pause menu's END RUN: classic_mode_choose_end_run expires that goal), which picks what
+// follows by the game mode's NAME: `GetGameMode` then `switch <GameMode> case classic { classic_mode_end_run }`. A ported
+// classic career's mode is named portedclassic (classic's rules plus is_ported_career - addToGameModes), so the switch
+// matched nothing: the goal was only deactivated - the clock gone or stopped, END RUN doing nothing, the run never
+// ending (round C3RUN). The ported classic mode ends its run as classic does.
+const TIMED_RUN_CLASSIC_CASE = /^( +)case classic \{ *\n +classic_mode_end_run *\n +\} *\n/gm;
+export function addToTimedScoreRun(text: string, careers: readonly Career[]): string {
+    if (!careers.length) return text;
+    const at = [...text.matchAll(TIMED_RUN_CLASSIC_CASE)];
+    if (at.length !== 1) exitWith("goal_timed_score_run.qb: goal_timed_score_run_expire's case classic not found once");
+    const indent = at[0]![1]!;
+    const ported = `${indent}case ${CLASSIC_MODE} {\n${indent}    classic_mode_end_run\n${indent}}\n`;
+    return text.slice(0, at[0]!.index) + ported + text.slice(at[0]!.index);
 }
 
 // The front end (the new front end's main menu scripts): the CAREER menu's items and each career's level list.

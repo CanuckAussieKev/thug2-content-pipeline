@@ -1136,6 +1136,7 @@ async function main(): Promise<number> {
         write(levelsWithShop, "scripts/game/Levels.qb");
         const overlayGameModes = (text: string): string => portedCareers.addToGameModes(text, careers);
         const overlayClassicMenu = (text: string): string => portedCareers.addToClassicMenu(text, careers);
+        const overlayTimedScoreRun = (text: string): string => portedCareers.addToTimedScoreRun(text, careers);
         if (careers.length) {
             write(
                 overlayGameModes(decompile(prxFile(qbScripts, portedCareers.GAME_MODES_QB), "gamemode.qb")),
@@ -1146,6 +1147,12 @@ async function main(): Promise<number> {
                     decompile(prxFile(qbScripts, portedCareers.CLASSIC_MENU_QB), "classic_mode_menu.qb"),
                 ),
                 portedCareers.CLASSIC_MENU_QB,
+            );
+            write(
+                overlayTimedScoreRun(
+                    decompile(prxFile(qbScripts, portedCareers.TIMED_SCORE_RUN_QB), "goal_timed_score_run.qb"),
+                ),
+                portedCareers.TIMED_SCORE_RUN_QB,
             );
             print(`Ported careers: ${careers.map((c) => `${c.id} (${c.levels.length} levels)`).join(", ")}`);
         }
@@ -1347,6 +1354,7 @@ async function main(): Promise<number> {
                         ["scripts\\game\\levels.qb", overlayLevels],
                         [portedCareers.GAME_MODES_QB, overlayGameModes],
                         [portedCareers.CLASSIC_MENU_QB, overlayClassicMenu],
+                        [portedCareers.TIMED_SCORE_RUN_QB, overlayTimedScoreRun],
                         ["scripts\\game\\menu\\gamemenu_levelselect.qb", overlaySelect],
                         ["scripts\\game\\menu\\sprites.qb", overlaySprites],
                         [
