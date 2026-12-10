@@ -141,6 +141,12 @@ test("rideScripts: THAW's first-line defaults are the scripts' defaults (header)
     assert.match(text, /BIKE_OLLIE JumpHeight=0/);
 });
 
+test("parkedScripts: the career modes are the engine's gate (ThawBmx_Available), no per-mode check in the scripts", () => {
+    const text = ride.parkedScripts();
+    assert.doesNotMatch(text, /GameModeEquals|IsCareerMode/);
+    assert.match(text, /script thaw_bmx_home_bike \{[\s\S]*?\n {4}if ! ThawBmx_Available \{\n {8}return\n {4}\}/);
+});
+
 test("rideScripts (phase 4): no vehicle - THAW's own bike scripts; the toggle, getting on and off", {
     skip: NO_THAW,
 }, () => {

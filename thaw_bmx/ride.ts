@@ -129,6 +129,7 @@ script thaw_bmx_home_bike {
     if ObjectExists id=${HOME_BIKE} {
         return
     }
+    // (ThawBmx_Available is the one gate: the feature on and no career mode - THUG2's story, classic, a ported career)
     if ! ThawBmx_Available {
         return
     }
@@ -142,12 +143,6 @@ script thaw_bmx_home_bike {
         return
     }
     if LevelIs load_sk5ed {
-        return
-    }
-    if GameModeEquals is_career {
-        return
-    }
-    if GameModeEquals is_classic {
         return
     }
     if ! ObjectExists id=skater {
