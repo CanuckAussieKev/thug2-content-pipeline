@@ -262,6 +262,7 @@ test("DXT encode error bounds", () => {
 
 test("two sets side by side: each in its folder under the game's names, the game's and our overlays' files untouched, restore takes both out", () => {
     const game = temp("hd-base-game-");
+    const onDisk = (rel: string): string => path.join(game, ...rel.split("\\")); // (the game's names are \-separated)
     const cacheRoot = temp("hd-base-sets-");
     const shipped = "Data\\levels\\xx\\xx.tex.xbx"; // (installed with the game: never written)
     const port = "thug2-decomp-port\\levels\\zz\\zz.tex.xbx"; // (a converter's output: the game reads its copy in the data overlay)
@@ -269,8 +270,8 @@ test("two sets side by side: each in its folder under the game's names, the game
     const original = writeTex({ version: 1, textures: [asTexture(tiling(64, 64), 64, 64, 1)] });
     const files = [shipped, port, own, "Data\\levels\\yy\\yy.tex.xbx"];
     for (const rel of files) {
-        fs.mkdirSync(path.dirname(path.join(game, rel)), { recursive: true });
-        fs.writeFileSync(path.join(game, rel), original);
+        fs.mkdirSync(path.dirname(onDisk(rel)), { recursive: true });
+        fs.writeFileSync(onDisk(rel), original);
     }
     fs.writeFileSync(path.join(game, base.INI), "[features]\r\nmute_audio=1\r\n");
     let calls = 0;
@@ -293,7 +294,7 @@ test("two sets side by side: each in its folder under the game's names, the game
     const first = base.install(game, "pbrify", options);
     assert.equal(first.installed, 2);
     assert.equal(calls, 1);
-    for (const rel of files) assert.ok(fs.readFileSync(path.join(game, rel)).equals(original), `${rel} untouched`);
+    for (const rel of files) assert.ok(fs.readFileSync(onDisk(rel)).equals(original), `${rel} untouched`);
     const inSet = (model: string, name: string): string => path.join(game, base.SETS_DIR, model, ...name.split("\\"));
     for (const name of ["levels\\xx\\xx.tex.xbx", "levels\\yy\\yy.tex.xbx"])
         assert.equal(readTex(fs.readFileSync(inSet("pbrify", name))).textures[0]!.width, 256);
@@ -313,7 +314,7 @@ test("two sets side by side: each in its folder under the game's names, the game
     assert.equal(base.selectedSet(game), "seedvr2");
     assert.deepEqual(base.staleFiles(game, "pbrify"), []);
     // an original changed since (a level converted again): out of date
-    fs.writeFileSync(path.join(game, own), writeTex({ version: 1, textures: [asTexture(ramp(32, 32), 32, 32, 1)] }));
+    fs.writeFileSync(onDisk(own), writeTex({ version: 1, textures: [asTexture(ramp(32, 32), 32, 32, 1)] }));
     assert.deepEqual(base.staleFiles(game, "pbrify"), ["levels\\yy\\yy.tex.xbx"]);
     // one set taken out: the other kept
     assert.equal(base.removeSet(game, "seedvr2"), 2);
@@ -327,7 +328,7 @@ test("two sets side by side: each in its folder under the game's names, the game
         "[features]\r\nmute_audio=1\r\n\r\n[Graphics]\r\n",
     );
     assert.equal(base.selectedSet(game), "original");
-    for (const rel of [shipped, port]) assert.ok(fs.readFileSync(path.join(game, rel)).equals(original));
+    for (const rel of [shipped, port]) assert.ok(fs.readFileSync(onDisk(rel)).equals(original));
     fs.rmSync(game, { recursive: true, force: true });
     fs.rmSync(cacheRoot, { recursive: true, force: true });
 });
