@@ -77,6 +77,7 @@ import * as thug2Levels from "../thug2_levels/thugpro_apply.ts"; // (THUGPRO's c
 import * as artPicksFile from "./art_picks.ts"; // (the user's decided pictures and the shared placeholder)
 import * as careerComplete from "./career_complete.ts"; // (GAME OPTIONS' CREATE 100% CAS)
 import { reEscape } from "./career_complete.ts";
+import * as careerMenus from "./career_menus.ts"; // (YOUR OPTIONS scoped to the active career)
 import { addDemoMenu } from "./demo_menu.ts"; // (the pause menu's DEMOS: the game's src/devtools/demo.h)
 import * as frontendArt from "./frontend_art.ts"; // (the new front end's text-free versions of them)
 import * as frontendLevels from "./frontend_levels.ts"; // (the game's new front end: frontend\levels.json)
@@ -604,11 +605,14 @@ export function addLevelEditor(text: string): string {
     // (src/engine/sys/debug_mode.h).
     // The block is the pause menu's one gate for the tools of ours and Neversoft's (DEBUG OPTIONS here; DEMOS / STOP
     // RECORDING, PHOTO MODE and RIDE BMX, which demo_menu / photo_menu / thaw_bmx put before DEBUG OPTIONS, inside it):
-    // none of them in a ported career (round C3MENU). Its pause menu offers what the source game's career pause menu
-    // offers - THPS3's (game.qb RefreshGameMenu / Refresh_EndofRunMenu) and THPS4's (gamemenu.qb create_pause_menu)
-    // have no tools in a retail build: their debug items (debug menu, Skip to Restart, Reset Level Goals) only `if ! CD`.
+    // none of them in any career mode - THUG2's story and classic, every ported career (round C3MENU: the ported ones;
+    // round CAREERMENU: all of them). Tools_Allowed is the game's one career test (src/engine/sys/tool_gate.h - the same
+    // that refuses the tools' keys): by the game mode's flags, not by game, so a career ported later (THUG1's) gets it
+    // too. A career's pause menu offers what the source game's retail career pause menu offers - THPS3's (game.qb
+    // RefreshGameMenu / Refresh_EndofRunMenu) and THPS4's (gamemenu.qb create_pause_menu) have no tools: their debug
+    // items (debug menu, Skip to Restart, Reset Level Goals) only `if ! CD`. Classic's end of run is this menu too.
     const item =
-        `${indent}if ! GameModeEquals is_ported_career {\n${indent}    if ! CD {\n${indent}        add_roundbar_menu_item ` +
+        `${indent}if Tools_Allowed {\n${indent}    if ! CD {\n${indent}        add_roundbar_menu_item ` +
         `text="DEBUG OPTIONS" id=menu_debug_options pad_choose_script=create_debug_options_menu \n${indent}    } \n` +
         `${indent}} \n`;
     text = text.slice(0, options.end()) + item + text.slice(options.end());
@@ -1257,6 +1261,18 @@ async function main(): Promise<number> {
             ),
             "scripts/game/menu/gamemenu_pause.qb",
         );
+        // Always: YOUR OPTIONS one menu for every career, its GAME PROGRESS and VIEW STATS the active career's own
+        // (career_menus.ts - a ported career's progress on the new front end's progress screen).
+        write(
+            careerMenus.scopeYourOptions(decompile(prxFile(qbScripts, careerMenus.YOUR_OPTIONS_QB), "gamemenu.qb")),
+            careerMenus.YOUR_OPTIONS_QB,
+        );
+        write(
+            careerMenus.addCareerProgress(
+                decompile(prxFile(qbScripts, careerMenus.GAME_PROGRESS_QB), "game_progress_menu.qb"),
+            ),
+            careerMenus.GAME_PROGRESS_QB,
+        );
         // Always: the skate shop's menu with the new front end's Play Level (its [features] new_frontend).
         write(
             addNewFrontendSkateshop(decompile(prxFile(qbScripts, "scripts\\game\\menu\\skateshop.qb"), "skateshop.qb")),
@@ -1372,6 +1388,8 @@ async function main(): Promise<number> {
                                 addEditorModePause(addNewFrontendPause(addDemoMenu(addLevelEditor(text)))),
                         ],
                         ["scripts\\game\\menu\\skateshop.qb", addNewFrontendSkateshop],
+                        [careerMenus.YOUR_OPTIONS_QB, careerMenus.scopeYourOptions],
+                        [careerMenus.GAME_PROGRESS_QB, careerMenus.addCareerProgress],
                         ...(keyboardEdit ? [[KEYBOARD_QB, keyboardEdit] as const] : []),
                         ...pedEdits,
                         ...thugproNet.tolerant((line) => print(line)),
