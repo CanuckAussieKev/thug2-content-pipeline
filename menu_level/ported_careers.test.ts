@@ -7,6 +7,7 @@ import {
     addToFrontEnd,
     addToGameModes,
     addToLevels,
+    addToTimedScoreRun,
     type Career,
     careersGlobal,
     unlockText,
@@ -230,4 +231,20 @@ test("the classic intro shows a goal without a camera for its timer (R9)", () =>
         ),
     );
     assert.equal(addToClassicMenu(CLASSIC, []), CLASSIC);
+});
+
+test("the timed score run's expiry ends a ported classic run as classic's (C3RUN)", () => {
+    // (goal_timed_score_run.qb goal_timed_score_run_expire, as the game's file decompiles: statements end with a space)
+    const expire =
+        "script goal_timed_score_run_expire {\n    GetGameMode \n    switch <GameMode>\n        case classic {\n" +
+        "            classic_mode_end_run \n        }\n        case career {\n            UpdateRecords \n        }\n" +
+        "    endswitch    \n    GoalManager_DeactivateGoal name=<goal_id> \n} \n";
+    assert.equal(addToTimedScoreRun(expire, []), expire);
+    const text = addToTimedScoreRun(expire, [CAREER]);
+    assert.ok(
+        text.includes(
+            "    switch <GameMode>\n        case portedclassic {\n            classic_mode_end_run\n        }\n" +
+                "        case classic {\n            classic_mode_end_run \n        }\n",
+        ),
+    );
 });
