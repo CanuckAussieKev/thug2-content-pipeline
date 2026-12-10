@@ -1299,6 +1299,8 @@ async function main(): Promise<number> {
             pedEdits.set("scripts\\cas_ped_m.qb", pedModels.casEdit(peds, "cas_ped_m"));
             pedEdits.set("scripts\\cas_ped_f.qb", pedModels.casEdit(peds, "cas_ped_f"));
             pedEdits.set("scripts\\profile_ped.qb", pedModels.profileEdit(peds));
+            // (and ped.qb's network branch skipped for a ported ped whose own sets its level loads there - NET_OWN_RIG)
+            pedEdits.set("scripts\\game\\ped.qb", pedModels.netRigEdit);
             for (const [file, edit] of pedEdits) {
                 write(edit(decompile(prxFile(qbScripts, file), path.win32.basename(file))), file);
             }
