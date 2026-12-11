@@ -469,7 +469,10 @@ test("cash: the career's goal_cash, the goal points bar shown for it", () => {
     const text = addToPanelStuff(PANEL_STUFF, [cash]);
     assert.match(text, /if ! PortedCareer_GetCash \{\n {12}return\n {8}\}\n {8}ported = 1/);
     assert.match(text, /GoalManager_GetNumberOfGoalPoints total\n {8}total_points = \(<goal_points> \+ <cash>\)/);
-    assert.match(text, /FormatText TextName=points "%p GOAL PTS\.   \$%c" p=<goal_points> c=<cash>/);
-    assert.match(text, /else \{\n {12}FormatText TextName=points "%a \/ %b GOAL PTS\." a=<active_points> b=<total_points>/);
+    assert.match(text, /FormatText TextName=points "%p GOAL PTS\. {3}\$%c" p=<goal_points> c=<cash>/);
+    assert.match(
+        text,
+        /else \{\n {12}FormatText TextName=points "%a \/ %b GOAL PTS\." a=<active_points> b=<total_points>/,
+    );
     assert.throws(() => addToPanelStuff("script other {\n}\n", [cash]));
 });
