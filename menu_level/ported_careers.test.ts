@@ -14,6 +14,7 @@ import {
     addToTimedScoreRun,
     type Career,
     careersGlobal,
+    REPLAY_SCRIPTS,
     unlockText,
 } from "./ported_careers.ts";
 
@@ -459,8 +460,9 @@ test("the pause menu's career items (C4GOALS): the career's ported_career_pause_
     assert.equal(
         addCareerPauseItems(pause),
         "script create_pause_menu {\n    if GameModeEquals is_ported_career {\n" +
-            "        if ScriptExists ported_career_pause_items {\n            ported_career_pause_items\n        }\n    }\n" +
-            "    if GameModeEquals is_classic {\n        classic_mode_menu_add_pause_options \n    } \n}\n",
+            "        if ScriptExists ported_career_pause_items {\n            ported_career_pause_items\n        }\n        ported_career_replay_item\n    }\n" +
+            "    if GameModeEquals is_classic {\n        classic_mode_menu_add_pause_options \n    } \n}\n" +
+            REPLAY_SCRIPTS,
     );
     // (a mod's menu without the call: left as it is when not required)
     assert.equal(addCareerPauseItems("script x {\n}\n", false), "script x {\n}\n");

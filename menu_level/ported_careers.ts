@@ -1039,9 +1039,74 @@ export function addCareerPauseItems(text: string, required = true): string {
     const i = at[0]!.index;
     const hook =
         `    if GameModeEquals is_ported_career {\n        if ScriptExists ${PAUSE_ITEMS_SCRIPT} {\n` +
-        `            ${PAUSE_ITEMS_SCRIPT}\n        }\n    }\n`;
-    return text.slice(0, i) + hook + text.slice(i);
+        `            ${PAUSE_ITEMS_SCRIPT}\n        }\n        ported_career_replay_item\n    }\n`;
+    return beforeRegister(text.slice(0, i) + hook + text.slice(i), REPLAY_SCRIPTS);
 }
+
+// (round C4REPLAY) The pause menu's REPLAY GOAL in a career whose goal scripts carry a prefix (THPS4's: its own
+// RetryCurrentGoal starts a goal as RETRY LAST GOAL does): a list of the level's goals - the new front end draws it as the
+// goals screen (the menu's id is view_goals_vmenu, its items' ids the goals': src/frontend story_goals_view). The goal
+// chosen becomes the career's last goal (PortedCareer_PickReplayGoal) and the career's own retry starts it, ending any
+// active goal first. A locked or not found goal is not focusable; no item in a competition or a network game
+// (PortedCareer_CanReplayGoals). A beaten goal replayed gives no reward again (the career's reward record).
+export const REPLAY_SCRIPTS = String.raw`script ported_career_replay_item {
+    if ! PortedCareer_CanReplayGoals {
+        return
+    }
+    ported_career_active_index
+    if ! GotParam index {
+        return
+    }
+    if ! StructureContains structure=(ported_careers [<index>]) script_prefix {
+        return
+    }
+    prefix = (ported_careers [<index>].script_prefix)
+    FormatText ChecksumName=retry_script "%pRetryCurrentGoal" p=<prefix>
+    if ScriptExists <retry_script> {
+        add_roundbar_menu_item text="REPLAY GOAL" id=menu_replay_goal pad_choose_script=ported_career_replay_menu pad_choose_params={retry_script=<retry_script>}
+    }
+}
+script ported_career_replay_menu {
+    if ObjectExists id=current_menu_anchor {
+        DestroyScreenElement id=current_menu_anchor
+    }
+    make_new_roundbar_menu title="Replay Goal" pos=(130.0, 100.0) spacing=6 pad_back_script=generic_menu_pad_back pad_back_params={callback=create_pause_menu} vmenu_id=view_goals_vmenu
+    pause_menu_gradient
+    GoalManager_HideGoalPoints
+    GoalManager_HidePoints
+    unhide_root_window
+    GoalManager_GetGoalList
+    GetArraySize <GoalList>
+    replay_count = <array_size>
+    replay_at = 0
+    replay_shown = 0
+    if (<replay_count> > 0) {
+        while {
+            replay_goal = ((<GoalList> [<replay_at>]).goalId)
+            GoalManager_GetGoalParams Name=<replay_goal>
+            if GotParam view_goals_text {
+                if PortedCareer_CanReplayGoal Name=<replay_goal> {
+                    add_roundbar_menu_item text=<view_goals_text> id=<replay_goal> pad_choose_script=ported_career_replay_choose pad_choose_params={replay_goal=<replay_goal> retry_script=<retry_script>}
+                } else {
+                    add_roundbar_menu_item text=<view_goals_text> id=<replay_goal> not_focusable
+                }
+                replay_shown = (<replay_shown> + 1)
+            }
+            RemoveParameter view_goals_text
+            replay_at = (<replay_at> + 1)
+        } repeat <replay_count>
+    }
+    if (<replay_shown> = 0) {
+        add_roundbar_menu_item text="NO GOALS" not_focusable
+    }
+    roundbar_menu_finish
+}
+script ported_career_replay_choose {
+    if PortedCareer_PickReplayGoal Name=<replay_goal> {
+        menu_select menu_select_script=<retry_script> stop_streams
+    }
+}
+`;
 
 // Classic's end of run (classic_mode_menu.qb): CheckClassicAdvancementStatus writes THUG2's classic progress (its global
 // flags GAME_CLASSIC_UNLOCKED_* / GAME_COMPLETED_CLASSIC_*, UnlockOldTHPSLevel) - nothing of a ported career goes
