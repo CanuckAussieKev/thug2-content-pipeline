@@ -331,18 +331,42 @@ test("the timed score run's expiry ends a ported classic run as classic's (C3RUN
     );
 });
 
+const COMPETITION_TEXT =
+    "script goal_comp_show_results {\n    if PlaceIs 1 {\n        GoalManager_WinGoal name=<goal_id> \n    } \n} \n" +
+    "script goal_comp_show_run_scores {\n    PauseSkaters \n" +
+    '    create_speech_box text="Press \\\\m0 to continue" pos=(320.0, 400.0) pad_choose_script=goal_comp_skip_scores pad_choose_params={scores=<scores>} \n' +
+    "    WaitForEvent type=goal_comp_scores_done \n} \n" +
+    "script goal_comp_animate_scores {\n    DoMorph time=0 scale=1.0 alpha=0 pos=(305.0, 0.0) \n} \n" +
+    "script goal_comp_add_leader_board {\n    WaitForEvent type=goal_comp_scores_done \n" +
+    "    SpawnScript TemporarilyDisableInput params={time=1500} \n    wait 20 frame \n} \n" +
+    "script goal_comp_animate_leaderboard {\n    wait 20 frame \n    PlaySound BailSlap01 \n} \n";
+
 test("a competition's end in a ported career is the career's final results, then the run's end (C3COMP)", () => {
     // (goal_competition.qb goal_comp_show_results, as the game's file decompiles)
-    const results =
-        "script goal_comp_show_results {\n    if PlaceIs 1 {\n        GoalManager_WinGoal name=<goal_id> \n    } \n} \n";
-    assert.equal(addToCompetition(results, []), results);
-    const text = addToCompetition(results, [CAREER]);
+    assert.equal(addToCompetition(COMPETITION_TEXT, []), COMPETITION_TEXT);
+    const text = addToCompetition(COMPETITION_TEXT, [CAREER]);
     assert.ok(
         text.startsWith(
             "script goal_comp_show_results {\n    if GameModeEquals is_ported_career {\n" +
                 "        ported_career_comp_results goal_id=<goal_id>\n        return\n    }\n    if PlaceIs 1 {\n",
         ),
     );
+});
+
+test("a heat's judges' screen continues on one press, THPS4's sounds (C4COMP)", () => {
+    const text = addToCompetition(COMPETITION_TEXT, [CAREER]);
+    // the box continues at once, the input locked for a second from the screen's appearance, and not again
+    assert.ok(
+        text.includes(
+            "    SpawnScript TemporarilyDisableInput params={time=1000}\n" +
+                '    create_speech_box text="Press \\\\m0 to continue" pos=(320.0, 400.0) pad_choose_script=goal_comp_continue\n',
+        ),
+    );
+    assert.ok(!text.includes("goal_comp_skip_scores"));
+    assert.ok(!text.includes("time=1500"));
+    assert.ok(text.includes("    PlaySound hitbody03\n"));
+    assert.ok(!text.includes("BailSlap01"));
+    assert.ok(text.includes("script goal_comp_animate_scores {\n    PlaySound AnimateIn\n    DoMorph"));
 });
 
 test("a ported career's level loads the competition scripts THUG2 leaves out (C3COMP)", () => {

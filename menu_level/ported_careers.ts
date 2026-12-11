@@ -1055,12 +1055,38 @@ const COMP_RESULTS_GATE = `    if GameModeEquals is_ported_career {
         return
     }
 `;
+// A heat's judges' screen (round C4COMP): THUG2's script keeps two stages - the speech box's first press skips the scores'
+// animation (goal_comp_skip_scores), then the standings' script locks the input for 1.5 s and only then does the box
+// continue (goal_comp_continue) - while the new front end draws the judges and the standings at once with "A CONTINUE":
+// a press in the first ~2 s did nothing, one in the second stage started the lock, and a heat took a few presses. Now the
+// box continues on its first press, the input locked for one second from the screen's appearance (the skater's last
+// trick may still be on the button) and not again. The standings' sound is the one THPS4 plays there (hitbody03, not the
+// bail slap that sounds like a punch) and the judges' scores get THPS4's AnimateIn.
+const COMP_SCORES_BOX =
+    /^( *)(create_speech_box text="[^"\n]*" pos=\(320\.0, 400\.0\)) pad_choose_script=goal_comp_skip_scores pad_choose_params=\{scores=<scores>\} *\n/gm;
+const COMP_STANDINGS_LOCK = /^ *SpawnScript TemporarilyDisableInput params=\{time=1500\} *\n/gm;
+const COMP_STANDINGS_SOUND = /^( *)PlaySound BailSlap01 *\n/gm;
+const COMP_SCORES_ANIMATE = /^(script goal_comp_animate_scores \{ *\n)/gm;
+function replaceOnceOf(text: string, pattern: RegExp, replacement: string, what: string): string {
+    const at = [...text.matchAll(pattern)];
+    if (at.length !== 1) exitWith(`goal_competition.qb: ${what} not found once`);
+    return text.replace(pattern, replacement);
+}
 export function addToCompetition(text: string, careers: readonly Career[]): string {
     if (!careers.length) return text;
     const at = [...text.matchAll(COMP_RESULTS_HEAD)];
     if (at.length !== 1) exitWith("goal_competition.qb: goal_comp_show_results not found once");
     const end = at[0]!.index + at[0]![0].length;
-    return text.slice(0, end) + COMP_RESULTS_GATE + text.slice(end);
+    text = text.slice(0, end) + COMP_RESULTS_GATE + text.slice(end);
+    text = replaceOnceOf(
+        text,
+        COMP_SCORES_BOX,
+        "$1SpawnScript TemporarilyDisableInput params={time=1000}\n$1$2 pad_choose_script=goal_comp_continue\n",
+        "the judges' speech box",
+    );
+    text = replaceOnceOf(text, COMP_STANDINGS_LOCK, "", "the standings' input lock");
+    text = replaceOnceOf(text, COMP_STANDINGS_SOUND, "$1PlaySound hitbody03\n", "the standings' sound");
+    return replaceOnceOf(text, COMP_SCORES_ANIMATE, "$1    PlaySound AnimateIn\n", "goal_comp_animate_scores");
 }
 
 // The HUD's goal points (panelstuff.qb update_goal_points_display - THUG2's roundbar under the score, made for its story
