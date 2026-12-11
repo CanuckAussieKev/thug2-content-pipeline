@@ -476,21 +476,19 @@ test("cash: the career's goal_cash, the goal points bar shown for it", () => {
     assert.doesNotMatch(careersGlobal([CAREER]), /goal_cash/);
     assert.equal(addToPanelStuff(PANEL_STUFF, [CAREER]), PANEL_STUFF); // (no money: the file as it is)
     const text = addToPanelStuff(PANEL_STUFF, [cash]);
-    assert.match(text, /if ! PortedCareer_GetCash \{\n {12}return\n {8}\}\n {8}ported = 1/);
-    assert.match(text, /GoalManager_GetNumberOfGoalPoints total\n {8}total_points = 1/);
-    // (round C4PROPTS: two rows - PRO PTS over CASH - the bar made taller, the cash row its own text child)
-    assert.match(text, /FormatText TextName=points "PRO PTS {2}%p" p=<goal_points>/);
-    assert.match(text, /FormatText TextName=cash_text "CASH {2}\$%c" c=<cash>/);
-    assert.match(text, /SetScreenElementProps id=\{goal_points_display child=cash\} text=<cash_text>/);
+    // (round C4POLISH: a career with money goes to THPS4's own panel, THUG2's bar is never made for it)
     assert.match(
         text,
-        /if GotParam ported \{\n {12}SetScreenElementProps id=\{goal_points_display child=bar\} scale=\(5\.5, 1\.2\)/,
+        /if ! GameModeEquals is_career \{\n {8}if PortedCareer_GetCash \{\n {12}ported_career_goal_points_panel <\.\.\.>\n {8}\}\n {8}return\n {4}\}\n/,
     );
-    assert.match(text, /local_id=cash\n/);
-    assert.match(
-        text,
-        /else \{\n {12}FormatText TextName=points "%a \/ %b GOAL PTS\." a=<active_points> b=<total_points>/,
-    );
+    assert.match(text, /pos = \(0\.0, 80\.0\)/); // (THUG2's story career: as it was)
+    const panel = addToLevels(LEVELS, [cash]);
+    assert.match(panel, /texture=thps4_cash_goal\n/);
+    assert.match(panel, /pos=\(464\.0, 28\.0\)/);
+    assert.match(panel, /pos=\(546\.0, 28\.0\)/);
+    assert.match(panel, /pos=\(562\.0, 43\.0\)/);
+    assert.match(panel, /LoadSound "Shared\\\\Goals\\\\Cash" FLAG_PERM NOREVERB/);
+    assert.match(panel, /font_face=small/);
     assert.throws(() => addToPanelStuff("script other {\n}\n", [cash]));
 });
 
