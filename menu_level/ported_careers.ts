@@ -37,7 +37,16 @@ export type Part =
     | { kind: "points"; points: number }
     | { kind: "goals"; goals: number; from: string[] }
     | { kind: "levels_open"; levels: string[] };
-export type Unlock = { kind: "start" } | Part | { kind: "all"; of: Part[] } | { kind: "none"; reason: string };
+// (round C4CASHLVL) a level bought with the career's cash: THPS4's Carnival and Chicago ($15000 each in its secrets
+// shop's list) - in the level list's UNLOCK WITH CASH section until bought, the money and the level's flag set in one
+// save (PortedCareer_SpendCash). Alone, never a part of an `all` rule.
+export type CashUnlock = { kind: "cash"; price: number };
+export type Unlock =
+    | { kind: "start" }
+    | Part
+    | CashUnlock
+    | { kind: "all"; of: Part[] }
+    | { kind: "none"; reason: string };
 
 export interface CareerLevel {
     level: string;
@@ -139,6 +148,11 @@ function checkCareer(career: Career, file: string): void {
         for (const name of named) {
             if (!NAME.test(name)) bad(`"${name}" isn't a script name`);
         }
+        if (level.unlock.kind === "cash") {
+            if (career.cash === undefined) bad(`${level.level}: a cash price in a career without cash`);
+            if (!(Number.isInteger(level.unlock.price) && level.unlock.price >= 1 && level.unlock.price <= 1_000_000))
+                bad(`${level.level}: the cash price isn't a whole number 1..1000000`);
+        }
         const parts = level.unlock.kind === "all" ? level.unlock.of : [level.unlock];
         for (const part of parts) {
             if (part.kind !== "levels_open") continue;
@@ -186,6 +200,7 @@ function partText(part: Part): string {
 export function unlockText(unlock: Unlock): string {
     if (unlock.kind === "start") return "unlock=start";
     if (unlock.kind === "none") return "unlock=none";
+    if (unlock.kind === "cash") return `unlock=cash cash_price=${unlock.price}`;
     if (unlock.kind === "all") return `unlock=all parts=[${unlock.of.map((p) => `{${partText(p)}}`).join(" ")}]`;
     return partText(unlock);
 }
@@ -583,6 +598,11 @@ script newfe_ported_career_menu {
         FormatText TextName=points_text "PRO PTS TO SPEND: %p" p=<goal_points>
         add_roundbar_menu_item text=<points_text> id=menu_newfe_ported_points not_focusable
     }
+    if StructureContains structure=(ported_careers [<index>]) goal_cash {
+        PortedCareer_GetCash
+        FormatText TextName=cash_text "CASH: $%c" c=<cash>
+        add_roundbar_menu_item text=<cash_text> id=menu_newfe_ported_cash not_focusable
+    }
     GetArraySize <levels>
     num_levels = <array_size>
     l = 0
@@ -591,7 +611,83 @@ script newfe_ported_career_menu {
         ported_career_level_item career=<career> back=<back> levels=<levels> <level_info>
         l = (<l> + 1)
     } repeat <num_levels>
+    ported_career_cash_section career=<career> back=<back> levels=<levels>
     roundbar_menu_finish build_pause_parts=0
+}
+script ported_career_cash_section {
+    GetArraySize <levels>
+    num_levels = <array_size>
+    locked = 0
+    l = 0
+    while {
+        level_info = (<levels> [<l>])
+        if ((<level_info>.unlock) = cash) {
+            ported_career_level_open levels=<levels> <level_info>
+            if (<open> = 0) {
+                locked = (<locked> + 1)
+            }
+        }
+        l = (<l> + 1)
+    } repeat <num_levels>
+    if (<locked> = 0) {
+        return
+    }
+    add_roundbar_menu_item text="UNLOCK WITH CASH" id=menu_newfe_ported_cash_section not_focusable
+    l = 0
+    while {
+        level_info = (<levels> [<l>])
+        if ((<level_info>.unlock) = cash) {
+            ported_career_level_open levels=<levels> <level_info>
+            if (<open> = 0) {
+                FormatText TextName=item_text "%t  $%p" t=(<level_info>.title) p=(<level_info>.cash_price)
+                add_roundbar_menu_item text=<item_text> pad_choose_script=ported_career_cash_buy pad_choose_params={career=<career> back=<back> flag=(<level_info>.flag) price=(<level_info>.cash_price) title=(<level_info>.title)}
+            }
+        }
+        l = (<l> + 1)
+    } repeat <num_levels>
+}
+script ported_career_cash_buy {
+    PortedCareer_GetCash
+    FireEvent type=unfocus target=current_menu_anchor
+    DoScreenElementMorph id=newfe_ported_career_vmenu alpha=0 time=0.1
+    if (<cash> > (<price> - 1)) {
+        FormatText TextName=dialog_text "Are you sure you want to buy this level for $%p?\\\\nYou have $%c." p=<price> c=<cash>
+        create_snazzy_dialog_box {
+            title=<title>
+            text=<dialog_text>
+            text_dims=(400.0, 0.0)
+            no_bg
+            pad_back_script=ported_career_cash_cancel
+            buttons=[{font=small text="No" pad_choose_script=ported_career_cash_cancel}
+                {font=small text="Yes" pad_choose_script=ported_career_cash_confirm pad_choose_params={career=<career> back=<back> flag=<flag> price=<price> title=<title>}}
+            ]
+        }
+    } else {
+        need = (<price> - <cash>)
+        FormatText TextName=dialog_text "Not enough cash.\\\\nYou need $%n more to buy this level.\\\\nYou have $%c." n=<need> c=<cash>
+        create_snazzy_dialog_box {
+            title=<title>
+            text=<dialog_text>
+            text_dims=(400.0, 0.0)
+            no_bg
+            pad_back_script=ported_career_cash_cancel
+            buttons=[{font=small text="OK" pad_choose_script=ported_career_cash_cancel}]
+        }
+    }
+}
+script ported_career_cash_cancel {
+    dialog_box_exit
+    DoScreenElementMorph id=newfe_ported_career_vmenu alpha=1 time=0.1
+    FireEvent type=focus target=current_menu_anchor
+    SetScreenElementLock id=current_menu_anchor off
+    create_helper_text generic_helper_text
+}
+script ported_career_cash_confirm {
+    dialog_box_exit
+    if PortedCareer_SpendCash <price> flag=<flag> {
+        printf "ported career: level bought with cash"
+    }
+    newfe_ported_career_menu career=<career> back=<back>
 }
 script ported_career_level_item {
     GetArraySize <goals>
@@ -610,6 +706,9 @@ script ported_career_level_item {
     if (<open> = 1) {
         FormatText TextName=item_text "%t  %w/%n" t=<title> w=<won> n=<num_goals>
         add_roundbar_menu_item text=<item_text> pad_choose_script=ported_career_play pad_choose_params={level=<load_script>}
+        return
+    }
+    if (<unlock> = cash) {
         return
     }
     ported_career_price <...>

@@ -505,3 +505,25 @@ test("cash icons and the new level dialog: the overlay's scripts (round C4PROPTS
         /script ported_career_new_level_back \{\n {4}SetScreenElementProps[^\n]*\n {4}FireEvent type=goal_new_level_unlocked_done/,
     );
 });
+
+test("cash unlock: a level bought with the career's cash (round C4CASHLVL)", () => {
+    assert.equal(unlockText({ kind: "cash", price: 15000 }), "unlock=cash cash_price=15000");
+    const cash: Career = {
+        ...CAREER,
+        cash: { goals: { sch_goal_highscore: 250 }, source: "test" },
+        levels: [...CAREER.levels, { ...CAREER.levels[1]!, level: "cnv", unlock: { kind: "cash", price: 15000 } }],
+    };
+    const global = careersGlobal([cash]);
+    assert.match(global, /flag=ported_career_open_cnv unlock=cash cash_price=15000 goals=\[\]/);
+    const levels = addToLevels(LEVELS, [cash]);
+    // the level list: the section's header, a locked cash level's price row, the yes / no, the spend with the flag
+    assert.match(
+        levels,
+        /ported_career_cash_section career=<career> back=<back> levels=<levels>\n {4}roundbar_menu_finish/,
+    );
+    assert.match(levels, /add_roundbar_menu_item text="UNLOCK WITH CASH"/);
+    assert.match(levels, /Are you sure you want to buy this level for \$%p\?/);
+    assert.match(levels, /if PortedCareer_SpendCash <price> flag=<flag> \{/);
+    // a cash level's row stays out of the main list while it is locked (the section shows it)
+    assert.match(levels, /if \(<unlock> = cash\) \{\n {8}return\n {4}\}\n {4}ported_career_price <\.\.\.>/);
+});
