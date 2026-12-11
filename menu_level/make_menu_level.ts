@@ -91,6 +91,7 @@ import * as loadingSelect from "./loading_select.ts"; // (every level's loading 
 import { mainMenuScripts, PrxScripts } from "./main_menu.ts"; // (the standard main menu's scripts, made from the game's)
 import * as netLevels from "./net_levels.ts"; // (the online level table: net_levels.txt)
 import * as netValues from "./net_values.ts"; // (the script values only the overlay has: net_values.txt)
+import * as overlayNames from "./overlay_names.ts"; // (the level files' names against the start files')
 import { addPhotoMenu } from "./photo_menu.ts"; // (the pause menu's PHOTO MODE: the game's src/devtools/photo_mode.h)
 import * as portedCareerHud from "./ported_career_hud.ts";
 import * as portedCareers from "./ported_careers.ts"; // (the ported careers: <staging>/careers/*.json)
@@ -1514,6 +1515,12 @@ async function main(): Promise<number> {
                   .flatMap((name) => [...prxFiles(path.join(gamePre, name)).values()])
             : [];
         print(netValues.writeNetValues(out, gameQbs, path.join(game, "Data", "scripts")));
+        // And the level files' global names against the start files' (overlay_names.ts): a level file defining a start
+        // file's name takes it away from every later level when it is unloaded (round C4PEDCRASH) - the run fails.
+        const nameProblems = overlayNames.checkOverlay(overlayNames.readOverlay(out));
+        for (const problem of nameProblems) print(`ERROR - overlay names: ${problem}`);
+        print(`overlay names: ${nameProblems.length} problem(s)`);
+        if (nameProblems.length > 0) return 1;
     } finally {
         fs.rmSync(work, { recursive: true, force: true });
     }
