@@ -17,11 +17,11 @@
 // globals in the .json beside it). anteara\ (Anteara Mod's start files, in place of scripts\ when it is on) is
 // checked the same way as a second set of start files.
 //
-//   node tools/pipeline/run.ts menu_level/overlay_names.ts <overlay folder>      (exit 1 when there are problems)
+//   node tools/pipeline/menu_level/overlay_names.ts <overlay folder>      (exit 1 when there are problems)
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { checksum, Name, QbFile, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
+import { checksum, tokens } from "thug2-level-converter-core/level_port/qb.ts";
 import { isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 
 export type DefinedKind = "script" | "struct" | "value";
@@ -55,34 +55,76 @@ function jsonName(text: string): number {
 
 // --- the .qb form ---------------------------------------------------------------------------------------------------
 
-function qbProfiles(value: QbValue, textOf: (n: number) => string, out: ProfileUse[]): void {
-    if (Array.isArray(value)) {
-        for (const v of value) qbProfiles(v, textOf, out);
-        return;
-    }
-    if (!(value instanceof Struct)) return;
-    const profile = value.get(PROFILE);
-    if (profile instanceof Name) {
-        const node = value.get(NAME);
-        out.push({
-            node: node instanceof Name ? textOf(node.value) : "?",
-            profile: profile.value,
-            text: textOf(profile.value),
-        });
-    }
-    for (const [, v] of value.entries) qbProfiles(v, textOf, out);
-}
+const T_END = 0x00;
+const T_OPEN_STRUCT = 0x03;
+const T_CLOSE_STRUCT = 0x04;
+const T_OPEN_ARRAY = 0x05;
+const T_CLOSE_ARRAY = 0x06;
+const T_EQUALS = 0x07;
+const T_NAME = 0x16;
+const T_SCRIPT = 0x23;
+const T_END_SCRIPT = 0x24;
+const T_NAME_TEXT = 0x2b;
 
+// A .qb read by its tokens (not parsed into values: what matters is its top level - `name = value` and `script name` -
+// and its structures' Name= / profile= pairs; any statement the parser wouldn't take is passed over).
 export function readQb(data: Uint8Array, rel: string): OverlayScriptFile {
-    const q = new QbFile(data, rel);
-    const textOf = (n: number): string => q.names.get(n) ?? hex(n);
+    const list: Array<[number, number]> = [];
+    const names = new Map<number, string>();
+    for (const [, token, payload] of tokens(data, true)) {
+        if (token === T_NAME_TEXT && payload.length > 4) {
+            names.set(payload.readUInt32LE(0) >>> 0, payload.subarray(4, payload.length - 1).toString("latin1"));
+        }
+        list.push([token, token === T_NAME && payload.length === 4 ? payload.readUInt32LE(0) >>> 0 : 0]);
+        if (token === T_END) break;
+    }
+    const textOf = (n: number): string => names.get(n) ?? hex(n);
     const defines: Defined[] = [];
     const profiles: ProfileUse[] = [];
-    for (const [key, value] of q.globals) {
-        defines.push({ name: key.value, text: textOf(key.value), kind: value instanceof Struct ? "struct" : "value" });
-        qbProfiles(value, textOf, profiles);
+    // (the structures open around the token: each one's Name= and profile=)
+    const structs: Array<{ node: number | null; profile: number | null }> = [];
+    let depth = 0; // (structures and arrays)
+    let inScript = false;
+    for (let i = 0; i < list.length; i++) {
+        const [token, value] = list[i]!;
+        if (token === T_SCRIPT && !inScript) {
+            const next = list[i + 1];
+            if (next !== undefined && next[0] === T_NAME) defines.push({ name: next[1], text: "", kind: "script" });
+            inScript = true;
+            continue;
+        }
+        if (token === T_END_SCRIPT) {
+            inScript = false;
+            continue;
+        }
+        if (inScript) continue;
+        if (token === T_OPEN_STRUCT) {
+            structs.push({ node: null, profile: null });
+            depth += 1;
+        } else if (token === T_CLOSE_STRUCT) {
+            const done = structs.pop();
+            if (done?.profile != null) {
+                profiles.push({
+                    node: done.node === null ? "?" : textOf(done.node),
+                    profile: done.profile,
+                    text: textOf(done.profile),
+                });
+            }
+            depth = Math.max(0, depth - 1);
+        } else if (token === T_OPEN_ARRAY) depth += 1;
+        else if (token === T_CLOSE_ARRAY) depth = Math.max(0, depth - 1);
+        else if (token === T_NAME && list[i + 1]?.[0] === T_EQUALS) {
+            const after = list[i + 2];
+            if (depth === 0) {
+                defines.push({ name: value, text: "", kind: after?.[0] === T_OPEN_STRUCT ? "struct" : "value" });
+            } else if (structs.length > 0 && after?.[0] === T_NAME) {
+                const open = structs[structs.length - 1]!;
+                if (value === NAME) open.node = after[1];
+                else if (value === PROFILE) open.profile = after[1];
+            }
+        }
     }
-    for (const name of q.scripts.keys()) defines.push({ name, text: textOf(name), kind: "script" });
+    for (const d of defines) d.text = textOf(d.name);
     return { rel, defines, profiles };
 }
 
