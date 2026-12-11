@@ -124,3 +124,59 @@ export function addCareerProgress(text: string): string {
     const end = register >= 0 ? register + 1 : text.length;
     return text.slice(0, end) + PROGRESS_SCRIPTS + text.slice(end);
 }
+
+// (round CAREERRESET) YOUR OPTIONS' RESET LEVEL GOALS - one item for every career, where the career keeps a record of
+// the rewards it gave (Career_Has item=reset_goals: a ported career; THUG2's story / classic keep none), between GAME
+// PROGRESS and VIEW GAPS. After a confirmation the level's goals are reset (PortedCareer_ResetLevelGoals: unbeaten,
+// their saved states dropped - the career's reward record, points, opened levels and stat points kept) and the level
+// loads again, its goals as on a first visit; won again, a goal gives its success but not its rewards.
+const RESET_GOALS_ANCHOR = '    add_roundbar_menu_item text="VIEW GAPS" ';
+const RESET_GOALS_ITEM =
+    "    if Career_Has item=reset_goals {\n" +
+    '        add_roundbar_menu_item text="RESET LEVEL GOALS" id=menu_reset_level_goals pad_choose_script=ported_career_reset_goals_confirm \n' +
+    "    } \n";
+export const RESET_GOALS_SCRIPTS = String.raw`script ported_career_reset_goals_confirm {
+    if ObjectExists id=current_menu_anchor {
+        DestroyScreenElement id=current_menu_anchor
+    }
+    create_snazzy_dialog_box {
+        title="Reset Level Goals"
+        text="All goals in this level will be reset so you can play them again.\\nRewards you've already earned won't be given twice.\\nContinue ?"
+        text_dims=(400.0, 0.0)
+        no_bg
+        pad_back_script=ported_career_reset_goals_back
+        buttons=[{font=small text="No" pad_choose_script=ported_career_reset_goals_back}
+            {font=small text="Yes" pad_choose_script=ported_career_reset_goals_apply}
+        ]
+    }
+}
+script ported_career_reset_goals_back {
+    dialog_box_exit
+    create_your_options_menu
+}
+script ported_career_reset_goals_apply {
+    dialog_box_exit
+    GetCurrentLevel
+    if PortedCareer_ResetLevelGoals {
+        printf "ported career: the level's goals reset - the level loads again"
+        really_change_level level=<level>
+        exit_pause_menu
+    } else {
+        create_your_options_menu
+    }
+}
+`;
+// (`required` false: a mod's menu - Anteara Mod's - without THUG2's VIEW GAPS item there is left as it is)
+export function addResetLevelGoals(text: string, required = true): string {
+    const fail = (why: string): string => (required ? exitWith(`gamemenu.qb: ${why}`) : text);
+    const start = text.indexOf("script create_your_options_menu {\n");
+    const end = text.indexOf("\nscript ", start + 1);
+    if (start < 0 || end < 0) return fail("create_your_options_menu not found");
+    const at = text.indexOf(RESET_GOALS_ANCHOR, start);
+    if (at < 0 || at > end || text.indexOf(RESET_GOALS_ANCHOR, at + 1) >= 0)
+        return fail("YOUR OPTIONS' VIEW GAPS not found once");
+    text = text.slice(0, at) + RESET_GOALS_ITEM + text.slice(at);
+    const register = text.indexOf("\n__register_checksums__");
+    const tail = register >= 0 ? register + 1 : text.length;
+    return text.slice(0, tail) + RESET_GOALS_SCRIPTS + text.slice(tail);
+}

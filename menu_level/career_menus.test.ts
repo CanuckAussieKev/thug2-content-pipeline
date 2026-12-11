@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addCareerProgress, scopeStatsMenu, scopeYourOptions } from "./career_menus.ts";
+import { addCareerProgress, addResetLevelGoals, scopeStatsMenu, scopeYourOptions } from "./career_menus.ts";
 
 // create_your_options_menu as NeverScript writes it (the parts the edit reads).
 const OPTIONS =
@@ -85,4 +85,23 @@ test("scopeStatsMenu: StatsInCareer, the classic screen with the caller's done s
         ),
     );
     assert.equal(scopeStatsMenu("script other {\n}\n", false), "script other {\n}\n");
+});
+
+// (round CAREERRESET) RESET LEVEL GOALS: between GAME PROGRESS and VIEW GAPS, asking Career_Has; its scripts added.
+test("YOUR OPTIONS: RESET LEVEL GOALS before VIEW GAPS, for a career with a reward record; its confirmation", () => {
+    const out = addResetLevelGoals(scopeYourOptions(`${OPTIONS}__register_checksums__ a\n`));
+    const item = out.indexOf(
+        'if Career_Has item=reset_goals {\n        add_roundbar_menu_item text="RESET LEVEL GOALS"',
+    );
+    assert.ok(item > out.indexOf('text="GAME PROGRESS"') && item < out.indexOf('text="VIEW GAPS"'));
+    assert.match(out, /pad_choose_script=ported_career_reset_goals_confirm/);
+    const apply = out.slice(out.indexOf("script ported_career_reset_goals_apply {"));
+    assert.ok(apply.indexOf("GetCurrentLevel") < apply.indexOf("if PortedCareer_ResetLevelGoals {"));
+    assert.ok(apply.indexOf("if PortedCareer_ResetLevelGoals {") < apply.indexOf("really_change_level level=<level>"));
+    assert.ok(out.indexOf("script ported_career_reset_goals_confirm {") < out.indexOf("__register_checksums__"));
+    assert.match(out, /"All goals in this level will be reset so you can play them again\.\\\\n/);
+    // (a menu without VIEW GAPS: refused, or - a mod's - left as it is)
+    const without = OPTIONS.replace('add_roundbar_menu_item text="VIEW GAPS"', 'add_roundbar_menu_item text="GAPS"');
+    assert.throws(() => addResetLevelGoals(without));
+    assert.equal(addResetLevelGoals(without, false), without);
 });

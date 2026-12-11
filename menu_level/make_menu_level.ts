@@ -1278,9 +1278,12 @@ async function main(): Promise<number> {
             "scripts/game/menu/gamemenu_pause.qb",
         );
         // Always: YOUR OPTIONS one menu for every career, its GAME PROGRESS and VIEW STATS the active career's own
-        // (career_menus.ts - a ported career's progress on the new front end's progress screen).
+        // (career_menus.ts - a ported career's progress on the new front end's progress screen), and RESET LEVEL GOALS
+        // where the career keeps a record of its rewards (round CAREERRESET).
         write(
-            careerMenus.scopeYourOptions(decompile(prxFile(qbScripts, careerMenus.YOUR_OPTIONS_QB), "gamemenu.qb")),
+            careerMenus.addResetLevelGoals(
+                careerMenus.scopeYourOptions(decompile(prxFile(qbScripts, careerMenus.YOUR_OPTIONS_QB), "gamemenu.qb")),
+            ),
             careerMenus.YOUR_OPTIONS_QB,
         );
         // Always: the stats screen's tests of where the stats are - the game's StatsInCareer (career_menus.ts, round
@@ -1428,7 +1431,10 @@ async function main(): Promise<number> {
                                 ),
                         ],
                         ["scripts\\game\\menu\\skateshop.qb", addNewFrontendSkateshop],
-                        [careerMenus.YOUR_OPTIONS_QB, careerMenus.scopeYourOptions],
+                        [
+                            careerMenus.YOUR_OPTIONS_QB,
+                            (text: string) => careerMenus.addResetLevelGoals(careerMenus.scopeYourOptions(text), false),
+                        ],
                         [careerMenus.STATS_QB, (text: string) => careerMenus.scopeStatsMenu(text, false)],
                         [careerMenus.GAME_PROGRESS_QB, careerMenus.addCareerProgress],
                         ...(keyboardEdit ? [[KEYBOARD_QB, keyboardEdit] as const] : []),

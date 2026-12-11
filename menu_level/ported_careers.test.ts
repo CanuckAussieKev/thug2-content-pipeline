@@ -245,6 +245,35 @@ test("front end: an item per career after THUG STORY", () => {
     assert.doesNotMatch(text, /script newfe_ported_career_menu \{/);
 });
 
+// (round CAREERRESET) a career with progress saved: RESUME CAREER / NEW CAREER (THUG2's warning first); none: it begins.
+test("front end: a saved career offers RESUME CAREER and NEW CAREER, NEW after a warning", () => {
+    const text = addToFrontEnd(FRONT_END, [CAREER]);
+    assert.match(
+        text,
+        /script newfe_ported_career_open \{\n {4}if PortedCareer_HasSave career=<career> \{\n {8}newfe_ported_career_start_menu career=<career>\n {8}return\n {4}\}\n {4}newfe_ported_career_begin career=<career>\n\}/,
+    );
+    assert.match(text, /script newfe_ported_career_begin \{\n {4}PortedCareer_Begin career=<career>/);
+    assert.match(
+        text,
+        /text="RESUME CAREER" [^\n]*pad_choose_script=newfe_ported_career_begin pad_choose_params=\{career=<career>\}/,
+    );
+    assert.match(text, /text="NEW CAREER" [^\n]*pad_choose_script=newfe_ported_career_new_warning /);
+    const warning = text.slice(text.indexOf("script newfe_ported_career_new_warning {"));
+    assert.match(warning, /"Warning !\\\\nAll progress in your current %m will be lost\.\\\\nContinue \?"/);
+    assert.match(warning, /pad_choose_script=newfe_ported_career_new pad_choose_params=\{career=<career>\}/);
+    const fresh = text.slice(text.indexOf("script newfe_ported_career_new {"));
+    assert.ok(
+        fresh.indexOf("PortedCareer_Reset career=<career>") <
+            fresh.indexOf("newfe_ported_career_begin career=<career>"),
+    );
+});
+
+test("the level list and unlock rules count goals ever won (CAREERRESET): a reset never closes a level", () => {
+    const text = addToLevels(LEVELS, [CAREER]);
+    assert.doesNotMatch(text, /GoalManager_HasWonGoal/);
+    assert.equal(text.split("if PortedCareer_GoalEverWon name=(<goals> [<g>]) {").length - 1, 2);
+});
+
 test("the classic intro shows a goal without a camera for its timer (R9)", () => {
     // (classic_mode_menu.qb PlayClassicIntroCameras' wait loop, as the game's file decompiles)
     const text = addToClassicMenu(CLASSIC, [CAREER]);

@@ -208,8 +208,9 @@ export function careersGlobal(careers: readonly Career[]): string {
 
 // The scripts every game mode can reach (Levels.qb). ported_career_level: the active career's entry of a level (by its
 // load script) - `career` (its index), `level_info`. ported_career_level_open: whether a level of a career is open (its
-// flag, or a rule that holds now - start; goals / all, CAREER3's R1: GoalManager_HasWonGoal over the listed levels'
-// goals). ported_career_level_qb (load_level, after the level's own .qb files): the competition scripts (round C3COMP:
+// flag, or a rule that holds now - start; goals / all, CAREER3's R1: the goals won over the listed levels'
+// goals - PortedCareer_GoalEverWon, round CAREERRESET: beaten now or won before, so a level's goals reset never close
+// a level or lower a count; the career's level list counts them the same). ported_career_level_qb (load_level, after the level's own .qb files): the competition scripts (round C3COMP:
 // goal_competition.qb is in THUG2's data but not in its qdir.txt - THUG2 has no competitions; a career's competition
 // goals, THPS3's Rio, Skater Island and Tokyo, need them), the level's career .qb and its nodes - the .qb loaded with
 // KeepNames (round C4CAR, the engine's LoadQB flag): its checksum names kept for PortedCareer_AddNodes, which makes the
@@ -390,7 +391,7 @@ script ported_career_won_in {
                 if (<num_goals> > 0) {
                     g = 0
                     while {
-                        if GoalManager_HasWonGoal name=(<goals> [<g>]) {
+                        if PortedCareer_GoalEverWon name=(<goals> [<g>]) {
                             won = (<won> + 1)
                         }
                         g = (<g> + 1)
@@ -557,7 +558,7 @@ script ported_career_level_item {
     g = 0
     if (<num_goals> > 0) {
         while {
-            if GoalManager_HasWonGoal name=(<goals> [<g>]) {
+            if PortedCareer_GoalEverWon name=(<goals> [<g>]) {
                 won = (<won> + 1)
             }
             g = (<g> + 1)
@@ -929,9 +930,57 @@ export function addToLevelSelect(text: string, careers: readonly Career[]): stri
     return afterHead(text, CHANGE_LEVEL_ANCHOR, CHANGE_LEVEL_GATE, "level_select_change_level");
 }
 
+const CAREER_START_SCRIPTS = String.raw`script newfe_ported_career_start_menu {
+    ported_career_index career=<career>
+    if ! GotParam index {
+        newfe_career_menu
+        return
+    }
+    make_new_roundbar_menu title=(ported_careers [<index>].title) pos=(130.0, 100.0) spacing=6 pad_back_script=generic_menu_pad_back pad_back_params={callback=newfe_career_menu} vmenu_id=newfe_ported_career_start_vmenu
+    add_roundbar_menu_item text="RESUME CAREER" id=menu_newfe_resume_career pad_choose_script=newfe_ported_career_begin pad_choose_params={career=<career>}
+    add_roundbar_menu_item text="NEW CAREER" id=menu_newfe_new_career pad_choose_script=newfe_ported_career_new_warning pad_choose_params={career=<career>}
+    roundbar_menu_finish build_pause_parts=0
+}
+script newfe_ported_career_new_warning {
+    ported_career_index career=<career>
+    FormatText TextName=dialog_title "Start New %m" m=(ported_careers [<index>].title)
+    FormatText TextName=dialog_text "Warning !\\nAll progress in your current %m will be lost.\\nContinue ?" m=(ported_careers [<index>].title)
+    FireEvent type=unfocus target=current_menu_anchor
+    DoScreenElementMorph id=newfe_ported_career_start_vmenu alpha=0 time=0.1
+    create_snazzy_dialog_box {
+        title=<dialog_title>
+        text=<dialog_text>
+        text_dims=(400.0, 0.0)
+        no_bg
+        pad_back_script=newfe_ported_career_new_cancel
+        buttons=[{font=small text="No" pad_choose_script=newfe_ported_career_new_cancel}
+            {font=small text="Yes" pad_choose_script=newfe_ported_career_new pad_choose_params={career=<career>}}
+        ]
+    }
+}
+script newfe_ported_career_new_cancel {
+    dialog_box_exit
+    DoScreenElementMorph id=newfe_ported_career_start_vmenu alpha=1 time=0.1
+    FireEvent type=focus target=current_menu_anchor
+    SetScreenElementLock id=current_menu_anchor off
+    create_helper_text generic_helper_text
+}
+script newfe_ported_career_new {
+    dialog_box_exit
+    printf "ported career: NEW CAREER - its progress removed"
+    PortedCareer_Reset career=<career>
+    newfe_ported_career_begin career=<career>
+}
+`;
+
 // The front end (the new front end's main menu scripts): the CAREER menu's items and opening a career (its level list
-// is in Levels.qb - LEVEL_SCRIPTS).
-const MENU_SCRIPTS = `script change_gamemode_portedcareer {
+// is in Levels.qb - LEVEL_SCRIPTS). Opening a career (round CAREERRESET): with progress saved (PortedCareer_HasSave)
+// its own menu first - RESUME CAREER (the career begun from its file) or NEW CAREER (after THUG2's own warning before a
+// new game, gamemode_overwrite_warning's dialog: "Start New <mode>"; its words say the career's progress, saved as it
+// goes, is lost: the career's file removed - PortedCareer_Reset - and the career begun new); none saved: the career
+// begins. Back from that menu: the CAREER menu.
+const MENU_SCRIPTS =
+    `script change_gamemode_portedcareer {
     printf "********** CHANGING GAME MODE TO PORTED CAREER"
     EnableSun
     if GotParam mode {
@@ -942,6 +991,13 @@ const MENU_SCRIPTS = `script change_gamemode_portedcareer {
     SetCurrentGameType
 }
 script newfe_ported_career_open {
+    if PortedCareer_HasSave career=<career> {
+        newfe_ported_career_start_menu career=<career>
+        return
+    }
+    newfe_ported_career_begin career=<career>
+}
+script newfe_ported_career_begin {
     PortedCareer_Begin career=<career>
     ported_career_index career=<career>
     if GotParam index {
@@ -949,7 +1005,7 @@ script newfe_ported_career_open {
     }
     newfe_ported_career_menu career=<career>
 }
-`;
+` + CAREER_START_SCRIPTS;
 
 export function addToFrontEnd(text: string, careers: readonly Career[]): string {
     if (!careers.length) return text;
