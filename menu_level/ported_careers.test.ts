@@ -285,7 +285,7 @@ test("front end: a saved career offers RESUME CAREER and NEW CAREER, NEW after a
 test("the level list and unlock rules count goals ever won (CAREERRESET): a reset never closes a level", () => {
     const text = addToLevels(LEVELS, [CAREER]);
     assert.doesNotMatch(text, /GoalManager_HasWonGoal/);
-    assert.equal(text.split("if PortedCareer_GoalEverWon name=(<goals> [<g>]) {").length - 1, 2);
+    assert.equal(text.split("if PortedCareer_GoalEverWon name=(<goals> [<g>]) {").length - 1, 1); // (the level list's counts moved to the front end: round CAREERLAYOUT)
 });
 
 test("the classic intro shows a goal without a camera for its timer (R9)", () => {
@@ -525,9 +525,11 @@ test("cash unlock: a level bought with the career's cash (round C4CASHLVL)", () 
     // the level list: the section's header, a locked cash level's price row, the yes / no, the spend with the flag
     assert.match(
         levels,
-        /ported_career_cash_section career=<career> back=<back> levels=<levels>\n {4}roundbar_menu_finish/,
+        /ported_career_cash_levels career=<career> back=<back> levels=<levels>\n {4}roundbar_menu_finish/,
     );
-    assert.match(levels, /add_roundbar_menu_item text="UNLOCK WITH CASH"/);
+    assert.match(levels, /script ported_career_cash_levels \{[\s\S]*?pad_choose_script=ported_career_cash_buy/);
+    // (round CAREERLAYOUT: items carry the level's name alone - the totals, goals, locks and costs are drawn from the data)
+    assert.doesNotMatch(levels, /PRO PTS TO SPEND|UNLOCK WITH CASH|LOCKED - /);
     assert.match(levels, /Are you sure you want to buy this level for \$%p\?/);
     assert.match(levels, /if PortedCareer_SpendCash <price> flag=<flag> \{/);
     // a cash level's row stays out of the main list while it is locked (the section shows it)

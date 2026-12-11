@@ -600,16 +600,6 @@ script newfe_ported_career_menu {
     title = (ported_careers [<index>].title)
     levels = (ported_careers [<index>].levels)
     make_new_roundbar_menu title=<title> pos=(130.0, 100.0) spacing=6 pad_back_script=generic_menu_pad_back pad_back_params={callback=<back>} vmenu_id=newfe_ported_career_vmenu
-    if ((ported_careers [<index>].per_goal) > 0) {
-        GoalManager_GetNumberOfGoalPoints
-        FormatText TextName=points_text "PRO PTS TO SPEND: %p" p=<goal_points>
-        add_roundbar_menu_item text=<points_text> id=menu_newfe_ported_points not_focusable
-    }
-    if StructureContains structure=(ported_careers [<index>]) goal_cash {
-        PortedCareer_GetCash
-        FormatText TextName=cash_text "CASH: $%c" c=<cash>
-        add_roundbar_menu_item text=<cash_text> id=menu_newfe_ported_cash not_focusable
-    }
     GetArraySize <levels>
     num_levels = <array_size>
     l = 0
@@ -618,36 +608,22 @@ script newfe_ported_career_menu {
         ported_career_level_item career=<career> back=<back> levels=<levels> <level_info>
         l = (<l> + 1)
     } repeat <num_levels>
-    ported_career_cash_section career=<career> back=<back> levels=<levels>
+    ported_career_cash_levels career=<career> back=<back> levels=<levels>
     roundbar_menu_finish build_pause_parts=0
 }
-script ported_career_cash_section {
+// (round CAREERLAYOUT: the list is one item per level, its words the level's name alone - the new front end draws the
+// goals won, the lock and its cost, the group and the career's totals from the career's data, src/frontend
+// career_list_view; the items keep the keys. The levels still to be bought with cash come last.)
+script ported_career_cash_levels {
     GetArraySize <levels>
     num_levels = <array_size>
-    locked = 0
     l = 0
     while {
         level_info = (<levels> [<l>])
         if ((<level_info>.unlock) = cash) {
             ported_career_level_open levels=<levels> <level_info>
             if (<open> = 0) {
-                locked = (<locked> + 1)
-            }
-        }
-        l = (<l> + 1)
-    } repeat <num_levels>
-    if (<locked> = 0) {
-        return
-    }
-    add_roundbar_menu_item text="UNLOCK WITH CASH" id=menu_newfe_ported_cash_section not_focusable
-    l = 0
-    while {
-        level_info = (<levels> [<l>])
-        if ((<level_info>.unlock) = cash) {
-            ported_career_level_open levels=<levels> <level_info>
-            if (<open> = 0) {
-                FormatText TextName=item_text "%t  $%p" t=(<level_info>.title) p=(<level_info>.cash_price)
-                add_roundbar_menu_item text=<item_text> pad_choose_script=ported_career_cash_buy pad_choose_params={career=<career> back=<back> flag=(<level_info>.flag) price=(<level_info>.cash_price) title=(<level_info>.title)}
+                add_roundbar_menu_item text=(<level_info>.title) pad_choose_script=ported_career_cash_buy pad_choose_params={career=<career> back=<back> flag=(<level_info>.flag) price=(<level_info>.cash_price) title=(<level_info>.title)}
             }
         }
         l = (<l> + 1)
@@ -697,22 +673,9 @@ script ported_career_cash_confirm {
     newfe_ported_career_menu career=<career> back=<back>
 }
 script ported_career_level_item {
-    GetArraySize <goals>
-    num_goals = <array_size>
-    won = 0
-    g = 0
-    if (<num_goals> > 0) {
-        while {
-            if PortedCareer_GoalEverWon name=(<goals> [<g>]) {
-                won = (<won> + 1)
-            }
-            g = (<g> + 1)
-        } repeat <num_goals>
-    }
     ported_career_level_open <...>
     if (<open> = 1) {
-        FormatText TextName=item_text "%t  %w/%n" t=<title> w=<won> n=<num_goals>
-        add_roundbar_menu_item text=<item_text> pad_choose_script=ported_career_play pad_choose_params={level=<load_script>}
+        add_roundbar_menu_item text=<title> pad_choose_script=ported_career_play pad_choose_params={level=<load_script>}
         return
     }
     if (<unlock> = cash) {
@@ -720,16 +683,14 @@ script ported_career_level_item {
     }
     ported_career_price <...>
     if (<price> > 0) {
-        FormatText TextName=item_text "%t  LOCKED - %p POINTS" t=<title> p=<price>
         if GoalManager_HasGoalPoints <price> {
-            add_roundbar_menu_item text=<item_text> pad_choose_script=ported_career_unlock pad_choose_params={career=<career> back=<back> flag=<flag> points=<price>}
+            add_roundbar_menu_item text=<title> pad_choose_script=ported_career_unlock pad_choose_params={career=<career> back=<back> flag=<flag> points=<price>}
         } else {
-            add_roundbar_menu_item text=<item_text> not_focusable
+            add_roundbar_menu_item text=<title> not_focusable
         }
         return
     }
-    FormatText TextName=item_text "%t  LOCKED" t=<title>
-    add_roundbar_menu_item text=<item_text> not_focusable
+    add_roundbar_menu_item text=<title> not_focusable
 }
 script ported_career_unlock {
     if GoalManager_HasGoalPoints <points> {
