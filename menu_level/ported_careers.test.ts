@@ -91,6 +91,9 @@ script classic_mode_retry {
     change ParseNodeArrayIgnoreGaps=1 
     retry 
 }
+script classic_mode_choose_end_run {
+    GoalManager_ExpireGoal name=<classic_ghost_timed_run_goal> 
+}
 script classic_mode_do_high_scores {
     UpdateRecords 
 }
@@ -199,6 +202,16 @@ test("classic's advancement returns at once in a ported career (R3)", () => {
     assert.ok(
         text.includes(
             "script CheckClassicAdvancementStatus {\n    if GameModeEquals is_ported_career {\n        return\n    }\n",
+        ),
+    );
+});
+
+test("END RUN in a competition heat ends the heat, judged like the clock's end (C3ENDRUN)", () => {
+    const text = addToClassicMenu(CLASSIC, [CAREER]);
+    assert.ok(
+        text.includes(
+            "script classic_mode_choose_end_run {\n    if GameModeEquals is_ported_career {\n        if GoalManager_IsInCompetition {\n" +
+                "            ported_career_comp_end_heat goal_id=<goal_id>\n            return\n        }\n    }\n",
         ),
     );
 });

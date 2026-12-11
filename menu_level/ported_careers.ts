@@ -352,6 +352,14 @@ script ported_career_comp_results_done {
         SpawnScript ported_career_comp_end_run
     }
 }
+script ported_career_comp_end_heat {
+    if ObjectExists id=current_menu_anchor {
+        exit_pause_menu
+    }
+    skater:BailSkaterTricks
+    printf "ported career: END RUN in a competition - the heat ends"
+    GoalManager_ExpireGoal name=<goal_id>
+}
 script ported_career_comp_end_run {
     wait 2 gameframes
     printf "ported career: the competition is over - the run ends"
@@ -783,6 +791,15 @@ const PAUSE_OPTIONS_END =
     /^( *)add_roundbar_menu_item text="VIEW GOALS" id=menu_classic_goals_list pad_choose_script=classic_mode_view_goals *\n/gm;
 const PAUSE_STATS_ITEM = (indent: string): string =>
     `${indent}if GameModeEquals is_ported_career {\n${indent}    ported_career_stats_item\n${indent}}\n`;
+// END RUN in a competition heat (round C3ENDRUN): classic's END RUN expires the timed run, which ends the whole run at
+// once - the heat unjudged. THPS3's (game.qb do_backend_end_run -> EndRun; its game flow, after the run: "if
+// IsCompetition ... EndCompetitionRun, the judges, the standings, the next heat") ends the heat and judges it on the score
+// so far. So in a competition the pause menu's END RUN expires the competition goal - what the clock's end does
+// (goal_comp_expire: the judging, the standings, the next heat or the final results) - and the timed run is left alone.
+const CHOOSE_END_RUN_ANCHOR = "script classic_mode_choose_end_run {\n";
+const CHOOSE_END_RUN_GATE =
+    "    if GameModeEquals is_ported_career {\n        if GoalManager_IsInCompetition {\n" +
+    "            ported_career_comp_end_heat goal_id=<goal_id>\n            return\n        }\n    }\n";
 const RETRY_ANCHOR = /^ {4}change ParseNodeArrayIgnoreGaps=1 *\n {4}retry *\n/gm;
 const RETRY_HOOK = "    if GameModeEquals is_ported_career {\n        ported_career_retry\n    }\n";
 // The classic intro (PlayClassicIntroCameras - the run's start, its end, the pause menu's goal cameras) shows each goal
@@ -825,6 +842,9 @@ export function addToClassicMenu(text: string, careers: readonly Career[]): stri
     if (countOf(text, END_RUN_SAVE_ANCHOR) !== 1)
         exitWith("classic_mode_menu.qb: gamemode_end_run_maybe_save not found once");
     text = replaceFirst(text, END_RUN_SAVE_ANCHOR, END_RUN_SAVE_ANCHOR + END_RUN_SAVE);
+    if (countOf(text, CHOOSE_END_RUN_ANCHOR) !== 1)
+        exitWith("classic_mode_menu.qb: classic_mode_choose_end_run not found once");
+    text = replaceFirst(text, CHOOSE_END_RUN_ANCHOR, CHOOSE_END_RUN_ANCHOR + CHOOSE_END_RUN_GATE);
     const retryAt = [...text.matchAll(RETRY_ANCHOR)];
     if (retryAt.length !== 1) exitWith("classic_mode_menu.qb: classic_mode_retry's retry not found once");
     text = text.slice(0, retryAt[0]!.index) + RETRY_HOOK + text.slice(retryAt[0]!.index);
