@@ -464,6 +464,12 @@ const PANEL_STUFF = `script update_goal_points_display {
 __register_checksums__ a b
 `;
 
+test("script_prefix: the entry names the prefix of the career's goal scripts", () => {
+    const named: Career = { ...CAREER, script_prefix: "thps4_" };
+    assert.match(careersGlobal([named]), / script_prefix="thps4_" levels=\[/);
+    assert.doesNotMatch(careersGlobal([CAREER]), /script_prefix/);
+});
+
 test("cash: the career's goal_cash, the goal points bar shown for it", () => {
     const cash: Career = { ...CAREER, cash: { goals: { sch_goal_highscore: 250, sch_goal_gaps: 500 } } };
     assert.match(careersGlobal([cash]), / goal_cash=\{sch_goal_highscore=250 sch_goal_gaps=500\} levels=\[/);

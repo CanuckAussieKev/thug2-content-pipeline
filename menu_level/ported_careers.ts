@@ -79,6 +79,10 @@ export interface Career {
     // rewards on its first win) and, in the career's saved progress, the total; its HUD and progress screen show it.
     // A career without it has no cash (THPS3's).
     cash?: CareerCash;
+    // (round C4RACE) the prefix the converter gave the source game's goal scripts (THPS4's "thps4_"): the engine starts
+    // some goal scripts by name (the race's next waypoint, the horse's next spot, the ped arrow...) - while the career
+    // runs it starts the prefixed one where the career has it.
+    script_prefix?: string;
     levels: CareerLevel[];
     left_out: { what: string; reason: string; source: string }[];
 }
@@ -138,6 +142,8 @@ function checkCareer(career: Career, file: string): void {
                 bad(`cash.goals.${goal} ${String(amount)} isn't a whole number 0..1000000`);
         }
     }
+    if (career.script_prefix !== undefined && !NAME.test(career.script_prefix))
+        bad(`script_prefix "${career.script_prefix}" isn't a name prefix`);
     for (const level of career.levels) {
         if (level.career_qb !== undefined && !DATA_PATH.test(level.career_qb))
             bad(`career_qb "${level.career_qb}" isn't a data path`);
@@ -222,8 +228,9 @@ export function careersGlobal(careers: readonly Career[]): string {
                 : ` goal_cash={${Object.entries(career.cash.goals)
                       .map(([goal, amount]) => `${goal}=${amount}`)
                       .join(" ")}}`;
+        const prefix = career.script_prefix === undefined ? "" : ` script_prefix=${quoted(career.script_prefix)}`;
         lines.push(
-            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${cash} levels=[`,
+            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${cash}${prefix} levels=[`,
         );
         for (const level of career.levels) {
             const extra = [
