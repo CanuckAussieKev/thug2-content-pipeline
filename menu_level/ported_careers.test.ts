@@ -453,6 +453,9 @@ const PANEL_STUFF = `script update_goal_points_display {
     if GotParam create {
         need_text = 1 
     } 
+    if GotParam kill {
+        DestroyScreenElement id=goal_points_display 
+    } 
     if GotParam need_text {
         FormatText TextName=points "%a / %b GOAL PTS." a=<active_points> b=<total_points> 
         SetScreenElementProps id={goal_points_display child=points} text=<points> 
@@ -468,11 +471,34 @@ test("cash: the career's goal_cash, the goal points bar shown for it", () => {
     assert.equal(addToPanelStuff(PANEL_STUFF, [CAREER]), PANEL_STUFF); // (no money: the file as it is)
     const text = addToPanelStuff(PANEL_STUFF, [cash]);
     assert.match(text, /if ! PortedCareer_GetCash \{\n {12}return\n {8}\}\n {8}ported = 1/);
-    assert.match(text, /GoalManager_GetNumberOfGoalPoints total\n {8}total_points = \(<goal_points> \+ <cash>\)/);
-    assert.match(text, /FormatText TextName=points "%p GOAL PTS\. {3}\$%c" p=<goal_points> c=<cash>/);
+    assert.match(text, /GoalManager_GetNumberOfGoalPoints total\n {8}total_points = 1/);
+    // (round C4PROPTS: two rows - PRO PTS over CASH - the bar made taller, the cash row its own text child)
+    assert.match(text, /FormatText TextName=points "PRO PTS {2}%p" p=<goal_points>/);
+    assert.match(text, /FormatText TextName=cash_text "CASH {2}\$%c" c=<cash>/);
+    assert.match(text, /SetScreenElementProps id=\{goal_points_display child=cash\} text=<cash_text>/);
+    assert.match(
+        text,
+        /if GotParam ported \{\n {12}SetScreenElementProps id=\{goal_points_display child=bar\} scale=\(5\.5, 1\.2\)/,
+    );
+    assert.match(text, /local_id=cash\n/);
     assert.match(
         text,
         /else \{\n {12}FormatText TextName=points "%a \/ %b GOAL PTS\." a=<active_points> b=<total_points>/,
     );
     assert.throws(() => addToPanelStuff("script other {\n}\n", [cash]));
+});
+
+test("cash icons and the new level dialog: the overlay's scripts (round C4PROPTS)", () => {
+    const levels = addToLevels(LEVELS, [CAREER]);
+    // (a cash icon: gone once its flag is set; got: its flag, the cash, the level's count - "All cash cleared")
+    assert.match(levels, /script ported_career_cash_icon \{\n {4}if PortedCareer_GetFlag flag=<flag> \{\n {8}Die/);
+    assert.match(
+        levels,
+        /script ported_career_cash_icon_got \{\n {4}Obj_ClearExceptions\n {4}PortedCareer_SetFlag flag=<flag>\n {4}PortedCareer_AddCash <amount>/,
+    );
+    assert.match(levels, /All cash cleared in this level!/);
+    // (the dialog's Change Level: the career's level list, its Back giving the goal's flow back)
+    assert.match(levels, /script ported_career_new_level_accept \{\n {4}dialog_box_exit/);
+    assert.match(levels, /back=ported_career_new_level_back/);
+    assert.match(levels, /script ported_career_new_level_back \{\n {4}SetScreenElementProps[^\n]*\n {4}FireEvent type=goal_new_level_unlocked_done/);
 });
