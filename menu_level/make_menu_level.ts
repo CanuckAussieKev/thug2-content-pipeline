@@ -1149,6 +1149,7 @@ async function main(): Promise<number> {
         const overlayClassicMenu = (text: string): string => portedCareers.addToClassicMenu(text, careers);
         const overlayTimedScoreRun = (text: string): string => portedCareers.addToTimedScoreRun(text, careers);
         const overlayCompetition = (text: string): string => portedCareers.addToCompetition(text, careers);
+        const overlayPanelStuff = (text: string): string => portedCareers.addToPanelStuff(text, careers);
         if (careers.length) {
             write(
                 overlayGameModes(decompile(prxFile(qbScripts, portedCareers.GAME_MODES_QB), "gamemode.qb")),
@@ -1176,6 +1177,13 @@ async function main(): Promise<number> {
                 ),
                 portedCareers.COMPETITION_QB,
             );
+            if (careers.some((c) => c.cash !== undefined)) {
+                // (round C4CASH: the HUD's goal points with the career's cash)
+                write(
+                    overlayPanelStuff(decompile(prxFile(qbScripts, portedCareers.PANEL_STUFF_QB), "panelstuff.qb")),
+                    portedCareers.PANEL_STUFF_QB,
+                );
+            }
             print(`Ported careers: ${careers.map((c) => `${c.id} (${c.levels.length} levels)`).join(", ")}`);
         }
         write(skateshopNodes(shop), "levels/skateshop/skateshop.qb");
@@ -1419,6 +1427,7 @@ async function main(): Promise<number> {
                         [portedCareers.GAME_MODES_QB, overlayGameModes],
                         [portedCareers.CLASSIC_MENU_QB, overlayClassicMenu],
                         [portedCareers.TIMED_SCORE_RUN_QB, overlayTimedScoreRun],
+                        [portedCareers.PANEL_STUFF_QB, overlayPanelStuff],
                         ["scripts\\game\\menu\\gamemenu_levelselect.qb", overlaySelect],
                         ["scripts\\game\\menu\\sprites.qb", overlaySprites],
                         [

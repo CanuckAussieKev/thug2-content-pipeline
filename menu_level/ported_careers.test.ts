@@ -10,6 +10,7 @@ import {
     addToGameModes,
     addToLevelSelect,
     addToLevels,
+    addToPanelStuff,
     addToTimedScoreRun,
     type Career,
     careersGlobal,
@@ -439,4 +440,36 @@ test("the pause menu's career items (C4GOALS): the career's ported_career_pause_
     );
     // (a mod's menu without the call: left as it is when not required)
     assert.equal(addCareerPauseItems("script x {\n}\n", false), "script x {\n}\n");
+});
+
+// (round C4CASH) THUG2's goal points bar (panelstuff.qb update_goal_points_display - as NeverScript writes it) shown in a
+// career with money: its text "<goal points> GOAL PTS.   $<cash>"; THUG2's own mode keeps its text
+const PANEL_STUFF = `script update_goal_points_display {
+    if ! GameModeEquals is_career {
+        return 
+    } 
+    pos = (0.0, 80.0) 
+    GoalManager_GetActiveRewardPoints 
+    if GotParam create {
+        need_text = 1 
+    } 
+    if GotParam need_text {
+        FormatText TextName=points "%a / %b GOAL PTS." a=<active_points> b=<total_points> 
+        SetScreenElementProps id={goal_points_display child=points} text=<points> 
+    } 
+} 
+__register_checksums__ a b
+`;
+
+test("cash: the career's goal_cash, the goal points bar shown for it", () => {
+    const cash: Career = { ...CAREER, cash: { goals: { sch_goal_highscore: 250, sch_goal_gaps: 500 } } };
+    assert.match(careersGlobal([cash]), / goal_cash=\{sch_goal_highscore=250 sch_goal_gaps=500\} levels=\[/);
+    assert.doesNotMatch(careersGlobal([CAREER]), /goal_cash/);
+    assert.equal(addToPanelStuff(PANEL_STUFF, [CAREER]), PANEL_STUFF); // (no money: the file as it is)
+    const text = addToPanelStuff(PANEL_STUFF, [cash]);
+    assert.match(text, /if ! PortedCareer_GetCash \{\n {12}return\n {8}\}\n {8}ported = 1/);
+    assert.match(text, /GoalManager_GetNumberOfGoalPoints total\n {8}total_points = \(<goal_points> \+ <cash>\)/);
+    assert.match(text, /FormatText TextName=points "%p GOAL PTS\.   \$%c" p=<goal_points> c=<cash>/);
+    assert.match(text, /else \{\n {12}FormatText TextName=points "%a \/ %b GOAL PTS\." a=<active_points> b=<total_points>/);
+    assert.throws(() => addToPanelStuff("script other {\n}\n", [cash]));
 });

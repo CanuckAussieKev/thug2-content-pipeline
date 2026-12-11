@@ -24,6 +24,7 @@ export const GAME_MODES_QB = "scripts\\gamemodes\\gamemode.qb";
 export const CLASSIC_MENU_QB = "scripts\\game\\menu\\classic_mode_menu.qb";
 export const TIMED_SCORE_RUN_QB = "scripts\\game\\goals\\goal_timed_score_run.qb";
 export const COMPETITION_QB = "scripts\\game\\goals\\goal_competition.qb";
+export const PANEL_STUFF_QB = "scripts\\game\\menu\\panelstuff.qb";
 // The game modes a career runs in (career-framework.md): career mode's rules (THPS4: free roam, goals from the pros)
 // or classic's (two-minute runs - THPS3, CAREER3's R3). Both have is_ported_career=1.
 export const CAREER_MODE = "portedcareer";
@@ -65,8 +66,17 @@ export interface Career {
     // its progress; `start` each of THUG2's stats at a new career, `points_available` the stat points to spend then.
     // A career without them plays on THUG2's own stats (THPS4's, for now).
     stats?: CareerStats;
+    // (round C4CASH) the career's money - THPS4's: what each goal pays (goal name -> cash, given with the goal's other
+    // rewards on its first win) and, in the career's saved progress, the total; its HUD and progress screen show it.
+    // A career without it has no cash (THPS3's).
+    cash?: CareerCash;
     levels: CareerLevel[];
     left_out: { what: string; reason: string; source: string }[];
+}
+
+export interface CareerCash {
+    goals: Record<string, number>;
+    source?: string;
 }
 
 export interface CareerStats {
@@ -111,6 +121,13 @@ function checkCareer(career: Career, file: string): void {
         for (const [stat, value] of Object.entries(career.stats.start))
             if (!whole(value, STAT_MAX)) bad(`stats.start.${stat} ${String(value)} isn't 0..${STAT_MAX}`);
         if (!whole(career.stats.points_available, 1000)) bad("stats.points_available isn't a whole number 0..1000");
+    }
+    if (career.cash !== undefined) {
+        for (const [goal, amount] of Object.entries(career.cash.goals)) {
+            if (!NAME.test(goal)) bad(`cash.goals: "${goal}" isn't a goal name`);
+            if (!Number.isInteger(amount) || amount < 0 || amount > 1_000_000)
+                bad(`cash.goals.${goal} ${String(amount)} isn't a whole number 0..1000000`);
+        }
     }
     for (const level of career.levels) {
         if (level.career_qb !== undefined && !DATA_PATH.test(level.career_qb))
@@ -183,8 +200,15 @@ export function careersGlobal(careers: readonly Career[]): string {
             career.stats === undefined
                 ? ""
                 : ` stats={${STAT_NAMES.map((n) => `${nsKey(n)}=${career.stats!.start[n]!}`).join(" ")} points_available=${career.stats.points_available}}`;
+        // (round C4CASH: goal_cash - what each goal pays; its presence says the career has money)
+        const cash =
+            career.cash === undefined
+                ? ""
+                : ` goal_cash={${Object.entries(career.cash.goals)
+                      .map(([goal, amount]) => `${goal}=${amount}`)
+                      .join(" ")}}`;
         lines.push(
-            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats} levels=[`,
+            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${cash} levels=[`,
         );
         for (const level of career.levels) {
             const extra = [
@@ -505,6 +529,7 @@ script ported_career_goal_won {
         while {
             GoalManager_AddGoalPoint
         } repeat <per_goal>
+        update_goal_points_display refresh
     }
     levels = (ported_careers [<index>].levels)
     GetArraySize <levels>
@@ -520,6 +545,9 @@ script ported_career_goal_won {
         }
         l = (<l> + 1)
     } repeat <num_levels>
+}
+script ported_career_show_cash {
+    update_goal_points_display refresh
 }
 script ported_career_open_by_goals {
     if PortedCareer_GetFlag flag=<flag> {
@@ -916,6 +944,46 @@ export function addToCompetition(text: string, careers: readonly Career[]): stri
     if (at.length !== 1) exitWith("goal_competition.qb: goal_comp_show_results not found once");
     const end = at[0]!.index + at[0]![0].length;
     return text.slice(0, end) + COMP_RESULTS_GATE + text.slice(end);
+}
+
+// The HUD's goal points (panelstuff.qb update_goal_points_display - THUG2's roundbar under the score, made for its story
+// career: "<active> / <total> GOAL PTS.", every Show / Hide / Kill of the HUD already calls it) for a career with money
+// (round C4CASH - THPS4's HUD shows its cash and goal points): "<goal points> GOAL PTS.   $<cash>". PortedCareer_GetCash
+// is true only for such a career (and gives `cash`); THUG2's own modes and the careers without money return as before.
+// total_points (the bar's slide back in after a refresh shows it while it is above 0) is the goal points and the cash.
+const GOAL_POINTS_HEAD =
+    /^script update_goal_points_display \{ *\n( {4})if ! GameModeEquals is_career \{ *\n {8}return *\n {4}\} *\n {4}pos = \(0\.0, 80\.0\) *\n {4}GoalManager_GetActiveRewardPoints *\n/gm;
+const GOAL_POINTS_HEAD_PORTED = `script update_goal_points_display {
+    if ! GameModeEquals is_career {
+        if ! PortedCareer_GetCash {
+            return
+        }
+        ported = 1
+    }
+    pos = (0.0, 80.0)
+    if GotParam ported {
+        GoalManager_GetNumberOfGoalPoints total
+        total_points = (<goal_points> + <cash>)
+    } else {
+        GoalManager_GetActiveRewardPoints
+    }
+`;
+const GOAL_POINTS_TEXT =
+    /^( {8})FormatText TextName=points "%a \/ %b GOAL PTS\." a=<active_points> b=<total_points> *\n/gm;
+export function addToPanelStuff(text: string, careers: readonly Career[]): string {
+    if (!careers.some((c) => c.cash !== undefined)) return text;
+    const head = [...text.matchAll(GOAL_POINTS_HEAD)];
+    const line = [...text.matchAll(GOAL_POINTS_TEXT)];
+    if (head.length !== 1) exitWith("panelstuff.qb: update_goal_points_display's head not found once");
+    if (line.length !== 1) exitWith("panelstuff.qb: update_goal_points_display's text not found once");
+    const ported = `        if GotParam ported {
+            FormatText TextName=points "%p GOAL PTS.   $%c" p=<goal_points> c=<cash>
+        } else {
+            FormatText TextName=points "%a / %b GOAL PTS." a=<active_points> b=<total_points>
+        }
+`;
+    const replaced = text.replace(GOAL_POINTS_TEXT, () => ported);
+    return replaced.replace(GOAL_POINTS_HEAD, () => GOAL_POINTS_HEAD_PORTED);
 }
 
 // A ported career's level changes (gamemenu_levelselect.qb). THUG2's level select is never opened in a ported career:
