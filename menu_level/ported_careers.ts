@@ -264,6 +264,12 @@ export function careersGlobal(careers: readonly Career[]): string {
 // and in a classic career (THPS3) the run ended as classic's END RUN does (classic_mode_choose_end_run: the timed run's
 // expiry, then the run's end screens) - the competition is the run: the timed run waits while it is under way (the
 // engine - TimedScoreRunGoal). In a career-rules career (THPS4's London, College, Zoo comps) the skater skates on.
+// (round C4PROPTS) ported_career_cash_icon: THPS4's cash icons (cash_icons.qb init_cash_icon / got_cash_icon), a career node of
+// the level with its flag, the level's flags and its amount in its params - it turns and hovers; the skater touching it
+// takes it once, the career's money raised (PortedCareer_AddCash: the HUD's CASH follows) and its flag kept in the career
+// file; the last icon of the level says "All cash cleared in this level!" as THPS4's does. ported_career_new_level_accept:
+// the Change Level of THPS4's "You have enough goal points to go to a new level." dialog (goal_new_level_unlocked): the
+// career's level list, its Back handing the goal's flow back (the goal waits for goal_new_level_unlocked_done).
 const LEVEL_SCRIPTS = `script ported_career_index {
     GetArraySize ported_careers
     num_careers = <array_size>
@@ -581,7 +587,7 @@ script newfe_ported_career_menu {
     make_new_roundbar_menu title=<title> pos=(130.0, 100.0) spacing=6 pad_back_script=generic_menu_pad_back pad_back_params={callback=<back>} vmenu_id=newfe_ported_career_vmenu
     if ((ported_careers [<index>].per_goal) > 0) {
         GoalManager_GetNumberOfGoalPoints
-        FormatText TextName=points_text "GOAL POINTS: %p" p=<goal_points>
+        FormatText TextName=points_text "PRO PTS TO SPEND: %p" p=<goal_points>
         add_roundbar_menu_item text=<points_text> id=menu_newfe_ported_points not_focusable
     }
     GetArraySize <levels>
@@ -686,6 +692,50 @@ script ported_career_stat_point_got {
     FormatText TextName=stat_text "%g of %n Stat Points" g=<got> n=<num_flags>
     create_panel_message id=ported_career_stat_point text=<stat_text> time=2000
     Die
+}
+script ported_career_cash_icon {
+    if PortedCareer_GetFlag flag=<flag> {
+        Die
+    }
+    Obj_RotY speed=250
+    Obj_Hover Amp=10 Freq=1
+    Obj_SetInnerRadius 5
+    Obj_SetException ex=ObjectInRadius scr=ported_career_cash_icon_got params={flag=<flag> flags=<flags> amount=<amount>}
+}
+script ported_career_cash_icon_got {
+    Obj_ClearExceptions
+    PortedCareer_SetFlag flag=<flag>
+    PortedCareer_AddCash <amount>
+    got = 0
+    GetArraySize <flags>
+    num_flags = <array_size>
+    f = 0
+    while {
+        if PortedCareer_GetFlag flag=(<flags> [<f>]) {
+            got = (<got> + 1)
+        }
+        f = (<f> + 1)
+    } repeat <num_flags>
+    if (<got> = <num_flags>) {
+        create_panel_message id=ported_career_cash text="All cash cleared in this level!" time=3000
+    } else {
+        FormatText TextName=cash_text "You got $%i" i=<amount>
+        create_panel_message id=ported_career_cash text=<cash_text> time=2000
+    }
+    Die
+}
+script ported_career_new_level_accept {
+    dialog_box_exit
+    ported_career_active_index
+    if GotParam index {
+        newfe_ported_career_menu career=(ported_careers [<index>].career) back=ported_career_new_level_back
+    } else {
+        ported_career_new_level_back
+    }
+}
+script ported_career_new_level_back {
+    SetScreenElementProps id=root_window tags={menu_state=off}
+    FireEvent type=goal_new_level_unlocked_done
 }
 script ported_career_end_run_stats {
     ported_career_active_index
@@ -955,9 +1005,10 @@ export function addToCompetition(text: string, careers: readonly Career[]): stri
 
 // The HUD's goal points (panelstuff.qb update_goal_points_display - THUG2's roundbar under the score, made for its story
 // career: "<active> / <total> GOAL PTS.", every Show / Hide / Kill of the HUD already calls it) for a career with money
-// (round C4CASH - THPS4's HUD shows its cash and goal points): "<goal points> GOAL PTS.   $<cash>". PortedCareer_GetCash
-// is true only for such a career (and gives `cash`); THUG2's own modes and the careers without money return as before.
-// total_points (the bar's slide back in after a refresh shows it while it is above 0) is the goal points and the cash.
+// (rounds C4CASH, C4PROPTS - THPS4's HUD shows its pro points and its cash): the bar made two rows tall, "PRO PTS  <goal
+// points>" over "CASH  $<cash>". PortedCareer_GetCash is true only for such a career (and gives `cash`); THUG2's own
+// modes and the careers without money return as before. total_points (the bar's slide back in after a refresh shows it
+// while it is above 0) is 1: THPS4's readouts show with nothing earned yet.
 const GOAL_POINTS_HEAD =
     /^script update_goal_points_display \{ *\n( {4})if ! GameModeEquals is_career \{ *\n {8}return *\n {4}\} *\n {4}pos = \(0\.0, 80\.0\) *\n {4}GoalManager_GetActiveRewardPoints *\n/gm;
 const GOAL_POINTS_HEAD_PORTED = `script update_goal_points_display {
@@ -970,27 +1021,54 @@ const GOAL_POINTS_HEAD_PORTED = `script update_goal_points_display {
     pos = (0.0, 80.0)
     if GotParam ported {
         GoalManager_GetNumberOfGoalPoints total
-        total_points = (<goal_points> + <cash>)
+        total_points = 1
     } else {
         GoalManager_GetActiveRewardPoints
     }
 `;
 const GOAL_POINTS_TEXT =
     /^( {8})FormatText TextName=points "%a \/ %b GOAL PTS\." a=<active_points> b=<total_points> *\n/gm;
+const GOAL_POINTS_CREATED = /^( {8})need_text = 1 *\n( {4})\} *\n( {4})if GotParam kill \{/gm;
+const GOAL_POINTS_CREATED_PORTED = `        if GotParam ported {
+            SetScreenElementProps id={goal_points_display child=bar} scale=(5.5, 1.2)
+            SetScreenElementProps id={goal_points_display child=edge} scale=1.2
+            SetScreenElementProps id={goal_points_display child=points} pos=(185.0, -10.0)
+            CreateScreenElement {
+                type=textelement
+                parent=goal_points_display
+                local_id=cash
+                text=" "
+                font=small
+                pos=(185.0, 8.0)
+                just=[right center]
+                scale=(0.8, 0.85)
+                rgba=[128 128 128 128]
+                z_priority=2
+            }
+        }
+        need_text = 1
+    }
+    if GotParam kill {`;
 export function addToPanelStuff(text: string, careers: readonly Career[]): string {
     if (!careers.some((c) => c.cash !== undefined)) return text;
     const head = [...text.matchAll(GOAL_POINTS_HEAD)];
     const line = [...text.matchAll(GOAL_POINTS_TEXT)];
+    const created = [...text.matchAll(GOAL_POINTS_CREATED)];
     if (head.length !== 1) exitWith("panelstuff.qb: update_goal_points_display's head not found once");
     if (line.length !== 1) exitWith("panelstuff.qb: update_goal_points_display's text not found once");
+    if (created.length !== 1) exitWith("panelstuff.qb: update_goal_points_display's create block not found once");
     const ported = `        if GotParam ported {
-            FormatText TextName=points "%p GOAL PTS.   $%c" p=<goal_points> c=<cash>
+            FormatText TextName=points "PRO PTS  %p" p=<goal_points>
+            FormatText TextName=cash_text "CASH  $%c" c=<cash>
+            SetScreenElementProps id={goal_points_display child=cash} text=<cash_text>
         } else {
             FormatText TextName=points "%a / %b GOAL PTS." a=<active_points> b=<total_points>
         }
 `;
-    const replaced = text.replace(GOAL_POINTS_TEXT, () => ported);
-    return replaced.replace(GOAL_POINTS_HEAD, () => GOAL_POINTS_HEAD_PORTED);
+    return text
+        .replace(GOAL_POINTS_TEXT, () => ported)
+        .replace(GOAL_POINTS_CREATED, () => GOAL_POINTS_CREATED_PORTED)
+        .replace(GOAL_POINTS_HEAD, () => GOAL_POINTS_HEAD_PORTED);
 }
 
 // A ported career's level changes (gamemenu_levelselect.qb). THUG2's level select is never opened in a ported career:
