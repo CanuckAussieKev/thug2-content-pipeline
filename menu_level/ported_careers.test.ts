@@ -500,5 +500,8 @@ test("cash icons and the new level dialog: the overlay's scripts (round C4PROPTS
     // (the dialog's Change Level: the career's level list, its Back giving the goal's flow back)
     assert.match(levels, /script ported_career_new_level_accept \{\n {4}dialog_box_exit/);
     assert.match(levels, /back=ported_career_new_level_back/);
-    assert.match(levels, /script ported_career_new_level_back \{\n {4}SetScreenElementProps[^\n]*\n {4}FireEvent type=goal_new_level_unlocked_done/);
+    assert.match(
+        levels,
+        /script ported_career_new_level_back \{\n {4}SetScreenElementProps[^\n]*\n {4}FireEvent type=goal_new_level_unlocked_done/,
+    );
 });
