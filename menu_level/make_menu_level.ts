@@ -92,6 +92,7 @@ import { mainMenuScripts, PrxScripts } from "./main_menu.ts"; // (the standard m
 import * as netLevels from "./net_levels.ts"; // (the online level table: net_levels.txt)
 import * as netValues from "./net_values.ts"; // (the script values only the overlay has: net_values.txt)
 import { addPhotoMenu } from "./photo_menu.ts"; // (the pause menu's PHOTO MODE: the game's src/devtools/photo_mode.h)
+import * as portedCareerHud from "./ported_career_hud.ts";
 import * as portedCareers from "./ported_careers.ts"; // (the ported careers: <staging>/careers/*.json)
 import * as scenicArt from "./scenic_art.ts"; // (pictures of the levels themselves, filtered, in place of the crops)
 import * as thugproNet from "./thugpro_net.ts"; // (THUGPRO's host flags and host scripts: TP-R17)
@@ -1038,6 +1039,11 @@ async function main(): Promise<number> {
         if (loadingArt) {
             loadingArtGames.writeArt(out, loadingArt);
             for (const line of loadingArt.lines) print(`loading screens: ${line}`);
+        }
+        // THPS4's career HUD sprite (ported_career_hud.ts), for a career with money: its goal points and cash panel.
+        if (careers.some((c) => c.cash !== undefined)) {
+            const hud = portedCareerHud.writeCashPanel(out, loadingArtGames.findInstalls(loadingArtOverrides).thps4);
+            if (hud.length) print(`career HUD: ${hud.join(", ")} (THPS4's cash_goal picture)`);
         }
         // The same pictures without their text for the new level select (frontend_art.ts): images\frontend_art_<game>_<level>
         // .img.xbx, named in levels.json's art only - Levels.qb's loading_screen keeps the original picture.
