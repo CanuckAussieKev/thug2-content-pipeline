@@ -288,7 +288,11 @@ export function careersGlobal(careers: readonly Career[]): string {
 // (round C4POLISH) ported_career_goal_points_panel: THPS4's HUD for the goal points and the cash (panelstuff.qb: its cash_goal
 // sprite at (464, 28), the cash number at (546, 28) and the goal points at (562, 43), small font, scale 0.75, shown /
 // hidden by alpha), made by update_goal_points_display's career-with-money branch (addToPanelStuff) in place of THUG2's
-// roundbar. THPS4's picture is the overlay's images\PanelSprites\thps4_cash_goal (ported_career_hud.ts). The cash sound
+// roundbar. (round C4GOALUI) Two channels hide it, as in THPS4: a goal's (thps4_GoalManager_HideGoalPoints at goal_start,
+// ShowGoalPoints at goal_deactivate - `goal`, kept in the sprite's goal_hidden tag) and THUG2's HUD-wide GoalManager_Hide /
+// ShowPoints (menus, the pause, a restored HUD: plain hide / show); a plain show never shows it while a goal has it hidden -
+// THPS4's ShowPoints doesn't touch the cash panel, so the goal's text at the top right (panel_message_goal) never meets it.
+// THPS4's picture is the overlay's images\PanelSprites\thps4_cash_goal (ported_career_hud.ts). The cash sound
 // (Shared\Goals\Cash, which THUG2 has but loads nowhere) is loaded with it. The icons' messages are THPS4's: its small
 // font (THUG2's create_panel_message defaults to its testtitle) and its goal_message_got_money / _money2 styles.
 const LEVEL_SCRIPTS = `script ported_career_index {
@@ -817,6 +821,22 @@ script ported_career_goal_points_panel {
     }
     if ! ScreenElementExists id=ported_career_cash_sprite {
         return
+    }
+    if GotParam goal {
+        if GotParam hide {
+            ported_career_cash_sprite:SetTags goal_hidden=1
+        }
+        if GotParam show {
+            ported_career_cash_sprite:SetTags goal_hidden=0
+        }
+    }
+    if GotParam show {
+        ported_career_cash_sprite:GetTags
+        if GotParam goal_hidden {
+            if (<goal_hidden> = 1) {
+                RemoveParameter show
+            }
+        }
     }
     if GotParam show {
         DoScreenElementMorph id=ported_career_cash_sprite alpha=1
