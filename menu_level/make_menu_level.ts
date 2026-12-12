@@ -1038,6 +1038,15 @@ async function main(): Promise<number> {
             const hud = portedCareerHud.writeCashPanel(out, loadingArtGames.findInstalls(loadingArtOverrides).thps4);
             if (hud.length) print(`career HUD: ${hud.join(", ")} (THPS4's cash_goal picture)`);
         }
+        // (round GOALTRICKS 2) Each career's own screen pictures (ported_career_hud.ts writeCareerPictures): the source
+        // game's, for the career's PortedCareer_LoadTexture.
+        for (const game of new Set(careers.map((c) => c.game.toUpperCase()))) {
+            const install =
+                loadingArtGames.findInstalls(loadingArtOverrides)[game.toLowerCase() as loadingArtGames.Game];
+            const written = portedCareerHud.writeCareerPictures(out, game, install);
+            if (written)
+                print(`career pictures: ${written} of ${game}'s (images\\${portedCareerHud.picturesFolder(game)})`);
+        }
         // The same pictures without their text for the new level select (frontend_art.ts): images\frontend_art_<game>_<level>
         // .img.xbx, named in levels.json's art only - Levels.qb's loading_screen keeps the original picture.
         const frontArt = ported
