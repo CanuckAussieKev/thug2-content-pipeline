@@ -559,3 +559,19 @@ test("cash unlock: a level bought with the career's cash (round C4CASHLVL)", () 
     // a cash level's row stays out of the main list while it is locked (the section shows it)
     assert.match(levels, /if \(<unlock> = cash\) \{\n {8}return\n {4}\}\n {4}ported_career_price <\.\.\.>/);
 });
+
+test("music: the career's playlist in its entry, as THUG2's playlist_tracks (round C4MUSIC)", () => {
+    const music: Career = {
+        ...CAREER,
+        music: [
+            { path: "music\\thps4_acdc", band: "AC/DC", title: "TNT" },
+            { path: "music\\thps4_delasoul", band: "De La Soul", title: "Oodles of O's" },
+        ],
+    };
+    assert.match(
+        careersGlobal([music]),
+        / music=\[\{band="AC\/DC" track_title="TNT" genre=-1 path="music\\thps4_acdc"\} \{band="De La Soul" track_title="Oodles of O's" genre=-1 path="music\\thps4_delasoul"\}\] levels=\[/,
+    );
+    assert.doesNotMatch(careersGlobal([CAREER]), /music=/);
+    assert.doesNotMatch(careersGlobal([{ ...CAREER, music: [] }]), /music=/);
+});

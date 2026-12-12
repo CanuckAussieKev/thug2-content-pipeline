@@ -83,8 +83,20 @@ export interface Career {
     // some goal scripts by name (the race's next waypoint, the horse's next spot, the ped arrow...) - while the career
     // runs it starts the prefixed one where the career has it.
     script_prefix?: string;
+    // (round C4MUSIC) the career's soundtrack - the source game's songs, its playlist: played in place of THUG2's while
+    // the career runs (shuffled or in order as the player's sound options say). `path` names the song as THUG2's
+    // playlist_tracks does ("music\thps4_acdc": its file is Data\streams\music\<checksum of thps4_acdc>.bik - the
+    // converter puts it in its staging folder's streams\music, installed into the data overlay with the levels). A
+    // career without it plays THUG2's music.
+    music?: CareerSong[];
     levels: CareerLevel[];
     left_out: { what: string; reason: string; source: string }[];
+}
+
+export interface CareerSong {
+    path: string;
+    band: string;
+    title: string;
 }
 
 export interface CareerCash {
@@ -118,6 +130,9 @@ const nsKey = (name: string): string => (name === "switch" ? "`switch`" : name);
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const DATA_PATH = /^[A-Za-z0-9_\\]+\.qb$/;
+// (THUG2's music player: 80 tracks a playlist - the decomp's engine/audio/music_player.h kPlaylistTracks)
+const MAX_SONGS = 80;
+const SONG_PATH = /^music\\[A-Za-z0-9_]+$/;
 
 function checkCareer(career: Career, file: string): void {
     const bad = (why: string): never => exitWith(`${file}: ${why}`);
@@ -140,6 +155,15 @@ function checkCareer(career: Career, file: string): void {
             if (!NAME.test(goal)) bad(`cash.goals: "${goal}" isn't a goal name`);
             if (!Number.isInteger(amount) || amount < 0 || amount > 1_000_000)
                 bad(`cash.goals.${goal} ${String(amount)} isn't a whole number 0..1000000`);
+        }
+    }
+    if (career.music !== undefined) {
+        if (career.music.length > MAX_SONGS)
+            bad(`music: ${career.music.length} songs (THUG2's playlist holds ${MAX_SONGS})`);
+        for (const song of career.music) {
+            if (!SONG_PATH.test(song.path)) bad(`music: "${song.path}" isn't a song name (music\\<name>)`);
+            if (typeof song.band !== "string" || typeof song.title !== "string" || !song.title)
+                bad(`music: ${song.path} has no title`);
         }
     }
     if (career.script_prefix !== undefined && !NAME.test(career.script_prefix))
@@ -229,8 +253,18 @@ export function careersGlobal(careers: readonly Career[]): string {
                       .map(([goal, amount]) => `${goal}=${amount}`)
                       .join(" ")}}`;
         const prefix = career.script_prefix === undefined ? "" : ` script_prefix=${quoted(career.script_prefix)}`;
+        // (round C4MUSIC: music - the career's playlist, as THUG2's playlist_tracks; genre -1: none of THUG2's three,
+        // the source games had none)
+        const music = career.music?.length
+            ? ` music=[${career.music
+                  .map(
+                      (song) =>
+                          `{band=${quoted(song.band)} track_title=${quoted(song.title)} genre=-1 path=${quoted(song.path)}}`,
+                  )
+                  .join(" ")}]`
+            : "";
         lines.push(
-            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${cash}${prefix} levels=[`,
+            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${cash}${prefix}${music} levels=[`,
         );
         for (const level of career.levels) {
             const extra = [
