@@ -152,7 +152,10 @@ test("Levels: the career .qb before preselect_random_parts, the goals dispatch b
     assert.match(text, /script newfe_ported_career_menu \{/);
     assert.match(text, /script ported_career_change_level_menu \{/);
     const global = careersGlobal([CAREER]);
-    assert.match(global, /\{career=thps4 title="THPS4 CAREER" per_goal=1 mode=portedcareer levels=\[/);
+    // (round C4SPINE: THPS4 had no walking - its career's entry says so)
+    assert.match(global, /\{career=thps4 title="THPS4 CAREER" per_goal=1 mode=portedcareer walking=0 levels=\[/);
+    // a career of a game with walking (THUG1 on) says nothing
+    assert.match(careersGlobal([{ ...CAREER, game: "THUG1" }]), /mode=portedcareer levels=\[/);
     assert.ok(
         global.includes(
             'unlock=start goals=[sch_goal_highscore] career_qb="levels\\sch\\sch_career.qb" career_nodes=sch_career_nodes}',
@@ -411,7 +414,7 @@ test("the career's stats (C3STATS): in its global entry, checked, spent at the r
     const global = careersGlobal([{ ...CAREER, stats: { start, points_available: 2 } }]);
     assert.match(
         global,
-        / mode=portedcareer stats=\{air=5 run=5 ollie=5 speed=5 spin=5 `switch`=5 flip_speed=5 rail_balance=5 lip_balance=5 manual_balance=5 points_available=2\} levels=\[/,
+        / mode=portedcareer stats=\{air=5 run=5 ollie=5 speed=5 spin=5 `switch`=5 flip_speed=5 rail_balance=5 lip_balance=5 manual_balance=5 points_available=2\} walking=0 levels=\[/,
     );
     assert.doesNotMatch(careersGlobal([CAREER]), /stats=/);
     // (the run's end: the stats screen for a career with stats - else straight on -, the career saved as it closes)
@@ -460,7 +463,7 @@ test("the pause menu's career items (C4GOALS): the career's ported_career_pause_
     assert.equal(
         addCareerPauseItems(pause),
         "script create_pause_menu {\n    if GameModeEquals is_ported_career {\n" +
-            "        if ScriptExists ported_career_pause_items {\n            ported_career_pause_items\n        }\n        ported_career_replay_item\n    }\n" +
+            "        if ScriptExists ported_career_pause_items {\n            ported_career_pause_items\n        }\n        ported_career_view_goals_item\n    }\n" +
             "    if GameModeEquals is_classic {\n        classic_mode_menu_add_pause_options \n    } \n}\n" +
             REPLAY_SCRIPTS,
     );
@@ -492,13 +495,13 @@ __register_checksums__ a b
 
 test("script_prefix: the entry names the prefix of the career's goal scripts", () => {
     const named: Career = { ...CAREER, script_prefix: "thps4_" };
-    assert.match(careersGlobal([named]), / script_prefix="thps4_" levels=\[/);
+    assert.match(careersGlobal([named]), / script_prefix="thps4_" walking=0 levels=\[/);
     assert.doesNotMatch(careersGlobal([CAREER]), /script_prefix/);
 });
 
 test("cash: the career's goal_cash, the goal points bar shown for it", () => {
     const cash: Career = { ...CAREER, cash: { goals: { sch_goal_highscore: 250, sch_goal_gaps: 500 } } };
-    assert.match(careersGlobal([cash]), / goal_cash=\{sch_goal_highscore=250 sch_goal_gaps=500\} levels=\[/);
+    assert.match(careersGlobal([cash]), / goal_cash=\{sch_goal_highscore=250 sch_goal_gaps=500\} walking=0 levels=\[/);
     assert.doesNotMatch(careersGlobal([CAREER]), /goal_cash/);
     assert.equal(addToPanelStuff(PANEL_STUFF, [CAREER]), PANEL_STUFF); // (no money: the file as it is)
     const text = addToPanelStuff(PANEL_STUFF, [cash]);
