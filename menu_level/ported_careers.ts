@@ -91,8 +91,21 @@ export interface Career {
     // converter puts it in its staging folder's streams\music, installed into the data overlay with the levels). A
     // career without it plays THUG2's music.
     music?: CareerSong[];
+    // (round PROGOALS) the goal tiers after a level's main goals, in the order they open (THPS4's: its pro challenges -
+    // pro_specific_challenge -, then its Master goals - pro_goal): a goal is of the first tier whose flag its registration
+    // carries. Within a level each tier opens once every goal of the one before is won (the engine's
+    // ported_career::open_goal_tiers); a tier that isn't `spendable` gives its goals' points to the won count only (the
+    // total goal points), not to the points that buy levels. A career without them has only main goals.
+    goal_tiers?: GoalTier[];
     levels: CareerLevel[];
     left_out: { what: string; reason: string; source: string }[];
+}
+
+export interface GoalTier {
+    flag: string;
+    title: string;
+    spendable: boolean;
+    source?: string;
 }
 
 export interface CareerSong {
@@ -167,6 +180,11 @@ function checkCareer(career: Career, file: string): void {
             if (typeof song.band !== "string" || typeof song.title !== "string" || !song.title)
                 bad(`music: ${song.path} has no title`);
         }
+    }
+    for (const tier of career.goal_tiers ?? []) {
+        if (!NAME.test(tier.flag)) bad(`goal_tiers: "${tier.flag}" isn't a goal flag`);
+        if (typeof tier.title !== "string" || !tier.title) bad(`goal_tiers: ${tier.flag} has no title`);
+        if (typeof tier.spendable !== "boolean") bad(`goal_tiers: ${tier.flag}'s spendable isn't true or false`);
     }
     if (career.script_prefix !== undefined && !NAME.test(career.script_prefix))
         bad(`script_prefix "${career.script_prefix}" isn't a name prefix`);
@@ -285,10 +303,16 @@ export function careersGlobal(careers: readonly Career[]): string {
                   )
                   .join(" ")}]`
             : "";
+        // (round PROGOALS: goal_tiers - the engine reads each goal's tier from its flags, the tier's points and title)
+        const tiers = career.goal_tiers?.length
+            ? ` goal_tiers=[${career.goal_tiers
+                  .map((t) => `{flag=${t.flag} title=${quoted(t.title)} spendable=${t.spendable ? 1 : 0}}`)
+                  .join(" ")}]`
+            : "";
         const walking = walks(career) ? "" : " walking=0";
         const pauseMusic = pauseResumesMusic(career) ? " pause_resumes_music=1" : "";
         lines.push(
-            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${cash}${prefix}${music}${walking}${pauseMusic} levels=[`,
+            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${cash}${prefix}${music}${tiers}${walking}${pauseMusic} levels=[`,
         );
         for (const level of career.levels) {
             const extra = [
@@ -322,7 +346,10 @@ export function careersGlobal(careers: readonly Career[]): string {
 // career nodes found nothing (College's "Skitch the Professor's car": no car, no thieves).
 // ported_career_level_goals (load_level, in place of goals_script): the career's goals script, then its start goal
 // (CAREER3's R4). ported_career_goal_won (the engine, a career's goal won): the career's points - per_goal of them (THPS4:
-// one, as its CGoal::Win 0x004E6470 -> 0x004E9A10; THPS3: none). THUG2's own point for every won goal
+// one, as its CGoal::Win 0x004E6470 -> 0x004E9A10; THPS3: none) - spendable ones unless the goal's tier pays none
+// (`spendable` 0, round PROGOALS: PortedCareer_CountWonGoal - only the won count, THPS4's TOTAL GOALS).
+// ported_career_goal_tier_opened (the engine, round PROGOALS: a level's next goal tier opened - its goals unlocked):
+// "<title> UNLOCKED!", as a level opened by goals says. THUG2's own point for every won goal
 // (Objective::get_prize_struct 0x00555DF0 -> GoalManager::show_goal_points 0x00557E40) is not given in a ported career
 // (the engine, round CAREER3e), so these are all it gets - then the levels it opens.
 // The career's level list (newfe_ported_career_menu career=<id> [back=<script>]: open levels to play, locked ones with
@@ -622,9 +649,15 @@ script ported_career_goal_won {
     }
     per_goal = (ported_careers [<index>].per_goal)
     if (<per_goal> > 0) {
-        while {
-            GoalManager_AddGoalPoint
-        } repeat <per_goal>
+        if (<spendable> = 1) {
+            while {
+                GoalManager_AddGoalPoint
+            } repeat <per_goal>
+        } else {
+            while {
+                PortedCareer_CountWonGoal
+            } repeat <per_goal>
+        }
         update_goal_points_display refresh
     }
     levels = (ported_careers [<index>].levels)
@@ -641,6 +674,10 @@ script ported_career_goal_won {
         }
         l = (<l> + 1)
     } repeat <num_levels>
+}
+script ported_career_goal_tier_opened {
+    FormatText TextName=tier_text "%t UNLOCKED!" t=<title>
+    create_panel_message id=ported_career_tier_opened text=<tier_text> time=4000
 }
 script ported_career_show_cash {
     update_goal_points_display refresh

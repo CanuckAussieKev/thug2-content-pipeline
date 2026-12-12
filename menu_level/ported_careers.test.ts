@@ -170,6 +170,25 @@ test("Levels: the career .qb before preselect_random_parts, the goals dispatch b
     assert.match(global, /flag=ported_career_open_sf2 unlock=points points=8 goals=\[\]/);
 });
 
+test("goal tiers: the career's entry carries them in order; the won goal's points spendable or only counted (round PROGOALS)", () => {
+    const tiers = [
+        { flag: "pro_specific_challenge", title: "PRO GOALS", spendable: false },
+        { flag: "pro_goal", title: "MASTER GOALS", spendable: false },
+    ];
+    const global = careersGlobal([{ ...CAREER, goal_tiers: tiers }]);
+    assert.ok(
+        global.includes(
+            'goal_tiers=[{flag=pro_specific_challenge title="PRO GOALS" spendable=0} {flag=pro_goal title="MASTER GOALS" spendable=0}]',
+        ),
+    );
+    // (none: nothing written)
+    assert.ok(!careersGlobal([CAREER]).includes("goal_tiers"));
+    const text = addToLevels(LEVELS, [CAREER]);
+    assert.match(text, /if \(<spendable> = 1\) \{\s+while \{\s+GoalManager_AddGoalPoint/);
+    assert.match(text, /PortedCareer_CountWonGoal/);
+    assert.match(text, /script ported_career_goal_tier_opened \{/);
+});
+
 test("unlock rules as the scripts read them (CAREER3's R1), points none and classic's flow", () => {
     assert.equal(
         unlockText({ kind: "goals", goals: 5, from: ["sub", "rio"] }),
