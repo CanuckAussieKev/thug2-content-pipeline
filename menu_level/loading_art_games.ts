@@ -324,7 +324,7 @@ export function applyLoadingScreens(levelsText: string, art: ReadonlyMap<string,
     return out + levelsText.slice(at);
 }
 
-// Writes the pictures into the overlay (images\<name>.img.xbx: where the hd_ui pass finds them as loading screens).
+// Writes the pictures into the overlay (images\<name>.img.xbx).
 export function writeArt(overlay: string, built: BuiltArt): void {
     const dir = path.join(overlay, "images");
     fs.mkdirSync(dir, { recursive: true });

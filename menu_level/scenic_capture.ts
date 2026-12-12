@@ -12,7 +12,7 @@
 // Workspaces only, under the game lock (tools/game/game_lock.ps1 -Action acquire ... first; the automation channel on):
 //   node tools/pipeline/menu_level/scenic_capture.ts --game C:\Games\THUG2-4 [--spots tools/pipeline/menu_level/scenic_art/thps3.json]
 //       [--settle 45] [level...]
-// (the ini's [Graphics] ResolutionX / ResolutionY decide the pictures' size - 2560 x 1440 for the HD art.)
+// (the ini's [Graphics] ResolutionX / ResolutionY decide the pictures' size - 2560 x 1440 for the scenic art.)
 
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";

@@ -18,8 +18,8 @@
 //   convert  the game's converter's `convert` with those levels, from <folder> into <THUG2>\thug2-decomp-<game> (the
 //            converter's own staging folder; the other levels there stay), its output as it writes it.
 //   overlay  menu_level/make_menu_level.ts --game <THUG2>: the data overlay <THUG2>\thug2-decomp-data made again with
-//            every converted level. What make_menu_level makes only on request and this can't - the HD menu art
-//            (hd_ui\, --hd-ui) and the new front end's fonts (frontend\fonts\, --frontend-fonts) - is kept from the
+//            every converted level. What make_menu_level makes only on request and this can't - the new front end's
+//            fonts (frontend\fonts\, --frontend-fonts) - is kept from the
 //            overlay that was there; <THUG2>\thug2-decomp-art.txt (the level select's picture choices) is used when
 //            it is there. --thps2 ... --thp8: the games' folders, for their loading pictures (make_menu_level's).
 //
@@ -302,7 +302,7 @@ const runNode = (args: readonly string[]): number =>
     spawnSync(process.execPath, args, { stdio: "inherit" }).status ?? 1;
 
 // What make_menu_level makes only on request (kept from the overlay that was there).
-export const KEPT = ["hd_ui", path.join("frontend", "fonts")];
+export const KEPT = [path.join("frontend", "fonts")];
 
 function overlay(thug2: string, games: Partial<Record<Game, string>>): number {
     const out = path.join(thug2, "thug2-decomp-data");

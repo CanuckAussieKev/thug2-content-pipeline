@@ -9,7 +9,7 @@
 
 
 What turns the Tony Hawk games you have installed into content for Tony Hawk's Underground 2 (PC) and installs it: the
-data overlay and menu builder (level select, the new front end's data, HD menu art, scenic level art), THUGPRO's changes
+data overlay and menu builder (level select, the new front end's data, scenic level art), THUGPRO's changes
 to THUG2's own levels, and the THAW BMX asset and ride tools. The level converters are repositories of their own, and
 this one depends on all of them and on THUGPRO's compatibility profile (package.json, pinned to commits):
 
@@ -30,7 +30,7 @@ where it is the submodule `tools/pipeline` (and an npm workspace: the decomp's `
 converters). Run everything from that repository's root with Node 24, e.g.
 
     node tools/pipeline/run.ts thps3_levels/thps3_levels.ts convert --thug2 C:\Games\THUG2
-    node tools/pipeline/menu_level/make_menu_level.ts --game C:\Games\THUG2 --hd-ui 4
+    node tools/pipeline/menu_level/make_menu_level.ts --game C:\Games\THUG2
 
 `run.ts` runs a converter's (or the core's) tool by its path in that repository - `thps3_levels/collfix.ts`,
 `level_port/zfight.ts`, `thp8_save/thp8_save.ts`: one of the `commands` in its package.json (`node
@@ -39,7 +39,7 @@ converter has its own README.
 
 - `menu_level/` - the data overlay `<game>\thug2-decomp-data`: every converted game's levels, Levels.qb and the level
   select, the new front end's data, scenic and loading art (`make_menu_level.ts`).
-- `hd_textures/` - the HD menu art (Real-ESRGAN, fetched on request) (the old level select globe's tile redraw is no longer used by the install).
+- `hd_textures/globe/` - the level select's plan drawing (`plan.ts`, used by `menu_level/level_map.ts`) and the old globe tile redraw from Natural Earth's vectors (not used by the install).
 - `retail/` - the retail export: converted levels installed into a THUG2 install's own data, for the original game
   (no data overlay, none of the decomp's engine): `node tools/pipeline/retail/retail_export.ts install|uninstall|status
   --retail <THUG2 folder> [--levels thps2_hangar,thps2|all]`. The levels' files go where THUG2's own are (Data\levels,

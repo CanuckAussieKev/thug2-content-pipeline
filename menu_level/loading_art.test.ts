@@ -184,7 +184,7 @@ test("the table: lower case load scripts, no picture used under two names, art n
     // a load script is in one game's table only
     const loads = GAMES.flatMap((g) => Object.keys(ART[g]));
     assert.equal(new Set(loads).size, loads.length);
-    // names that start with loadscrn: the HD pass (hd_textures/ui.ts) takes them as loading screens
+    // names that start with loadscrn
     assert.equal(artName("thps3", "Load_foun"), "loadscrn_thps3_foun");
 });
 

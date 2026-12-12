@@ -113,7 +113,7 @@ test("pieces: the hash's range, levels, blur, halftone coverage", () => {
     }
 });
 
-test("the art: 640 x 360 native, 2560 x 1440 HD (DXT1, x4 marker), from a capture of any size", () => {
+test("the art: 640 x 360 native, drawn from 2560 x 1440, from a capture of any size", () => {
     const capture = scene(320, 200); // (16:10: cut to 16:9)
     const fitted = fitCapture(capture, 160, 90);
     assert.equal(fitted.width, 160);
@@ -126,11 +126,6 @@ test("the art: 640 x 360 native, 2560 x 1440 HD (DXT1, x4 marker), from a captur
     const native = readImg(art.nativeFile);
     assert.equal(native.width, ART_W);
     assert.equal(native.height, ART_H);
-    assert.equal(art.hdFile.readUInt32LE(8), ART_W * 4);
-    assert.equal(art.hdFile.readUInt32LE(12), ART_H * 4);
-    assert.equal(art.hdFile.readUInt32LE(16), 0x31545844); // DXT1
-    assert.equal(art.hdFile.readUInt32LE(20), (0x48440000 | 4) >>> 0);
-    assert.equal(art.hdFile.length, 32 + (ART_W * 4 * ART_H * 4) / 2);
 });
 
 test("contact sheet: tiles on the ink ground with labels", () => {

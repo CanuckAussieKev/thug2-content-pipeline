@@ -4,7 +4,7 @@
 
 import * as path from "node:path";
 import { entries } from "thug2-level-converter-core/level_port/prx.ts";
-import { decodeImg, picture } from "../ui.ts";
+import { decodeImg, picture } from "../../menu_level/img_file.ts";
 
 export const TILE = 64;
 export const COLUMNS = 8;

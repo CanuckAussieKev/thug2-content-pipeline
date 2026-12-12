@@ -17,8 +17,7 @@
 //                                   "level_num": "LevelNum_BO" | 18, "flag": "LEVEL_UNLOCKED_BO",
 //                                   "seen_flag": "LEVEL_SEEN_BO"?, "hide_when_locked": true?, "game_tag": "THPS4"?, "generic_art": true? }, ... ] },
 //                   ... ] }
-// `art` is an image name under the game's images folder (images\<art>.img.xbx: the overlay's hd_ui copy first with
-// [features] hd_ui=1, as the game's own loading screens). level_num / flag are the entry's (a script name or a
+// `art` is an image name under the game's images folder (images\<art>.img.xbx). level_num / flag are the entry's (a script name or a
 // number): the game resolves them for the career's records and the lock.
 
 import { reEscape } from "./career_complete.ts";

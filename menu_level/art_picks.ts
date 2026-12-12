@@ -7,12 +7,11 @@
 // make_menu_level.ts reads art_picks.json by default; an --art-choices file (the level select's saved Q / E choices)
 // still overrides a level.
 //
-//   node tools/pipeline/menu_level/art_picks.ts sheet <out folder>     the placeholder, at the HD size
+//   node tools/pipeline/menu_level/art_picks.ts sheet <out folder>     the placeholder, at the size it is drawn at
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
-import { encodeImg } from "../hd_textures/ui.ts";
 import { nativeImg, type Picture, readPng, resize, toPng } from "./loading_art.ts";
 import * as scenicArt from "./scenic_art.ts";
 import { ART_H, ART_W, contactSheet, HD_SCALE, halftone, hash01, INK, PAPER } from "./scenic_art.ts";
@@ -116,28 +115,15 @@ export function placeholderPicture(w = ART_W, h = ART_H): Picture {
     return { width: w, height: h, bgra };
 }
 
-// Its image files: the native 640 x 360 and the HD (x4) one, as scenic_art.levelArt writes a level's.
+// Its image file (the native 640 x 360) and the pictures it was drawn from, as scenic_art.levelArt makes a level's.
 export function placeholderArt(): {
     nativeFile: Buffer;
-    hdFile: Buffer;
     hd: Picture;
     native: Picture;
 } {
     const hd = placeholderPicture(ART_W * HD_SCALE, ART_H * HD_SCALE);
     const native = resize(hd, ART_W, ART_H);
-    const original = {
-        tw: ART_W,
-        th: ART_H,
-        iw: ART_W,
-        ih: ART_H,
-        bgra: Buffer.alloc(0),
-    };
-    return {
-        hd,
-        native,
-        nativeFile: nativeImg(native),
-        hdFile: encodeImg(original, hd.bgra, HD_SCALE, true),
-    };
+    return { hd, native, nativeFile: nativeImg(native) };
 }
 
 // --- contact sheets ----------------------------------------------------------------------------------------------------

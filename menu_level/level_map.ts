@@ -3,8 +3,7 @@
 // its collision (the converted level's .col.xbx, so any game's level the converters made) in the globe's own style
 // (tools/pipeline/hd_textures/globe/plan.ts), in the same round window under the same frame, with the star on it.
 //
-//   - one map per level, named lmap_<level>, a 256 x 256 image (images\LevelSelectSprites, loaded like the signs) and,
-//     with --hd-ui, a 1024 x 1024 one in the overlay's hd_ui folder (DXT1: the map is opaque);
+//   - one map per level, named lmap_<level>, a 256 x 256 image (images\LevelSelectSprites, loaded like the signs);
 //   - THP8's network levels are zones of one town: they share the town's map (net_beavervalley, the whole town:
 //     lmap_thp8_town) and each has its star at its zone's place on it. The zone's place: the zone's own collision is the
 //     town's, moved - every object the two share is the same object shifted by one offset per zone (the median over the
@@ -36,7 +35,6 @@ import {
     planPoint,
     renderPlan,
 } from "../hd_textures/globe/plan.ts";
-import { encodeImg } from "../hd_textures/ui.ts";
 import type { Level, Section } from "./level_select.ts";
 import { type Colour, writeImg } from "./level_select_icons.ts";
 
@@ -244,7 +242,7 @@ export function nativeImage(bgra: Buffer, size: number): Buffer {
         counts.set(key, (counts.get(key) ?? 0) + 1);
     }
     const top = [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, 255);
-    // (the palette's entries are B, G, R, A like the image's texels: ui.ts decodeImg)
+    // (the palette's entries are B, G, R, A like the image's texels: img_file.ts decodeImg)
     // (index 0 is left unused: a drawing's most used colour there came out transparent in the game)
     const palette: Colour[] = [
         [0, 0, 0, 0xff],
@@ -281,28 +279,4 @@ export function writeMaps(overlay: string, maps: ReadonlyMap<string, LevelMap>, 
     for (const name of used)
         fs.writeFileSync(path.join(folder, `${name}.img.xbx`), nativeImage(drawMap(maps.get(name)!, 1), PLAN_SIZE));
     return [...used];
-}
-
-// The HD images (scale x 256 px, DXT1: the map is opaque) by the overlay's relative name; ui.ts's install puts them in
-// the overlay's hd_ui folder in place of upscaling the native ones.
-export function hdMapFiles(
-    maps: ReadonlyMap<string, LevelMap>,
-    used: readonly string[],
-    scale: number,
-): Map<string, Buffer> {
-    const out = new Map<string, Buffer>();
-    const blank = Buffer.alloc(0);
-    const original = {
-        tw: PLAN_SIZE,
-        th: PLAN_SIZE,
-        iw: PLAN_SIZE,
-        ih: PLAN_SIZE,
-        bgra: blank,
-    };
-    for (const name of used)
-        out.set(
-            path.join("images", "LevelSelectSprites", `${name}.img.xbx`),
-            encodeImg(original, drawMap(maps.get(name)!, scale), scale, true),
-        );
-    return out;
 }

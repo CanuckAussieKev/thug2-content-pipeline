@@ -299,7 +299,7 @@ export function buildFrontArt(installs: Partial<Record<Game, string>>, loads: Re
     return { images, art, pictures, lines };
 }
 
-// Writes the pictures into the overlay (images\<name>.img.xbx; the hd_ui pass upscales them like the loading screens).
+// Writes the pictures into the overlay (images\<name>.img.xbx).
 export function writeFrontArt(overlay: string, built: BuiltFrontArt): void {
     const dir = path.join(overlay, "images");
     fs.mkdirSync(dir, { recursive: true });

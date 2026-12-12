@@ -6,8 +6,6 @@
 //     art full-bleed), and
 //   - the same name goes into the level's loading_screen in Levels.qb, so the game's own loading screen shows the same
 //     picture;
-//   - with make_menu_level.ts --hd-ui 4 the HD pass (hd_textures/ui.ts) takes them as loading screens (their names start
-//     with loadscrn): x4 DXT1, cached.
 //
 // Where each game keeps them, and which picture is which level's (the evidence is each game's own scripts):
 //   THPS3   Data\images\loadscrn_<level>.png (8-bit RGB 640 x 448). Data\Scripts\levels.qb's LevelLoadingScreens: the

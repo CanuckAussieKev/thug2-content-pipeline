@@ -11,7 +11,7 @@
 // THAW's meter).
 // THUG2's .img.xbx (32-bit): u32 2, u32 8, u32 width, height (the texture's), u32 0 (the format: 32-bit B G R A),
 // u32 0, u16 width, height (the picture's), u32 0 (no palette), then the texels - swizzled when both sides are powers of
-// two (the loader's test) and the rows bottom-up (hd_textures/ui.ts decodeImg reads them the same way).
+// two (the loader's test) and the rows bottom-up (menu_level/img_file.ts decodeImg reads them the same way).
 
 import * as dxt from "thug2-level-converter-core/level_port/dxt.ts";
 import { unswizzleOrder } from "thug2-level-converter-core/level_port/tex.ts";

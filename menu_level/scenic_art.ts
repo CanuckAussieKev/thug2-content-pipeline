@@ -12,13 +12,12 @@
 //      black ink outlines from the edges, the colour layers a little off register, paper grain;
 //   c  graded photo: desaturated, high contrast, split-toned (shadows to the game colour's dark, highlights to paper),
 //      film grain and a vignette.
-// Every size in a style is in pixels of the 640-wide picture, so the native and the HD pictures look alike; the noise
+// Every size in a style is in pixels of the 640-wide picture, so the supersampled and the native pictures look alike; the noise
 // is a hash of the pixel's place (no Math.random): the same capture always gives the same bytes (scenic_art.test.ts).
 //
 // Sizes: the front end draws its art full-bleed over the 16:9 screen (cover-cropped - src/game/front/new_frontend_draw.cpp
-// ArtBox), and the pictures are 16:9 captures, so the art is 640 x 360 and its HD version (hd_ui, x4) 2560 x 1440 at the
-// capture's own resolution, DXT1 like the HD loading screens - written here, not upscaled by the hd_ui pass
-// (make_menu_level passes them as its `ownHd`).
+// ArtBox), and the pictures are 16:9 captures, so the art is 640 x 360, made from the capture at 2560 x 1440 (the style
+// applied there and averaged down).
 //
 //   node tools/pipeline/menu_level/scenic_art.ts sheets <out folder> [--game thps3]   contact sheets: candidates per level,
 //                                                                            and the chosen pictures in each style
@@ -27,7 +26,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
-import { encodeImg } from "../hd_textures/ui.ts";
 import type { ArtPick } from "./art_picks.ts";
 import { nativeImg, type Picture, readPng, resize, toPng } from "./loading_art.ts";
 import { capturePath } from "./scenic_capture.ts";
@@ -407,7 +405,7 @@ function screenprint(p: Picture, s: ScreenprintParams, colour: Rgb): Picture {
                 at(x - 1, y - 1) -
                 2 * at(x, y - 1) -
                 at(x + 1, y - 1);
-            // (per 640-wide pixel: the HD picture's gradients are k times flatter)
+            // (per 640-wide pixel: the full-size picture's gradients are k times flatter)
             edges[y * w + x] = (Math.sqrt(gx * gx + gy * gy) / 4) * k;
         }
     const line = boxBlur(edges, w, h, 0.6 * k);
@@ -516,31 +514,19 @@ export function fitCapture(p: Picture, w: number, h: number): Picture {
     return resize(cut, w, h);
 }
 
-// One level's art from its capture: the HD picture (the style at 2560 x 1440) and the native one (that, averaged down
-// to 640 x 360 - the same look), and their image files.
+// One level's art from its capture: the style applied at 2560 x 1440 and averaged down to 640 x 360 (the native picture:
+// the same look, without the filter's grain at the small size), and the native one's image file.
 export function levelArt(
     capture: Picture,
     style: StyleParams,
     colour: string,
     strength = 1, // 0-1: the styled picture blended over the raw capture by this much (1: the style as it is)
-): { hd: Picture; native: Picture; nativeFile: Buffer; hdFile: Buffer } {
+): { hd: Picture; native: Picture; nativeFile: Buffer } {
     const raw = fitCapture(capture, ART_W * HD_SCALE, ART_H * HD_SCALE);
     const styled = applyStyle(raw, style, colour);
     const hd = strength >= 1 ? styled : blendPictures(raw, styled, strength);
     const native = resize(hd, ART_W, ART_H);
-    const original = {
-        tw: ART_W,
-        th: ART_H,
-        iw: ART_W,
-        ih: ART_H,
-        bgra: Buffer.alloc(0),
-    };
-    return {
-        hd,
-        native,
-        nativeFile: nativeImg(native),
-        hdFile: encodeImg(original, hd.bgra, HD_SCALE, true),
-    };
+    return { hd, native, nativeFile: nativeImg(native) };
 }
 
 // `top` over `base` by `amount` (0-1), channel by channel on the stored values (same size, opaque): the filter-strength
@@ -606,7 +592,6 @@ export const variantName = (name: string, n: number): string => (n === 0 ? name 
 
 export interface BuiltScenicArt {
     images: Map<string, Buffer>; // art name -> images\<name>.img.xbx (640 x 360)
-    hd: Map<string, Buffer>; // images\<name>.img.xbx (relative) -> the HD file (x4, for hd_ui)
     art: Map<string, string>; // load script (lower case) -> art name
     variants: Map<string, string[]>; // load script -> the names of its pictures to choose from (absent: one picture)
     labels: Map<string, string[]>; // load script -> a label per picture ("70%": the strength trial), when it has them
@@ -639,7 +624,6 @@ export function buildScenicArt(
 ): BuiltScenicArt {
     const built: BuiltScenicArt = {
         images: new Map(),
-        hd: new Map(),
         art: new Map(),
         variants: new Map(),
         labels: new Map(),
@@ -683,7 +667,6 @@ export function buildScenicArt(
             // the pick becomes the level's picture (and its loading screen); the other pictures are dropped
             const art = make(pick);
             built.images.set(name, art.nativeFile);
-            built.hd.set(path.join("images", `${name}.img.xbx`), art.hdFile);
             built.baked.push(load);
         } else {
             const names: string[] = [];
@@ -696,7 +679,6 @@ export function buildScenicArt(
                         : `${name}_s${strengths[n]}`
                     : variantName(name, n);
                 built.images.set(picture, art.nativeFile);
-                built.hd.set(path.join("images", `${picture}.img.xbx`), art.hdFile);
                 names.push(picture);
             }
             if (names.length > 1) built.variants.set(load, names);
@@ -846,7 +828,7 @@ function sheets(spots: SpotsFile, out: string): string[] {
         const file = path.join(out, `style_${style}_${spots.game}.png`);
         fs.writeFileSync(file, toPng(contactSheet(tiles, 4)));
         written.push(file);
-        // one full-size example per style, to judge the HD picture
+        // one full-size example per style, to judge the full-size picture
         const first = chosen[0]!;
         const big = path.join(out, `style_${style}_${spots.game}_${first.level}_hd.png`);
         fs.writeFileSync(big, toPng(levelArt(first.picture, STYLES[style], colour).hd));

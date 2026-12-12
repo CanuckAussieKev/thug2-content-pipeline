@@ -7,7 +7,7 @@
 //   - front_end\, used first while the new front end is on (thug2-decomp.ini [features] new_frontend): the standard
 //     main menu.
 //
-//   node tools/pipeline/menu_level/make_menu_level.ts [--game C:\Games\THUG2] [--out <folder>] [--ns <ns.exe>] [--hd-ui 2|4]
+//   node tools/pipeline/menu_level/make_menu_level.ts [--game C:\Games\THUG2] [--out <folder>] [--ns <ns.exe>]
 //
 // The overlay (default: <game>\thug2-decomp-data; emptied and made again each run) gets:
 //   scripts\game\Levels.qb     the game's + Load_SkateShopLevel / Level_SkateShopLevel (the shop's scene, collision and its own
@@ -27,17 +27,14 @@
 //   front_end\levels\mainmenu\mainmenu_scripts.qb  the front end's scripts with create_main_menu building a standard
 //                              vertical menu (a roundbar menu, as Game Options and Create-A-Modes) instead of the
 //                              spinning wheel - the same items doing the same things - and the new front end's items.
-//   hd_ui\                    with --hd-ui 2|4 (off by default): the menus' images and fonts upscaled
-//                              (tools/pipeline/hd_textures/ui.ts), same relative names; read first only while [features]
-//                              hd_ui=1 (src/game/gfx/hd_ui.h). --hd-ui-model picks the model.
 //   images\loadscrn_<game>_<level>.img.xbx  the ported levels' own games' loading pictures (loading_art.ts; read from
 //                              the installs C:\Games\THPS2 ... THP8 or --thps2 ... --thp8 <folder>), 640 x 448: named in
-//                              the levels' loading_screen (Levels.qb) and levels.json's art; --hd-ui upscales them x4.
+//                              the levels' loading_screen (Levels.qb) and levels.json's art.
 //   images\frontend_art_<game>_<level>.img.xbx  the same pictures cut down to the part without text, for the new level
-//                              select only (frontend_art.ts): named in levels.json's art, not in Levels.qb; --hd-ui x4 too.
+//                              select only (frontend_art.ts): named in levels.json's art, not in Levels.qb.
 //                              For the games with scenic art (scenic_art.ts: THPS3 so far) the levels with a chosen capture
-//                              in the cache get a filtered picture of the level itself instead (640 x 360; its HD version
-//                              2560 x 1440 from the capture, not upscaled); --scenic-style a|b|c picks the filter, off the crops.
+//                              in the cache get a filtered picture of the level itself instead (640 x 360, made from
+//                              the capture at 2560 x 1440); --scenic-style a|b|c picks the filter, off the crops.
 //   images\loadscrn_sel_<load>__<original>.img.xbx  every level's loading screen: its level select picture (640 x 360,
 //                              loading_select.ts), named in the level's loading_screen; the game draws the bar over it
 //                              ([features] level_select_loading_screens=0 loads the original picture named after the "__").
@@ -69,7 +66,6 @@ import { unpackNumbers } from "thug2-level-converter-core/lib/struct.ts";
 import { decodeAsciiReplace, decodeLatin1, encodeLatin1, writeText } from "thug2-level-converter-core/lib/text.ts";
 import { applyTextEdits, CAR_SCRIPTS, DRIVING_EDITS } from "thug2-thug1-level-converter/thug1_levels/driving.ts"; // (PC-THUG1-22, Anteara Mod's copy)
 import { thugproLevelLoads } from "thug2-thugpro-compat/thugpro/online_levels.ts"; // (TP-R14: the levels THUGPRO plays online)
-import * as hdUi from "../hd_textures/ui.ts"; // (--hd-ui: the menus' images and fonts upscaled)
 import { PIPELINE } from "../pipeline.ts";
 import * as propPacks from "../prop_packs/prop_packs.ts"; // (the level editor's prop packs, copied back in)
 import * as thawBmxInstall from "../thaw_bmx/install.ts"; // (THAW's BMX: bike, skeleton, animations - phase 1)
@@ -99,7 +95,7 @@ import * as scenicArt from "./scenic_art.ts"; // (pictures of the levels themsel
 import * as thugproNet from "./thugpro_net.ts"; // (THUGPRO's host flags and host scripts: TP-R17)
 
 const USAGE =
-    "usage: make_menu_level.ts [--game GAME] [--out OUT] [--ns NS] [--hd-ui 2|4] [--hd-ui-model M] [--frontend-fonts DIR] [--scenic-style a|b|c|off] [--art-choices FILE] [--compat thugpro|none]";
+    "usage: make_menu_level.ts [--game GAME] [--out OUT] [--ns NS] [--frontend-fonts DIR] [--scenic-style a|b|c|off] [--art-choices FILE] [--compat thugpro|none]";
 
 // Anteara Mod (the anteara-mod repository, the decomp's submodule tools/anteara) is optional: without it the
 // overlay is made without its anteara\ folder. (AntearaMod: the part of its anteara.ts this uses.)
@@ -927,10 +923,7 @@ async function main(): Promise<number> {
             game: { type: "string", default: "C:\\Games\\THUG2\\Game" },
             out: { type: "string" }, // the overlay folder (default: <game>\thug2-decomp-data)
             ns: { type: "string" }, // NeverScript's ns (default: found - npx thug2-neverscript where / fetch)
-            "hd-ui": { type: "string" }, // 2 or 4: the menus' images and fonts upscaled (tools/pipeline/hd_textures/ui.ts)
-            "hd-ui-model": { type: "string" },
             compat: { type: "string", default: "thugpro" }, // none: THUG2's own levels without THUGPRO's edits (TP-42)
-            "hd-ui-loading-model": { type: "string" }, // the loading screens only (default: the same)
             "art-choices": { type: "string" }, // the level select's picture choices (thug2-decomp-art.txt: Q / E), baked in as the art
             "scenic-style": { type: "string", default: "a" }, // the scenic art's filter (scenic_art.ts STYLES), off: the crops
             "frontend-fonts": { type: "string" }, // a folder of .ttf files for the new front end (frontend\fonts)
@@ -945,10 +938,8 @@ async function main(): Promise<number> {
     });
     const loadingArtOverrides: Partial<Record<loadingArtGames.Game, string>> = {};
     for (const g of loadingArtGames.GAMES) if (values[g]) loadingArtOverrides[g] = values[g];
-    const hdScale = values["hd-ui"] === undefined ? 0 : Number(values["hd-ui"]);
     const scenicStyle = values["scenic-style"];
     if (!["a", "b", "c", "off"].includes(scenicStyle)) exitWith("--scenic-style is a, b, c or off");
-    if (hdScale !== 0 && hdScale !== 2 && hdScale !== 4) exitWith("--hd-ui is 2 or 4");
     let game = values.game;
     const tool = requireNs(values.ns);
     // (the install root or the game folder itself: C:\Games\THUG2 -> C:\Games\THUG2\Game - thug2-level-converter-core/lib/install.ts)
@@ -971,7 +962,7 @@ async function main(): Promise<number> {
             "skeletons",
             "images",
             "fonts",
-            "hd_ui",
+            "hd_ui", // (an earlier version's upscaled menu files: emptied with the rest)
             "frontend",
         ]);
         if (!fs.existsSync(marker) && !fs.readdirSync(out).every((name) => ours.has(name))) {
@@ -1030,7 +1021,7 @@ async function main(): Promise<number> {
         const careers = portedCareers.loadCareers(game);
 
         // The ported levels' own games' loading pictures (loading_art.ts): images\loadscrn_<game>_<level>.img.xbx, named
-        // in their loading_screen (so also in levels.json's art, and picked up by the --hd-ui loading screens).
+        // in their loading_screen (so also in levels.json's art).
         const loadingArt = ported
             ? loadingArtGames.buildArt(
                   loadingArtGames.findInstalls(loadingArtOverrides),
@@ -1059,9 +1050,8 @@ async function main(): Promise<number> {
             for (const line of frontArt.lines) print(`front end art: ${line}`);
         }
         // The scenic art (scenic_art.ts): a filtered picture of the level itself, in place of the crop, for the levels
-        // with a chosen capture in the cache; its HD version is made from the capture (kept out of the hd_ui upscaling).
+        // with a chosen capture in the cache.
         const frontArtMap = new Map(frontArt?.art ?? []);
-        const scenicHd = new Map<string, Buffer>();
         const artVariants = new Map<string, string[]>();
         const artLabels = new Map<string, string[]>();
         // The decided pictures (art_picks.json: a scenic picture or the shared placeholder per level) ...
@@ -1088,7 +1078,6 @@ async function main(): Promise<number> {
                 for (const [name, data] of scenic.images)
                     fs.writeFileSync(path.join(out, "images", `${name}.img.xbx`), data);
                 for (const [load, name] of scenic.art) frontArtMap.set(load, name);
-                for (const [name, data] of scenic.hd) scenicHd.set(name, data);
                 for (const [load, names] of scenic.variants) artVariants.set(load, names);
                 for (const [load, labels] of scenic.labels) artLabels.set(load, labels);
                 for (const line of scenic.lines) print(`scenic art: ${line}`);
@@ -1107,7 +1096,6 @@ async function main(): Promise<number> {
                 for (const [name, data] of scenic.images)
                     fs.writeFileSync(path.join(out, "images", `${name}.img.xbx`), data);
                 for (const [load, name] of scenic.art) frontArtMap.set(load, name);
-                for (const [name, data] of scenic.hd) scenicHd.set(name, data);
                 for (const [load, names] of scenic.variants) artVariants.set(load, names);
                 for (const [load, labels] of scenic.labels) artLabels.set(load, labels);
                 for (const line of scenic.lines) print(`scenic art: ${line}`);
@@ -1124,7 +1112,6 @@ async function main(): Promise<number> {
                 path.join(out, "images", `${artPicksFile.PLACEHOLDER_ART}.img.xbx`),
                 placeholder.nativeFile,
             );
-            scenicHd.set(path.join("images", `${artPicksFile.PLACEHOLDER_ART}.img.xbx`), placeholder.hdFile);
             for (const load of placeholderLoads) {
                 frontArtMap.set(load, artPicksFile.PLACEHOLDER_ART);
                 artVariants.delete(load);
@@ -1479,21 +1466,6 @@ async function main(): Promise<number> {
         ))
             print(line);
 
-        // Last (the level select's signs written above are upscaled too): the menus' images and fonts, with --hd-ui.
-        if (hdScale) {
-            const options = hdUi.uiOptions(hdScale);
-            if (values["hd-ui-model"]) options.model = values["hd-ui-model"];
-            for (const line of hdUi.install(
-                game,
-                out,
-                options,
-                undefined,
-                values["hd-ui-loading-model"],
-                // (and the scenic art's own HD pictures; at --hd-ui 2 they are still the x4 ones: the front end takes any size)
-                new Map([...levelMap.hdMapFiles(maps, mapNames, hdScale), ...scenicHd]),
-            ))
-                print(line);
-        }
         // The level editor's prop packs and their pictures (prop_packs/prop_packs.ts: <game>\thug2-decomp-props), back
         // in the overlay made again.
         const props = propPacks.sync(game, out);

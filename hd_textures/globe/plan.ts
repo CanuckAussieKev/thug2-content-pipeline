@@ -5,8 +5,7 @@
 //
 // The picture is a PLAN_SIZE square (the globe window is round: the footprint is fitted inside a circle of PLAN_RADIUS
 // pixels, so the window's round mask never cuts it). All sizes below are in 1x pixels; `scale` multiplies the output
-// (4 = the HD UI's 1024 px image), and each output pixel averages ss x ss samples. The same code draws both sizes,
-// so the HD image is the native one sharper, not another drawing.
+// (the supersampling samples), and each output pixel averages ss x ss samples.
 
 import { distanceTo, fillMask, type PixelPolygon, type XY } from "./raster.ts";
 import { PALETTE } from "./redraw.ts";
