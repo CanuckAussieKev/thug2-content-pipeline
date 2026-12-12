@@ -1,4 +1,4 @@
-// NOT ORIGINAL - draws a level's top-down plan in the level select globe's own style (redraw.ts): the level's footprint
+// NOT ORIGINAL - draws a level's top-down plan in the level select globe's own style (the old globe tiles'): the level's footprint
 // (triangles seen from above, from its collision) is the "land": a dark outline (two shades), a bright green rim and
 // the body in low-poly patches of three greens, on the globe's ocean blue - a map of the level in place of the globe
 // for levels with no place on Earth (tools/pipeline/menu_level/level_map.ts).
@@ -8,7 +8,18 @@
 // (the supersampling samples), and each output pixel averages ss x ss samples.
 
 import { distanceTo, fillMask, type PixelPolygon, type XY } from "./raster.ts";
-import { PALETTE } from "./redraw.ts";
+
+// The original globe tiles' own colours (sampled from map1..map21; ocean = map0)
+export const PALETTE = {
+    ocean: [0x42, 0x6c, 0xc1],
+    outer: [0x03, 0x5b, 0x02],
+    outline: [0x03, 0x77, 0x03],
+    rim: [0x04, 0xb4, 0x04],
+    rimBright: [0x04, 0xc3, 0x05],
+    bodyLight: [0x03, 0xaa, 0x09],
+    bodyMid: [0x03, 0x9c, 0x07],
+    bodyDark: [0x03, 0x91, 0x07],
+} as const satisfies Record<string, Rgb>;
 
 export const PLAN_SIZE = 256;
 export const PLAN_RADIUS = 112;

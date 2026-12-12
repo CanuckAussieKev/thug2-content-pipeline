@@ -9,9 +9,6 @@
   },
   "commands": [
     "editor_import/import_levels.ts",
-    "hd_textures/globe/fetch.ts",
-    "hd_textures/globe/fit.ts",
-    "hd_textures/globe/redraw.ts",
     "menu_level/art_picks.ts",
     "menu_level/frontend_art.ts",
     "menu_level/level_select_icons.ts",

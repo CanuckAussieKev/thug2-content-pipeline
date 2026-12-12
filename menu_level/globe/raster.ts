@@ -1,4 +1,4 @@
-// NOT ORIGINAL - the globe redraw's small raster toolbox: polygon fill into a binary mask (even-odd per polygon, the
+// NOT ORIGINAL - the level select plan's small raster toolbox: polygon fill into a binary mask (even-odd per polygon, the
 // polygons OR-ed, repeated one strip to the left and right for the horizontal wrap), a Euclidean distance transform
 // (Felzenszwalb & Huttenlocher), ring simplification (Douglas-Peucker) and smoothing (Chaikin).
 

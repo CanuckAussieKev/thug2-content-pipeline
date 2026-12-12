@@ -1,10 +1,10 @@
-// NOT ORIGINAL - tests of the level select's maps (level_map.ts, hd_textures/globe/plan.ts) and the stars' separation.
+// NOT ORIGINAL - tests of the level select's maps (level_map.ts, menu_level/globe/plan.ts) and the stars' separation.
 
 import * as assert from "node:assert/strict";
 import { test } from "node:test";
 import { type ColFile, FACE_SKATABLE } from "thug2-level-converter-core/level_port/thug2_col.ts";
-import { defaultPlan, fitPlan, PLAN_SIZE, planPoint, renderPlan } from "../hd_textures/globe/plan.ts";
-import { PALETTE } from "../hd_textures/globe/redraw.ts";
+import { defaultPlan, fitPlan, PALETTE, PLAN_SIZE, planPoint, renderPlan } from "./globe/plan.ts";
+
 import { footprint, nativeImage, objectMiddles, zoneOffset } from "./level_map.ts";
 import { editLevelSelect, MIN_STAR_SEPARATION, mapPosition, starPositions, THAW_LEVELS } from "./level_select.ts";
 import { readImg } from "./level_select_icons.ts";

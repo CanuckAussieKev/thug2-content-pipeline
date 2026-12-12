@@ -1,7 +1,7 @@
 // NOT ORIGINAL - the level select's maps of the levels that have no place on Earth (level_select.ts: `location: null`).
 // Where such a level used to spin the globe without a star, it now shows a top-down plan of the level itself, drawn from
 // its collision (the converted level's .col.xbx, so any game's level the converters made) in the globe's own style
-// (tools/pipeline/hd_textures/globe/plan.ts), in the same round window under the same frame, with the star on it.
+// (tools/pipeline/menu_level/globe/plan.ts), in the same round window under the same frame, with the star on it.
 //
 //   - one map per level, named lmap_<level>, a 256 x 256 image (images\LevelSelectSprites, loaded like the signs);
 //   - THP8's network levels are zones of one town: they share the town's map (net_beavervalley, the whole town:
@@ -34,7 +34,7 @@ import {
     type PlanTriangles,
     planPoint,
     renderPlan,
-} from "../hd_textures/globe/plan.ts";
+} from "./globe/plan.ts";
 import type { Level, Section } from "./level_select.ts";
 import { type Colour, writeImg } from "./level_select_icons.ts";
 

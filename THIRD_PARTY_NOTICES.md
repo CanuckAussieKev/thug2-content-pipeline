@@ -7,7 +7,6 @@ CPython-derived helpers) have their own THIRD_PARTY_NOTICES.md.
 | Component | Where | Licence |
 |---|---|---|
 | Anton (The Anton Project Authors), IBM Plex Mono and IBM Plex Sans (IBM Corp.) - from https://github.com/google/fonts (ofl/anton, ofl/ibmplexmono, ofl/ibmplexsans) | `fonts/*.ttf`, copied into the data overlay's frontend\fonts by `menu_level/make_menu_level.ts` (`IBMPlexSans-Regular.ttf` is the variable IBMPlexSans[wdth,wght].ttf renamed) | SIL Open Font License 1.1 - `fonts/OFL-*.txt` |
-| Natural Earth - https://www.naturalearthdata.com/ (the 1:110m and 1:50m physical vectors "land" and "lakes") | **not in this repository**: fetched on request by `hd_textures/globe/fetch.ts` from https://github.com/nvkelso/natural-earth-vector into `out\natural_earth` (git-ignored); used to redraw the level select globe's tiles (`hd_textures/globe`; not used by the install) | public domain - below |
 | PartyMod v1.0.4 (PARTYMANX) - https://github.com/PARTYMANX/partymod-thug2: its `patches/keyboard.bps` (the on-screen keyboard's keys on PC) | `menu_level/partymod_keyboard.bps`, applied by `menu_level/make_menu_level.ts` (`keyboard_qwerty.ts`) to the user's own keyboard script for the data overlay's | MIT - below |
 | NeverScript (byxor; THUG2 fork by violetvandal) - https://github.com/violetvandal/NeverScript | **not in this repository**: the tools run the `ns.exe` the THUG2 decomp builds (its `tools\build_neverscript.ps1` downloads it) | no licence; its author's permission - the decomp's THIRD_PARTY_NOTICES.md |
 
@@ -41,9 +40,3 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
-
-## Natural Earth (public domain)
-
-"All versions of Natural Earth raster + vector map data found on this website are in the public domain. You may use
-the maps in any manner, including modifying the content and design, electronically, in printed row, or any other
-format." Made with Natural Earth.
