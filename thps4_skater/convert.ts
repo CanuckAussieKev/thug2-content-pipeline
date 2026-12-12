@@ -10,6 +10,11 @@
 //
 // make_menu_level makes them itself (installInto) when the game has the converted THPS4 levels.
 //
+// Round SPECIALTRICK - also the skater's own THPS4 clips the ported career's tricks play that THUG2's skater hasn't
+// (the converter's careers\thps4.json skater_anims: London's Ghetto Tag Grind - SprayPaint_Init / _Range / _Out -,
+// Kona's Misty Flip): THPS4's skater set's rows of those names (allanims.qb animload_human), retargeted the same way and
+// loaded by the same script.
+//
 // - THPS4's clips: allanims.qb's animload_skater_luge / _slalom / _Trolley (SetReferenceChecksum animload_human: the
 //   skater's set) - the names and files (anims\skater_luge\Luge_Idle.ska is Luge_Idleska.dat, cut short in places).
 //   THPS4's .ska is THUG2's format with THPS4's own standard-key tables (anims\standardkeyQ / T.bin): read as keys with
@@ -53,6 +58,11 @@ export const LOAD_SCRIPT = "animload_thps4_skater_vehicles"; // (the converter's
 export const ANIM_ROOT = "anims\\THPS4_Skater";
 export const REFERENCE = "THPS6_human"; // the skater's animation set
 export const SETS = ["animload_skater_luge", "animload_skater_slalom", "animload_skater_Trolley"] as const;
+// THPS4's skater set (its tricks' clips: anims\skater_specials...) - the rows the career's skater_anims name
+export const SKATER_SET = "animload_human";
+// the converter's career file in the game's THPS4 staging folder, and its list of the clips its tricks play
+export const CAREER_FILE = ["careers", "thps4.json"] as const;
+export const CAREER_ANIMS = "skater_anims";
 export const SHOULDER_FRACTION = 0.5;
 
 // THUG2's THPS6_Human bone <- THPS4's human bone.
@@ -108,12 +118,14 @@ export interface LoadRow {
     desc: string;
 }
 
-// The LoadAnim rows of the three sets in THPS4's allanims.qb (name="..." descChecksum=<name>), in order.
-export function loadRows(allanims: QbFile): LoadRow[] {
+// The LoadAnim rows of the three sets in THPS4's allanims.qb (name="..." descChecksum=<name>), in order - and of the
+// skater set's, those named in `skaterAnims` (case ignored, as the checksum).
+export function loadRows(allanims: QbFile, skaterAnims: readonly string[] = []): LoadRow[] {
     const name = checksum("name");
     const desc = checksum("descChecksum");
     const rows: LoadRow[] = [];
-    for (const set of SETS) {
+    const wanted = new Set(skaterAnims.map((a) => checksum(a)));
+    for (const set of wanted.size ? [...SETS, SKATER_SET] : SETS) {
         const lines = allanims.scripts.get(checksum(set));
         if (lines === undefined) throw new FormatError(`THPS4's allanims.qb: no ${set}`);
         for (const line of lines) {
@@ -127,6 +139,7 @@ export function loadRows(allanims: QbFile): LoadRow[] {
                 if (p.readUInt32LE(0) === desc && vt === 0x16) d = vp.readUInt32LE(0);
             }
             if (!file) continue;
+            if (set === SKATER_SET && !wanted.has(d)) continue;
             const text = allanims.names.get(d);
             if (text === undefined) throw new FormatError(`${set}: ${file}'s descChecksum has no name`);
             rows.push({ set, path: file, desc: text });
@@ -231,10 +244,20 @@ export function scriptText(rows: readonly LoadRow[]): string {
 export interface Inputs {
     thps4: string; // THPS4's resolved Game folder
     thug2: string; // THUG2's game folder
+    skaterAnims?: readonly string[]; // the skater set's clips the career's tricks play (careerSkaterAnims)
 }
 
 export function inputs(thps4: string, thug2: string): Inputs {
-    return { thps4: resolveInstall(thps4, "thps4"), thug2 };
+    return { thps4: resolveInstall(thps4, "thps4"), thug2, skaterAnims: careerSkaterAnims(thug2) };
+}
+
+// The skater clips the converted THPS4 career's tricks play (<game>\thug2-decomp-thps4\careers\thps4.json
+// skater_anims), none when there is no such file or list.
+export function careerSkaterAnims(thug2: string): string[] {
+    const file = findCaseless(thug2, "thug2-decomp-thps4", ...CAREER_FILE);
+    if (file === null) return [];
+    const list = (JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>)[CAREER_ANIMS];
+    return Array.isArray(list) ? list.filter((a): a is string => typeof a === "string") : [];
 }
 
 function readThug2Skeleton(thug2: string): Buffer {
@@ -273,7 +296,7 @@ export function build(i: Inputs): Built {
         readClip(fs.readFileSync(bindFile), tables, "default.ska"),
     );
     const target = thug2Skeleton(readThug2Skeleton(i.thug2));
-    const rows = loadRows(allanims);
+    const rows = loadRows(allanims, i.skaterAnims ?? []);
     const clips = rows.map((row) => {
         const file = thps4File(data, row.path);
         if (file === null) throw new FormatError(`THPS4: no file of ${row.path}`);
@@ -295,7 +318,7 @@ export function build(i: Inputs): Built {
     const worst = errors.reduce((a, e) => Math.max(a, e.worst), 0);
     const mean = errors.reduce((a, e) => a + e.mean, 0) / Math.max(1, errors.length);
     const report = [
-        `${rows.length} clips (${SETS.map((s) => `${s}: ${rows.filter((r) => r.set === s).length}`).join(", ")}) on THPS6_Human`,
+        `${rows.length} clips (${[...SETS, SKATER_SET].map((s) => `${s}: ${rows.filter((r) => r.set === s).length}`).join(", ")}) on THPS6_Human`,
         `pose error (bone directions vs THPS4's): mean ${mean.toFixed(2)} degrees, worst ${worst.toFixed(2)}`,
     ];
     files.set(SCRIPTS, Buffer.from(scriptText(rows), "utf8"));

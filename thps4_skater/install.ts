@@ -4,6 +4,7 @@
 // each time (a few seconds); the anims and the manifest go into the overlay, and the load script
 // (animload_thps4_skater_vehicles) is appended to the overlay's specialitems.qb (a file the game loads at start-up, as
 // thaw_bmx/install.ts does) - the ported level's load_level_anims runs it when it exists.
+// (round SPECIALTRICK: with the skater clips the career's tricks play - its careers\thps4.json skater_anims)
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -24,7 +25,7 @@ export function installInto(game: string, overlay: string, thps4: string): Insta
     if (!fs.existsSync(path.join(game, THPS4_STAGING))) return null;
     const folder = findInstall(thps4, "thps4");
     if (folder === null) return null;
-    const built = convert.build({ thps4: folder, thug2: game });
+    const built = convert.build({ thps4: folder, thug2: game, skaterAnims: convert.careerSkaterAnims(game) });
     const files = convert.writeFiles(built, overlay, (rel) => rel.startsWith("anims/") || rel === convert.MANIFEST);
     return { files: files.length, script: built.files.get(convert.SCRIPTS)!.toString("utf8"), report: built.report };
 }
