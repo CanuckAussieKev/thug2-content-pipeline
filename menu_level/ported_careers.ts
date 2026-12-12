@@ -1502,7 +1502,8 @@ export function addToFrontEnd(text: string, careers: readonly Career[]): string 
     if (!careers.length) return text;
     const divider = '    add_roundbar_menu_item text="EXTRAS" id=menu_newfe_extras not_focusable\n';
     const story = '    add_roundbar_menu_item text="THUG STORY" id=menu_newfe_thugstory not_focusable\n';
-    if (countOf(text, divider + story) !== 1) exitWith("front end: newfe_career_menu's EXTRAS and THUG STORY not found once");
+    if (countOf(text, divider + story) !== 1)
+        exitWith("front end: newfe_career_menu's EXTRAS and THUG STORY not found once");
     // (THUG1's own story, "coming soon", stands in THUG1's place until a THUG1 career is ported)
     const entries = careers.map((c) => ({
         year: releaseYear(c),
