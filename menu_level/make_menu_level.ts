@@ -1272,7 +1272,13 @@ async function main(): Promise<number> {
             thawBmxInstall.addPauseItem(
                 addEditorModePause(
                     addNewFrontendPause(
-                        addPhotoMenu(addDemoMenu(addLevelEditor(portedCareers.addCareerPauseItems(pause)))),
+                        addPhotoMenu(
+                            addDemoMenu(
+                                addLevelEditor(
+                                    portedCareers.addCareerPauseExitMusic(portedCareers.addCareerPauseItems(pause)),
+                                ),
+                            ),
+                        ),
                     ),
                 ),
                 game,
@@ -1429,7 +1435,14 @@ async function main(): Promise<number> {
                             (text: string) =>
                                 addEditorModePause(
                                     addNewFrontendPause(
-                                        addDemoMenu(addLevelEditor(portedCareers.addCareerPauseItems(text, false))),
+                                        addDemoMenu(
+                                            addLevelEditor(
+                                                portedCareers.addCareerPauseExitMusic(
+                                                    portedCareers.addCareerPauseItems(text, false),
+                                                    false,
+                                                ),
+                                            ),
+                                        ),
                                     ),
                                 ),
                         ],

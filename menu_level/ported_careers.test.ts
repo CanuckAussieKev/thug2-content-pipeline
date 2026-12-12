@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+    addCareerPauseExitMusic,
     addCareerPauseItems,
     addToClassicMenu,
     addToCompetition,
@@ -14,6 +15,7 @@ import {
     addToTimedScoreRun,
     type Career,
     careersGlobal,
+    PAUSE_EXIT_MUSIC_SCRIPT,
     REPLAY_SCRIPTS,
     unlockText,
 } from "./ported_careers.ts";
@@ -153,7 +155,10 @@ test("Levels: the career .qb before preselect_random_parts, the goals dispatch b
     assert.match(text, /script ported_career_change_level_menu \{/);
     const global = careersGlobal([CAREER]);
     // (round C4SPINE: THPS4 had no walking - its career's entry says so)
-    assert.match(global, /\{career=thps4 title="THPS4 CAREER" per_goal=1 mode=portedcareer walking=0 levels=\[/);
+    assert.match(
+        global,
+        /\{career=thps4 title="THPS4 CAREER" per_goal=1 mode=portedcareer walking=0 pause_resumes_music=1 levels=\[/,
+    );
     // a career of a game with walking (THUG1 on) says nothing
     assert.match(careersGlobal([{ ...CAREER, game: "THUG1" }]), /mode=portedcareer levels=\[/);
     assert.ok(
@@ -414,7 +419,7 @@ test("the career's stats (C3STATS): in its global entry, checked, spent at the r
     const global = careersGlobal([{ ...CAREER, stats: { start, points_available: 2 } }]);
     assert.match(
         global,
-        / mode=portedcareer stats=\{air=5 run=5 ollie=5 speed=5 spin=5 `switch`=5 flip_speed=5 rail_balance=5 lip_balance=5 manual_balance=5 points_available=2\} walking=0 levels=\[/,
+        / mode=portedcareer stats=\{air=5 run=5 ollie=5 speed=5 spin=5 `switch`=5 flip_speed=5 rail_balance=5 lip_balance=5 manual_balance=5 points_available=2\} walking=0 pause_resumes_music=1 levels=\[/,
     );
     assert.doesNotMatch(careersGlobal([CAREER]), /stats=/);
     // (the run's end: the stats screen for a career with stats - else straight on -, the career saved as it closes)
@@ -471,6 +476,24 @@ test("the pause menu's career items (C4GOALS): the career's ported_career_pause_
     assert.equal(addCareerPauseItems("script x {\n}\n", false), "script x {\n}\n");
 });
 
+// (round MUSICPAUSE) THPS3 and THPS4 resumed the music on every way out of the pause menu, whatever had paused it: their
+// careers say so, and exit_pause_menu resumes it in them after THUG2's own (music_was_paused) resume
+test("the pause menu's exit resumes the music as the career's game did (MUSICPAUSE)", () => {
+    assert.match(careersGlobal([CAREER]), / walking=0 pause_resumes_music=1 levels=\[/);
+    assert.match(careersGlobal([{ ...CAREER, game: "THPS3" }]), / pause_resumes_music=1 levels=\[/);
+    assert.doesNotMatch(careersGlobal([{ ...CAREER, game: "THUG1" }]), /pause_resumes_music/);
+    const exit =
+        "script exit_pause_menu {\n    PauseStream 0 \n    if (music_was_paused = 0) {\n        PauseMusic 0 \n    } \n    unpause_rain \n}\n";
+    assert.equal(
+        addCareerPauseExitMusic(exit),
+        "script exit_pause_menu {\n    PauseStream 0 \n    if (music_was_paused = 0) {\n        PauseMusic 0 \n    } \n" +
+            "    if GameModeEquals is_ported_career {\n        ported_career_pause_exit_music\n    }\n    unpause_rain \n}\n" +
+            PAUSE_EXIT_MUSIC_SCRIPT,
+    );
+    // (a mod's menu without THUG2's resume: left as it is when not required)
+    assert.equal(addCareerPauseExitMusic("script x {\n}\n", false), "script x {\n}\n");
+});
+
 // (round C4CASH) THUG2's goal points bar (panelstuff.qb update_goal_points_display - as NeverScript writes it) shown in a
 // career with money: its text "<goal points> GOAL PTS.   $<cash>"; THUG2's own mode keeps its text
 const PANEL_STUFF = `script update_goal_points_display {
@@ -495,13 +518,16 @@ __register_checksums__ a b
 
 test("script_prefix: the entry names the prefix of the career's goal scripts", () => {
     const named: Career = { ...CAREER, script_prefix: "thps4_" };
-    assert.match(careersGlobal([named]), / script_prefix="thps4_" walking=0 levels=\[/);
+    assert.match(careersGlobal([named]), / script_prefix="thps4_" walking=0 pause_resumes_music=1 levels=\[/);
     assert.doesNotMatch(careersGlobal([CAREER]), /script_prefix/);
 });
 
 test("cash: the career's goal_cash, the goal points bar shown for it", () => {
     const cash: Career = { ...CAREER, cash: { goals: { sch_goal_highscore: 250, sch_goal_gaps: 500 } } };
-    assert.match(careersGlobal([cash]), / goal_cash=\{sch_goal_highscore=250 sch_goal_gaps=500\} walking=0 levels=\[/);
+    assert.match(
+        careersGlobal([cash]),
+        / goal_cash=\{sch_goal_highscore=250 sch_goal_gaps=500\} walking=0 pause_resumes_music=1 levels=\[/,
+    );
     assert.doesNotMatch(careersGlobal([CAREER]), /goal_cash/);
     assert.equal(addToPanelStuff(PANEL_STUFF, [CAREER]), PANEL_STUFF); // (no money: the file as it is)
     const text = addToPanelStuff(PANEL_STUFF, [cash]);
@@ -573,8 +599,8 @@ test("music: the career's playlist in its entry, as THUG2's playlist_tracks (rou
     };
     assert.match(
         careersGlobal([music]),
-        / music=\[\{band="AC\/DC" track_title="TNT" genre=-1 path="music\\thps4_acdc"\} \{band="De La Soul" track_title="Oodles of O's" genre=-1 path="music\\thps4_delasoul"\}\] walking=0 levels=\[/,
+        / music=\[\{band="AC\/DC" track_title="TNT" genre=-1 path="music\\thps4_acdc"\} \{band="De La Soul" track_title="Oodles of O's" genre=-1 path="music\\thps4_delasoul"\}\] walking=0 pause_resumes_music=1 levels=\[/,
     );
-    assert.doesNotMatch(careersGlobal([CAREER]), /music=/);
-    assert.doesNotMatch(careersGlobal([{ ...CAREER, music: [] }]), /music=/);
+    assert.doesNotMatch(careersGlobal([CAREER]), / music=/);
+    assert.doesNotMatch(careersGlobal([{ ...CAREER, music: [] }]), / music=/);
 });

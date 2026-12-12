@@ -242,6 +242,19 @@ export function unlockText(unlock: Unlock): string {
 export const GAMES_WITHOUT_WALKING: ReadonlySet<string> = new Set(["THPS2", "THPS3", "THPS4"]);
 export const walks = (career: Career): boolean => !GAMES_WITHOUT_WALKING.has(career.game.toUpperCase());
 
+// (round MUSICPAUSE) The source games whose pause menu let the music play on as it was left, whatever had paused it
+// before: THPS3's ways out of the pause menu (scripts/game.qb do_backend_continue, Paused_menu_backevent,
+// front_end_set_inactive) all run UnPauseMusicAndStreams; THPS4's exit_pause_menu (scripts/gamemenu.qb) runs PauseMusic 0
+// with a goal active, and otherwise when ALWAYSPLAYMUSIC is set - its default (gamemenu.qb: ALWAYSPLAYMUSIC = 1; only
+// THPS4's own sound menu's music mode cleared it, and that menu isn't ported). Their career scripts lean on it: a goal
+// that paused the music (THPS4's College parade, Sch_ParadeMusic) leaves it paused when it ends or fails, and the next
+// way out of the pause menu brings it back. THUG1 and THUG2 resume only music that was playing when the menu opened
+// (exit_pause_menu's music_was_paused) - so a career of these games says so in its entry (`pause_resumes_music=1`) and
+// the pause menu's exit (addCareerPauseExitMusic) resumes the music as its game did. (THPS2 had no such scripts: not
+// known, left out.)
+export const GAMES_PAUSE_RESUMES_MUSIC: ReadonlySet<string> = new Set(["THPS3", "THPS4"]);
+export const pauseResumesMusic = (career: Career): boolean => GAMES_PAUSE_RESUMES_MUSIC.has(career.game.toUpperCase());
+
 // The careers as NeverScript: `ported_careers = [ {career=<id> title=".." per_goal=N levels=[ {..} ] } ]`.
 export function careersGlobal(careers: readonly Career[]): string {
     const lines = ["ported_careers = ["];
@@ -271,8 +284,9 @@ export function careersGlobal(careers: readonly Career[]): string {
                   .join(" ")}]`
             : "";
         const walking = walks(career) ? "" : " walking=0";
+        const pauseMusic = pauseResumesMusic(career) ? " pause_resumes_music=1" : "";
         lines.push(
-            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${cash}${prefix}${music}${walking} levels=[`,
+            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${cash}${prefix}${music}${walking}${pauseMusic} levels=[`,
         );
         for (const level of career.levels) {
             const extra = [
@@ -1103,6 +1117,30 @@ export function addCareerPauseItems(text: string, required = true): string {
         `    if GameModeEquals is_ported_career {\n        if ScriptExists ${PAUSE_ITEMS_SCRIPT} {\n` +
         `            ${PAUSE_ITEMS_SCRIPT}\n        }\n        ported_career_view_goals_item\n    }\n`;
     return beforeRegister(text.slice(0, i) + hook + text.slice(i), REPLAY_SCRIPTS);
+}
+
+// (round MUSICPAUSE) The pause menu's exit in a ported career resumes the music as the career's source game's did
+// (GAMES_PAUSE_RESUMES_MUSIC: its entry's pause_resumes_music): after THUG2's own resume (exit_pause_menu: the music
+// that was playing when the menu opened), ported_career_pause_exit_music resumes it whatever paused it before.
+const EXIT_MUSIC_RESUME = /^( {4})if \(music_was_paused = 0\) \{ *\n {8}PauseMusic 0 *\n {4}\} *\n/gm;
+export const PAUSE_EXIT_MUSIC_SCRIPT = `script ported_career_pause_exit_music {
+    ported_career_active_index
+    if ! GotParam index {
+        return
+    }
+    if StructureContains structure=(ported_careers [<index>]) pause_resumes_music {
+        PauseMusic 0
+    }
+}
+`;
+// (`required` false: a menu of a mod's - Anteara Mod's - without THUG2's resume is left as it is)
+export function addCareerPauseExitMusic(text: string, required = true): string {
+    const at = [...text.matchAll(EXIT_MUSIC_RESUME)];
+    if (at.length !== 1 && !required) return text;
+    if (at.length !== 1) exitWith("gamemenu_pause.qb: exit_pause_menu's music_was_paused resume not found once");
+    const end = at[0]!.index + at[0]![0].length;
+    const hook = "    if GameModeEquals is_ported_career {\n        ported_career_pause_exit_music\n    }\n";
+    return beforeRegister(text.slice(0, end) + hook + text.slice(end), PAUSE_EXIT_MUSIC_SCRIPT);
 }
 
 // (round C4SPINE) The pause menu's VIEW GOALS in a career whose goal scripts carry a prefix (THPS4's create_pause_menu:
