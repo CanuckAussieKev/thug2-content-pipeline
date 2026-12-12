@@ -262,6 +262,13 @@ export function unlockText(unlock: Unlock): string {
 export const GAMES_WITHOUT_WALKING: ReadonlySet<string> = new Set(["THPS2", "THPS3", "THPS4"]);
 export const walks = (career: Career): boolean => !GAMES_WITHOUT_WALKING.has(career.game.toUpperCase());
 
+// (round GOALFLOW) The source games without the sticker slap: THPS2, THPS3 and THPS4 had no air or vert wallplant that
+// slaps a sticker (no "sticker" in their scripts or executables; THPS4's Wallplant is a wallride trick - it came with
+// THUG1). A career of one of them says so in its entry (`sticker_slap=0`): the engine refuses the skater's wallplants
+// while it runs (src/game/skate/ported_career.h sticker_slap_allowed).
+export const GAMES_WITHOUT_STICKER_SLAP: ReadonlySet<string> = new Set(["THPS2", "THPS3", "THPS4"]);
+export const slapsStickers = (career: Career): boolean => !GAMES_WITHOUT_STICKER_SLAP.has(career.game.toUpperCase());
+
 // (round MUSICPAUSE) The source games whose pause menu let the music play on as it was left, whatever had paused it
 // before: THPS3's ways out of the pause menu (scripts/game.qb do_backend_continue, Paused_menu_backevent,
 // front_end_set_inactive) all run UnPauseMusicAndStreams; THPS4's exit_pause_menu (scripts/gamemenu.qb) runs PauseMusic 0
@@ -310,9 +317,10 @@ export function careersGlobal(careers: readonly Career[]): string {
                   .join(" ")}]`
             : "";
         const walking = walks(career) ? "" : " walking=0";
+        const stickerSlap = slapsStickers(career) ? "" : " sticker_slap=0";
         const pauseMusic = pauseResumesMusic(career) ? " pause_resumes_music=1" : "";
         lines.push(
-            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${cash}${prefix}${music}${tiers}${walking}${pauseMusic} levels=[`,
+            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${cash}${prefix}${music}${tiers}${walking}${stickerSlap}${pauseMusic} levels=[`,
         );
         for (const level of career.levels) {
             const extra = [
@@ -838,11 +846,18 @@ script ported_career_stat_point {
     Obj_RotX angle=90 speed=20000
     Obj_RotZ speed=250
     Obj_SetInnerRadius 8
-    Obj_SetException ex=ObjectInRadius scr=ported_career_stat_point_got params={flag=<flag> flags=<flags>}
+    if GotParam sound {
+        Obj_SetException ex=ObjectInRadius scr=ported_career_stat_point_got params={flag=<flag> flags=<flags> sound=<sound>}
+    } else {
+        Obj_SetException ex=ObjectInRadius scr=ported_career_stat_point_got params={flag=<flag> flags=<flags>}
+    }
 }
 script ported_career_stat_point_got {
     Obj_ClearExceptions
     AwardStatPoint
+    if GotParam sound {
+        PlaySound <sound> vol=100
+    }
     PortedCareer_SetFlag flag=<flag>
     got = 0
     GetArraySize <flags>
