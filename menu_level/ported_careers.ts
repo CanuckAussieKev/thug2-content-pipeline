@@ -235,6 +235,13 @@ export function unlockText(unlock: Unlock): string {
     return partText(unlock);
 }
 
+// (round C4SPINE) The source games without walking: THPS2, THPS3 and THPS4's skaters never got off the board (walking
+// came with THUG1). A fact of each game, not a choice per career: a career of one of them is played without THUG2's
+// walking (`walking=0` in its entry - the engine turns THUG2's own no-walking switch on while it runs,
+// src/game/skate/ported_career.h); THUG2's modes and the ported levels outside the careers keep it.
+export const GAMES_WITHOUT_WALKING: ReadonlySet<string> = new Set(["THPS2", "THPS3", "THPS4"]);
+export const walks = (career: Career): boolean => !GAMES_WITHOUT_WALKING.has(career.game.toUpperCase());
+
 // The careers as NeverScript: `ported_careers = [ {career=<id> title=".." per_goal=N levels=[ {..} ] } ]`.
 export function careersGlobal(careers: readonly Career[]): string {
     const lines = ["ported_careers = ["];
@@ -263,8 +270,9 @@ export function careersGlobal(careers: readonly Career[]): string {
                   )
                   .join(" ")}]`
             : "";
+        const walking = walks(career) ? "" : " walking=0";
         lines.push(
-            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${cash}${prefix}${music} levels=[`,
+            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${cash}${prefix}${music}${walking} levels=[`,
         );
         for (const level of career.levels) {
             const extra = [
@@ -1093,20 +1101,20 @@ export function addCareerPauseItems(text: string, required = true): string {
     const i = at[0]!.index;
     const hook =
         `    if GameModeEquals is_ported_career {\n        if ScriptExists ${PAUSE_ITEMS_SCRIPT} {\n` +
-        `            ${PAUSE_ITEMS_SCRIPT}\n        }\n        ported_career_replay_item\n    }\n`;
+        `            ${PAUSE_ITEMS_SCRIPT}\n        }\n        ported_career_view_goals_item\n    }\n`;
     return beforeRegister(text.slice(0, i) + hook + text.slice(i), REPLAY_SCRIPTS);
 }
 
-// (round C4REPLAY) The pause menu's REPLAY GOAL in a career whose goal scripts carry a prefix (THPS4's: its own
-// RetryCurrentGoal starts a goal as RETRY LAST GOAL does): a list of the level's goals - the new front end draws it as the
-// goals screen (the menu's id is view_goals_vmenu, its items' ids the goals': src/frontend story_goals_view). The goal
-// chosen becomes the career's last goal (PortedCareer_PickReplayGoal) and the career's own retry starts it, ending any
-// active goal first. A locked or not found goal is not focusable; no item in a competition or a network game
-// (PortedCareer_CanReplayGoals). A beaten goal replayed gives no reward again (the career's reward record).
-export const REPLAY_SCRIPTS = String.raw`script ported_career_replay_item {
-    if ! PortedCareer_CanReplayGoals {
-        return
-    }
+// (round C4SPINE) The pause menu's VIEW GOALS in a career whose goal scripts carry a prefix (THPS4's create_pause_menu:
+// VIEW GOALS after END CURRENT GOAL, in every career game - create_view_goals_menu, the level's goals with their
+// states, "Jump to Goal (if unlocked)"): the list of the level's goals - the new front end draws it as the goals screen
+// (the menu's id is view_goals_vmenu, its items' ids the goals': src/frontend story_goals_view). It is the one place to
+// replay a goal (round C4REPLAY's REPLAY GOAL, a separate item, read as "replay the last goal" beside RETRY LAST GOAL:
+// gone): the goal chosen becomes the career's last goal (PortedCareer_PickReplayGoal) and the career's own retry
+// (THPS4's RetryCurrentGoal, as RETRY LAST GOAL) starts it, ending any active goal first. A locked or not found goal is
+// not focusable, nor any in a competition or a network game (PortedCareer_CanReplayGoals) - the list still shows. A
+// beaten goal replayed gives no reward again (the career's reward record).
+export const REPLAY_SCRIPTS = String.raw`script ported_career_view_goals_item {
     ported_career_active_index
     if ! GotParam index {
         return
@@ -1117,14 +1125,14 @@ export const REPLAY_SCRIPTS = String.raw`script ported_career_replay_item {
     prefix = (ported_careers [<index>].script_prefix)
     FormatText ChecksumName=retry_script "%pRetryCurrentGoal" p=<prefix>
     if ScriptExists <retry_script> {
-        add_roundbar_menu_item text="REPLAY GOAL" id=menu_replay_goal pad_choose_script=ported_career_replay_menu pad_choose_params={retry_script=<retry_script>}
+        add_roundbar_menu_item text="VIEW GOALS" id=menu_view_goals pad_choose_script=ported_career_view_goals_menu pad_choose_params={retry_script=<retry_script>}
     }
 }
-script ported_career_replay_menu {
+script ported_career_view_goals_menu {
     if ObjectExists id=current_menu_anchor {
         DestroyScreenElement id=current_menu_anchor
     }
-    make_new_roundbar_menu title="Replay Goal" pos=(130.0, 100.0) spacing=6 pad_back_script=generic_menu_pad_back pad_back_params={callback=create_pause_menu} vmenu_id=view_goals_vmenu
+    make_new_roundbar_menu title="View Goals" pos=(130.0, 100.0) spacing=6 pad_back_script=generic_menu_pad_back pad_back_params={callback=create_pause_menu} vmenu_id=view_goals_vmenu
     pause_menu_gradient
     GoalManager_HideGoalPoints
     GoalManager_HidePoints
@@ -1140,7 +1148,7 @@ script ported_career_replay_menu {
             GoalManager_GetGoalParams Name=<replay_goal>
             if GotParam view_goals_text {
                 if PortedCareer_CanReplayGoal Name=<replay_goal> {
-                    add_roundbar_menu_item text=<view_goals_text> id=<replay_goal> pad_choose_script=ported_career_replay_choose pad_choose_params={replay_goal=<replay_goal> retry_script=<retry_script>}
+                    add_roundbar_menu_item text=<view_goals_text> id=<replay_goal> pad_choose_script=ported_career_view_goals_choose pad_choose_params={replay_goal=<replay_goal> retry_script=<retry_script>}
                 } else {
                     add_roundbar_menu_item text=<view_goals_text> id=<replay_goal> not_focusable
                 }
@@ -1155,7 +1163,7 @@ script ported_career_replay_menu {
     }
     roundbar_menu_finish
 }
-script ported_career_replay_choose {
+script ported_career_view_goals_choose {
     if PortedCareer_PickReplayGoal Name=<replay_goal> {
         menu_select menu_select_script=<retry_script> stop_streams
     }
