@@ -1,0 +1,123 @@
+// NOT ORIGINAL - career_physics.ts: a ported career's physics profile from its game's physics.qb.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
+import { careerPhysics, statIndexOf } from "./career_physics.ts";
+
+// A compiled .qb of globals (`name = value` lines), as the games' files are: 0x16 name, 0x07 =, the value; then the
+// names' table (0x2B) and the closing 0x00.
+type V = number | { f: number } | { pair: [number, number] } | { name: string } | { struct: [string | null, V][] };
+function qbFile(globals: [string, V][]): Buffer {
+    const parts: Buffer[] = [];
+    const names = new Set<string>();
+    const u32 = (n: number): Buffer => {
+        const b = Buffer.alloc(4);
+        b.writeUInt32LE(n >>> 0);
+        return b;
+    };
+    const f32 = (n: number): Buffer => {
+        const b = Buffer.alloc(4);
+        b.writeFloatLE(n);
+        return b;
+    };
+    const name = (n: string): Buffer => {
+        names.add(n);
+        return Buffer.concat([Buffer.from([0x16]), u32(checksum(n))]);
+    };
+    const value = (v: V): Buffer => {
+        if (typeof v === "number") return Buffer.concat([Buffer.from([0x17]), u32(v)]);
+        if ("f" in v) return Buffer.concat([Buffer.from([0x1a]), f32(v.f)]);
+        if ("pair" in v) return Buffer.concat([Buffer.from([0x1f]), f32(v.pair[0]), f32(v.pair[1])]);
+        if ("name" in v) return name(v.name);
+        const inner = v.struct.map(([k, x]) =>
+            k === null ? value(x) : Buffer.concat([name(k), Buffer.from([0x07]), value(x)]),
+        );
+        return Buffer.concat([Buffer.from([0x03]), ...inner, Buffer.from([0x04])]);
+    };
+    for (const [n, v] of globals) parts.push(Buffer.from([0x01]), name(n), Buffer.from([0x07]), value(v));
+    for (const n of names) parts.push(Buffer.from([0x2b]), u32(checksum(n)), Buffer.from(`${n}\0`, "latin1"));
+    parts.push(Buffer.from([0x00]));
+    return Buffer.concat(parts);
+}
+
+const range = (low: number, high: number, stat: string): V => ({
+    struct: [
+        [null, { pair: [low, high] }],
+        [null, { name: stat }],
+        ["switch", { name: "standard_switch" }],
+    ],
+});
+
+const THUG2 = qbFile([
+    ["STATS_AIR", 0],
+    ["STATS_RUN", 1],
+    ["STATS_OLLIE", 2],
+    ["STATS_FLIPSPEED", 5],
+    ["Skater_Default_Stats", { f: 5 }],
+    ["standard_switch", { pair: [0.9, 1] }],
+    ["Physics_Air_hang_Stat", { f: 1 }],
+    ["Physics_Jump_Speed_Stat", range(414, 450, "STATS_OLLIE")],
+    ["Physics_RunTimer_Duration", range(100, 300, "STATS_RUN")],
+    ["Skater_Flip_Speed_Stat", range(1.16, 1.3, "STATS_FLIPSPEED")],
+]);
+
+test("statIndexOf: the STATS_ constant named as the stat, else the longest that begins it", () => {
+    const stats = new Map([
+        ["air", 0],
+        ["hangtime", 1],
+        ["flipspeed", 5],
+        ["manual", 9],
+    ]);
+    assert.equal(statIndexOf("hangtime", stats), 1);
+    assert.equal(statIndexOf("flip_speed", stats), 5);
+    assert.equal(statIndexOf("manual_balance", stats), 9);
+    assert.equal(statIndexOf("run", stats), undefined);
+});
+
+test("careerPhysics: the source's values with its names made values; THUG2's stat ranges of stats it lacks fixed", () => {
+    const source = qbFile([
+        ["STATS_AIR", 0],
+        ["STATS_HANGTIME", 1],
+        ["STATS_OLLIE", 2],
+        ["standard_switch", { pair: [0.8, 1] }],
+        ["Physics_Air_Gravity", -1350],
+        ["Physics_Air_hang_Stat", range(1, 1.1, "STATS_HANGTIME")],
+        ["Physics_Jump_Speed_Stat", range(400, 450, "STATS_OLLIE")],
+        ["Some_Camera", { struct: [["name", { name: "cam" }]] }],
+    ]);
+    const p = careerPhysics(source, THUG2, ["air", "hangtime", "ollie"], "test");
+    assert.deepEqual(
+        [...p.statIndex],
+        [
+            ["air", 0],
+            ["hangtime", 1],
+            ["ollie", 2],
+        ],
+    );
+    // (THUG2's run timer: by STATS_RUN at index 1 - the career's 1 is hangtime: fixed at the default stats, 5 -> 200;
+    // the flip speed factor: no flip_speed in the career - 1)
+    assert.deepEqual(p.fixed, ["Physics_RunTimer_Duration", "Skater_Flip_Speed_Stat"]);
+    assert.match(p.ns, /Physics_Air_Gravity=-1350/);
+    assert.match(
+        p.ns,
+        /Physics_Air_hang_Stat=\{\s*\(1\.0, 1\.100000023841858\)\s*1\s*#[0-9A-F]{8}=\(0\.800000011920929, 1\.0\)/,
+    );
+    assert.match(
+        p.ns,
+        /Physics_RunTimer_Duration=\{\s*\(200\.0, 200\.0\)\s*1\s*#[0-9A-F]{8}=\(0\.8999999761581421, 1\.0\)/,
+    );
+    assert.match(p.ns, /Skater_Flip_Speed_Stat=\{\s*\(1\.0, 1\.0\)\s*5/);
+    assert.ok(!p.ns.includes("Some_Camera"));
+    assert.ok(!p.ns.includes("STATS_"));
+});
+
+test("careerPhysics: a stat the career has at THUG2's index keeps THUG2's range out of the profile", () => {
+    const source = qbFile([
+        ["STATS_FLIPSPEED", 5],
+        ["standard_switch", { pair: [0.8, 1] }],
+        ["Physics_Jump_Speed_Stat", range(400, 450, "STATS_FLIPSPEED")],
+    ]);
+    const p = careerPhysics(source, THUG2, ["flip_speed"], "test");
+    assert.ok(!p.fixed.includes("Skater_Flip_Speed_Stat"));
+});

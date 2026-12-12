@@ -166,6 +166,9 @@ function entryName(data: Buffer, offset: number, body: number): string {
 
 // An archive as stored: {total size, version, file count}, then per file {size, compressed size, name size
 // (int16), use count, checksum}, its name, and its data padded to 4 bytes (src/game/file/pip.cpp NextRawEntry).
+// THUG2's physics.qb (a ported career's physics fill in from it: career_physics.ts).
+const PHYSICS_QB = "scripts\\game\\skater\\physics.qb";
+
 export function prxFile(file: string, name: string): Buffer {
     const data = fs.readFileSync(file);
     const count = unpackNumbers("<iii", data, 0)[2]!;
@@ -1020,6 +1023,8 @@ async function main(): Promise<number> {
         const ported = portedLevels.loadManifest(game);
         // The ported careers (ported_careers.ts): none converted - the files below as before.
         const careers = portedCareers.loadCareers(game);
+        // (round CAREERPHYSICS) each career's game's physics and its stats' indexes (career_physics.ts)
+        for (const line of portedCareers.addPhysics(careers, prxFile(qbScripts, PHYSICS_QB))) print(line);
 
         // The ported levels' own games' loading pictures (loading_art.ts): images\loadscrn_<game>_<level>.img.xbx, named
         // in their loading_screen (so also in levels.json's art).
