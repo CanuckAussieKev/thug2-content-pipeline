@@ -155,10 +155,13 @@ export function thps4File(data: string, file: string): string | null {
     const wanted = `${parts.at(-1)!.replace(/\.ska$/i, "")}ska.dat`.toLowerCase();
     const dir = findCaseless(data, ...parts.slice(0, -1));
     if (dir === null) return null;
+    // (THPS4's data also has clips under their own name: anims\skater_specials\OneFootBluntKickFlip_Init.ska beside
+    // the <name>ska.dat files)
+    const plain = `${parts.at(-1)!.replace(/\.ska$/i, "")}.ska`.toLowerCase();
     let best: string | null = null;
     for (const e of fs.readdirSync(dir)) {
         const have = e.toLowerCase();
-        if (have === wanted) return path.join(dir, e);
+        if (have === wanted || have === plain) return path.join(dir, e);
         if (wanted.startsWith(have) && have.length >= wanted.length - 2 && (best === null || e.length > best.length))
             best = e;
     }
