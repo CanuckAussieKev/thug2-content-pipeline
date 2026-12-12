@@ -16,7 +16,9 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as portedLevels from "thug2-level-converter-core/level_port/ported_levels.ts";
+import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { exitWith } from "thug2-level-converter-core/lib/cli.ts";
+import { careerPhysics, type PhysicsProfile, statIndexOf } from "./career_physics.ts";
 import { countOf, replaceFirst } from "./level_select.ts";
 
 export const CAREERS_FOLDER = "careers";
@@ -77,6 +79,10 @@ export interface Career {
     // its progress; `start` each of THUG2's stats at a new career, `points_available` the stat points to spend then.
     // A career without them plays on THUG2's own stats (THPS4's, for now).
     stats?: CareerStats;
+    // (round CAREERPHYSICS) the source game's physics: its physics.qb, staged by the converter beside the career's
+    // json (`qb`: the file's name in the careers folder) - made the career's `physics` (career_physics.ts), the
+    // source game's skater physics while the career runs. A career without it plays on THUG2's physics.
+    physics?: CareerPhysics;
     // (round C4CASH) the career's money - THPS4's: what each goal pays (goal name -> cash, given with the goal's other
     // rewards on its first win) and, in the career's saved progress, the total; its HUD and progress screen show it.
     // A career without it has no cash (THPS3's).
@@ -122,6 +128,21 @@ export interface CareerCash {
 export interface CareerStats {
     start: Record<string, number>;
     points_available: number;
+    // (round CAREERPHYSICS) the career's own stats, in its game's stats screen's order (THPS3's nine, THPS4's ten):
+    // their names (the source game's skater profile's fields), and the screen's label and description. `start` names
+    // these. A career without them has THUG2's ten (STAT_NAMES).
+    names?: CareerStatName[];
+    source?: string;
+}
+
+export interface CareerStatName {
+    name: string;
+    label: string;
+    description?: string;
+}
+
+export interface CareerPhysics {
+    qb: string;
     source?: string;
 }
 
@@ -158,13 +179,20 @@ function checkCareer(career: Career, file: string): void {
     if (career.stats !== undefined) {
         const whole = (v: unknown, most: number): boolean =>
             Number.isInteger(v) && (v as number) >= 0 && (v as number) <= most;
+        const own = career.stats.names?.map((n) => n.name) ?? [...STAT_NAMES];
+        for (const n of career.stats.names ?? []) {
+            if (!NAME.test(n.name)) bad(`stats.names: "${n.name}" isn't a stat name`);
+            if (typeof n.label !== "string" || !n.label) bad(`stats.names: ${n.name} has no label`);
+        }
         const named = Object.keys(career.stats.start).sort();
-        if (named.join(" ") !== [...STAT_NAMES].sort().join(" "))
-            bad(`stats.start names ${named.join(" ")}, not THUG2's stats ${STAT_NAMES.join(" ")}`);
+        if (named.join(" ") !== [...own].sort().join(" "))
+            bad(`stats.start names ${named.join(" ")}, not the career's stats ${own.join(" ")}`);
         for (const [stat, value] of Object.entries(career.stats.start))
             if (!whole(value, STAT_MAX)) bad(`stats.start.${stat} ${String(value)} isn't 0..${STAT_MAX}`);
         if (!whole(career.stats.points_available, 1000)) bad("stats.points_available isn't a whole number 0..1000");
     }
+    if (career.physics !== undefined && !/^[A-Za-z0-9_]+\.qb$/.test(career.physics.qb))
+        bad(`physics.qb "${career.physics.qb}" isn't a file name in the careers folder`);
     if (career.cash !== undefined) {
         for (const [goal, amount] of Object.entries(career.cash.goals)) {
             if (!NAME.test(goal)) bad(`cash.goals: "${goal}" isn't a goal name`);
@@ -214,6 +242,55 @@ function checkCareer(career: Career, file: string): void {
     }
 }
 
+// The careers folder each career was read from (its physics.qb is there).
+const careerFolder = new WeakMap<Career, string>();
+// (round CAREERPHYSICS) each career's physics profile and its stats' indexes (addPhysics).
+const careerProfile = new WeakMap<Career, PhysicsProfile>();
+const careerStatIndex = new WeakMap<Career, Map<string, number>>();
+
+// (round CAREERPHYSICS) The careers' physics (career_physics.ts) from their staged physics.qb and THUG2's
+// (scripts\game\skater\physics.qb), and each one's stats' indexes - its game's STATS_<x>, or THUG2's for a career
+// without its game's physics. Returns a line per career for the report.
+export function addPhysics(careers: readonly Career[], thug2Physics: Uint8Array): string[] {
+    const report: string[] = [];
+    const thug2Stats = new Map<string, number>();
+    for (const [name, value] of new qb.QbFile(thug2Physics, "physics.qb").globals) {
+        const text = THUG2_STAT_CONSTANTS.get(name.value);
+        if (text !== undefined && typeof value === "number") thug2Stats.set(text, value);
+    }
+    for (const career of careers) {
+        const names = career.stats?.names?.map((n) => n.name) ?? [];
+        if (career.physics !== undefined) {
+            const folder = careerFolder.get(career);
+            const file = path.join(folder ?? "", career.physics.qb);
+            if (folder === undefined || !fs.existsSync(file)) exitWith(`career ${career.id}: ${file} not found`);
+            const profile = careerPhysics(fs.readFileSync(file), thug2Physics, names, `${career.id} physics.qb`);
+            careerProfile.set(career, profile);
+            careerStatIndex.set(career, profile.statIndex);
+            report.push(
+                `career ${career.id}: its game's physics (${profile.values} values; THUG2's ${profile.fixed.join(", ") || "none"} fixed)`,
+            );
+        } else if (names.length) {
+            const index = new Map<string, number>();
+            for (const n of names) {
+                const i = statIndexOf(n, thug2Stats);
+                if (i !== undefined) index.set(n, i);
+            }
+            careerStatIndex.set(career, index);
+        }
+        const missing = names.filter((n) => !careerStatIndex.get(career)?.has(n));
+        if (missing.length) exitWith(`career ${career.id}: no stat index for ${missing.join(", ")}`);
+    }
+    return report;
+}
+// THUG2's STATS_<x> constants (physics.qb), by checksum: the stat (lower case, STATS_ dropped).
+const THUG2_STAT_CONSTANTS = new Map(
+    ["air", "run", "ollie", "speed", "spin", "flipspeed", "switch", "railbalance", "lipbalance", "manual"].map((n) => [
+        qb.checksum(`STATS_${n}`),
+        n,
+    ]),
+);
+
 // Every staging folder's careers, in the staging folders' order and by file name.
 export function loadCareers(game: string): Career[] {
     const careers: Career[] = [];
@@ -228,6 +305,7 @@ export function loadCareers(game: string): Career[] {
             const file = path.join(folder, name);
             const career = JSON.parse(fs.readFileSync(file, "utf8")) as Career;
             checkCareer(career, file);
+            careerFolder.set(career, folder);
             if (ids.has(career.id)) exitWith(`${file}: career ${career.id} twice`);
             ids.add(career.id);
             careers.push(career);
@@ -281,10 +359,26 @@ export function careersGlobal(careers: readonly Career[]): string {
     for (const career of careers) {
         const perGoal = career.points.kind === "goal_points" ? career.points.per_goal : 0;
         const mode = career.flow === "classic" ? CLASSIC_MODE : CAREER_MODE;
+        const statList = career.stats?.names?.map((n) => n.name) ?? [...STAT_NAMES];
         const stats =
             career.stats === undefined
                 ? ""
-                : ` stats={${STAT_NAMES.map((n) => `${nsKey(n)}=${career.stats!.start[n]!}`).join(" ")} points_available=${career.stats.points_available}}`;
+                : ` stats={${statList.map((n) => `${nsKey(n)}=${career.stats!.start[n]!}`).join(" ")} points_available=${career.stats.points_available}}`;
+        // (round CAREERPHYSICS: stat_names - the career's stats screen's rows, THUG2's stat_names' form, each with its
+        // stat index; physics - its game's physics.qb as the engine's game/rider/career_physics.h reads it)
+        const statIndex = careerStatIndex.get(career);
+        const statNames =
+            career.stats?.names === undefined
+                ? ""
+                : ` stat_names=[${career.stats.names
+                      .map(
+                          (n) =>
+                              `{name=${nsKey(n.name)} string=${quoted(n.label)} description=${quoted(n.description ?? "")}` +
+                              ` stat_index=${statIndex?.get(n.name) ?? -1}}`,
+                      )
+                      .join(" ")}]`;
+        const profile = careerProfile.get(career);
+        const physics = profile === undefined ? "" : ` physics=${profile.ns}`;
         // (round C4CASH: goal_cash - what each goal pays; its presence says the career has money)
         const cash =
             career.cash === undefined
@@ -312,7 +406,7 @@ export function careersGlobal(careers: readonly Career[]): string {
         const walking = walks(career) ? "" : " walking=0";
         const pauseMusic = pauseResumesMusic(career) ? " pause_resumes_music=1" : "";
         lines.push(
-            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${cash}${prefix}${music}${tiers}${walking}${pauseMusic} levels=[`,
+            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${music}${tiers}${walking}${pauseMusic} levels=[`,
         );
         for (const level of career.levels) {
             const extra = [

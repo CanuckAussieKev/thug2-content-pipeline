@@ -2,7 +2,13 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addCareerProgress, addResetLevelGoals, scopeStatsMenu, scopeYourOptions } from "./career_menus.ts";
+import {
+    addCareerProgress,
+    addResetLevelGoals,
+    careerStatRows,
+    scopeStatsMenu,
+    scopeYourOptions,
+} from "./career_menus.ts";
 
 // create_your_options_menu as NeverScript writes it (the parts the edit reads).
 const OPTIONS =
@@ -104,4 +110,14 @@ test("YOUR OPTIONS: RESET LEVEL GOALS before VIEW GAPS, for a career with a rewa
     const without = OPTIONS.replace('add_roundbar_menu_item text="VIEW GAPS"', 'add_roundbar_menu_item text="GAPS"');
     assert.throws(() => addResetLevelGoals(without));
     assert.equal(addResetLevelGoals(without, false), without);
+});
+
+test("careerStatRows: the stats screen's scripts read PortedCareer_StatNames' stat_list, not stat_names", () => {
+    const text =
+        "script a {\n    GetArraySize stat_names \n    x=((stat_names [0]).string) \n}\nscript b {\n    other \n}\n";
+    assert.equal(
+        careerStatRows(text),
+        "script a {\n    PortedCareer_StatNames \n    GetArraySize <stat_list> \n    x=((<stat_list> [0]).string) \n}\n" +
+            "script b {\n    other \n}\n",
+    );
 });

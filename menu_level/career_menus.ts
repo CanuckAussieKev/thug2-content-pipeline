@@ -66,12 +66,30 @@ export function scopeStatsMenu(text: string, required = true): string {
         "script create_stats_menu {\n    if StatsInCareer {\n        create_classic_stats_menu <...> \n",
     );
     if (text.split(STATS_EXIT).length !== 2) return fail("classic_stats_pad_choose's exit not found once");
-    return text.replace(
+    text = text.replace(
         STATS_EXIT,
         "        if GotParam done_button_pad_choose_script {\n            <done_button_pad_choose_script> \n" +
             "            return \n        } \n" +
             STATS_EXIT,
     );
+    return careerStatRows(text);
+}
+
+// (round CAREERPHYSICS) The stats screen's rows - every script of it that reads THUG2's stat_names - read the game's
+// PortedCareer_StatNames instead (its stat_list): a ported career's own stats while they are the skater's (THPS3's nine
+// with hangtime, THPS4's ten with hangtime and flip_speed - the career entry's stat_names, ported_careers.ts), else
+// THUG2's stat_names as before.
+const STAT_NAMES_WORD = /\bstat_names\b/g;
+export function careerStatRows(text: string): string {
+    const parts = text.split(/(?=^script |^__register_checksums__)/m);
+    return parts
+        .map((part) => {
+            if (!part.startsWith("script ") || !STAT_NAMES_WORD.test(part)) return part;
+            STAT_NAMES_WORD.lastIndex = 0;
+            const head = part.indexOf("\n") + 1;
+            return `${part.slice(0, head)}    PortedCareer_StatNames \n${part.slice(head).replace(STAT_NAMES_WORD, "<stat_list>")}`;
+        })
+        .join("");
 }
 
 // The ported career's progress screen: the root the new front end draws as the career's progress (its pad handlers

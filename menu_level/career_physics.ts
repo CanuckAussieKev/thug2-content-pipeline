@@ -1,0 +1,156 @@
+// NOT ORIGINAL - a ported career's skater physics and stats (round CAREERPHYSICS): the source game's own physics.qb, put
+// in the career's ported_careers entry as `physics` (the engine's game/rider/career_physics.h reads it in place of
+// THUG2's while the career runs), and each of the career's stats given its stat index.
+//
+// The profile is the source game's physics.qb as data, nothing chosen by hand:
+//   - every global that is a number, a pair, a stat range ({(low, high) STATS_<x> switch=<pair> limit=<n>}) or a
+//     structure of stat ranges (ManualParams, GrindParams, LipParams...) - its cameras (structures of other values) and
+//     arrays are not physics; its names made values (STATS_<x> -> its index, standard_switch -> its pair), since
+//     THUG2's globals of those names aren't the source game's (STATS_HANGTIME is THUG2's STATS_RUN's index);
+//   - THUG2's stat ranges the source game has no value of (its physics.qb: skater_physics' members and the globals) that
+//     are scaled by a stat the career hasn't at that index (THUG2's run, or flip_speed in THPS3's career): fixed, since
+//     the source game had no such stat. THUG2's FlipTrick (airtricks.qb) multiplies a flip's speed by
+//     Skater_Flip_Speed_Stat (GetScriptedStat); a game without that stat played the flip at its own speed (THPS3's
+//     FlipTrick: PlayAnim ... speed=<speed>) - the factor 1. Any other such value is held at THUG2's value for the
+//     default stats (Skater_Default_Stats).
+// A career's stat's index: the source game's STATS_<x> constant for it - the constant whose name (STATS_ dropped) is
+// the stat's name without underscores, else the longest that begins it (manual_balance: STATS_MANUAL).
+
+import * as qb from "thug2-level-converter-core/level_port/qb.ts";
+import { Float } from "thug2-level-converter-core/lib/numbers.ts";
+
+export interface PhysicsProfile {
+    ns: string; // the profile as a NeverScript structure: {Physics_Air_Gravity=-1350 ...}
+    values: number; // how many values it has
+    statIndex: Map<string, number>; // a career stat's name -> its index
+    fixed: string[]; // THUG2's stat ranges fixed for the career (their names)
+}
+
+// THUG2 values whose use fixes them at a factor of 1 when the source game has no stat for them: THUG2's FlipTrick
+// (airtricks.qb) multiplies a flip's speed by Skater_Flip_Speed_Stat; a game without the stat played the flip at its own.
+const NEUTRAL_FACTORS: ReadonlySet<number> = new Set([qb.checksum("Skater_Flip_Speed_Stat")]);
+
+const STATS_PREFIX = "stats_";
+
+const isNumber = (v: qb.QbValue): boolean => typeof v === "number" || v instanceof Float;
+const isPair = (v: qb.QbValue): v is qb.Vector => v instanceof qb.Vector && v.kind === "pair";
+// A stat range: a structure with an unnamed pair (the range).
+const isStatRange = (v: qb.QbValue): v is qb.Struct =>
+    v instanceof qb.Struct && v.entries.some(([k, x]) => k === null && isPair(x));
+const isRangeSet = (v: qb.QbValue): v is qb.Struct =>
+    v instanceof qb.Struct && v.entries.length > 0 && v.entries.every(([k, x]) => k !== null && isStatRange(x));
+
+interface Globals {
+    file: qb.QbFile;
+    byName: Map<number, qb.QbValue>;
+    stats: Map<string, number>; // STATS_<x> (lower, without STATS_) -> index
+}
+
+function readGlobals(data: Uint8Array, label: string): Globals {
+    const file = new qb.QbFile(data, label);
+    const byName = new Map<number, qb.QbValue>();
+    const stats = new Map<string, number>();
+    for (const [name, value] of file.globals) {
+        byName.set(name.value, value);
+        const text = file.names.get(name.value)?.toLowerCase();
+        if (text?.startsWith(STATS_PREFIX) && typeof value === "number")
+            stats.set(text.slice(STATS_PREFIX.length), value);
+    }
+    return { file, byName, stats };
+}
+
+// The index of a career's stat: its game's STATS_<x> for it (see the head), or undefined.
+export function statIndexOf(stat: string, stats: ReadonlyMap<string, number>): number | undefined {
+    const squashed = stat.replaceAll("_", "").toLowerCase();
+    if (stats.has(squashed)) return stats.get(squashed);
+    let best: string | undefined;
+    for (const name of stats.keys()) {
+        if (squashed.startsWith(name) && (best === undefined || name.length > best.length)) best = name;
+    }
+    return best === undefined ? undefined : stats.get(best);
+}
+
+// A value with the source file's names made values: a stat range's STATS_<x> its index, a named pair its pair.
+function resolved(value: qb.QbValue, g: Globals, where: string): qb.QbValue {
+    if (value instanceof qb.Name) {
+        const target = g.byName.get(value.value);
+        if (target === undefined || !(isNumber(target) || isPair(target)))
+            throw new Error(
+                `${g.file.name}: ${where} names ${qb.nameText(value.value, g.file.names)}, not a number or pair`,
+            );
+        return target;
+    }
+    if (value instanceof qb.Struct) {
+        return new qb.Struct(value.entries.map(([k, v]) => [k, resolved(v, g, where)] as qb.Entry));
+    }
+    return value;
+}
+
+// THUG2's stat range at `stat` (the default stats): low + (high - low) * stat / 10, as the engine's get_scaled_value.
+function rangeAt(range: qb.Struct, stat: number): number {
+    const pair = range.entries.find(([k, x]) => k === null && isPair(x))![1] as qb.Vector;
+    const [low, high] = pair.values as [number, number];
+    return Math.fround(Math.fround(high - low) * stat * Math.fround(0.1) + low);
+}
+
+// The career's physics from its game's physics.qb (`source`) and THUG2's (`thug2`), for its stats (`stats`: names).
+export function careerPhysics(
+    source: Uint8Array,
+    thug2: Uint8Array,
+    stats: readonly string[],
+    label: string,
+): PhysicsProfile {
+    const g = readGlobals(source, label);
+    const t = readGlobals(thug2, "THUG2 physics.qb");
+    const statIndex = new Map<string, number>();
+    for (const stat of stats) {
+        const index = statIndexOf(stat, g.stats);
+        if (index !== undefined) statIndex.set(stat, index);
+    }
+    const entries: qb.Entry[] = [];
+    for (const [name, value] of g.file.globals) {
+        const text = g.file.names.get(name.value)?.toLowerCase() ?? "";
+        if (text.startsWith(STATS_PREFIX)) continue; // (the stat indexes: made values above)
+        const where = qb.nameText(name.value, g.file.names);
+        if (isNumber(value) || isPair(value) || isStatRange(value) || isRangeSet(value))
+            entries.push([name, resolved(value, g, where)]);
+    }
+    // THUG2's stat ranges the source game hasn't, by a stat the career hasn't at that index.
+    const thug2Stat = new Map<number, string>([...t.stats].map(([n, i]) => [i, n]));
+    const careerStat = new Map<number, string>(
+        [...statIndex].map(([n, i]) => [i, n.replaceAll("_", "").toLowerCase()]),
+    );
+    const defaults = t.byName.get(qb.checksum("Skater_Default_Stats"));
+    const defaultStat = typeof defaults === "number" ? defaults : defaults instanceof Float ? defaults.value : 5;
+    const fixed: string[] = [];
+    const thug2Ranges: [number, qb.Struct][] = [];
+    for (const [name, value] of t.file.globals) {
+        if (isStatRange(value)) thug2Ranges.push([name.value, value]);
+        if (name.value === qb.checksum("skater_physics") && value instanceof qb.Struct)
+            for (const [k, v] of value.entries) if (k !== null && isStatRange(v)) thug2Ranges.push([k.value, v]);
+    }
+    const seen = new Set<number>();
+    for (const [name, range] of thug2Ranges) {
+        if (seen.has(name) || g.byName.has(name)) continue;
+        seen.add(name);
+        const statName = range.entries.find(([k, x]) => k === null && x instanceof qb.Name)?.[1];
+        const index = statName instanceof qb.Name ? t.byName.get(statName.value) : undefined;
+        if (typeof index !== "number") continue;
+        const thug2Name = thug2Stat.get(index);
+        const careers = careerStat.get(index);
+        if (thug2Name !== undefined && careers !== undefined && careers.startsWith(thug2Name)) continue; // (same stat)
+        const value = NEUTRAL_FACTORS.has(name) ? 1 : rangeAt(range, defaultStat);
+        const fixedRange = new qb.Struct([
+            [null, new qb.Vector("pair", [value, value])],
+            [null, index],
+            ...range.entries
+                .filter(([k]) => k !== null)
+                .map(([k, v]) => [k, resolved(v, t, qb.nameText(name, t.file.names))] as qb.Entry),
+        ]);
+        entries.push([new qb.Name(name), fixedRange]);
+        fixed.push(t.file.names.get(name) ?? qb.nameText(name, t.file.names));
+    }
+    const names = new Map([...t.file.names, ...g.file.names]);
+    const ns = qb.toNs(new qb.Struct(entries), names, 2).trimStart();
+    return { ns, values: entries.length, statIndex, fixed };
+}

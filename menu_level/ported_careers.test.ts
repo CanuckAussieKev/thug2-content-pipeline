@@ -629,3 +629,25 @@ test("music: the career's playlist in its entry, as THUG2's playlist_tracks (rou
     assert.doesNotMatch(careersGlobal([CAREER]), / music=/);
     assert.doesNotMatch(careersGlobal([{ ...CAREER, music: [] }]), / music=/);
 });
+
+test("careersGlobal: a career's own stats - its start, its stats screen's rows (stat_names, each with its index)", () => {
+    const career: Career = {
+        ...CAREER,
+        stats: {
+            start: { air: 5, hangtime: 4 },
+            points_available: 0,
+            names: [
+                { name: "air", label: "Air", description: "Your jump height" },
+                { name: "hangtime", label: "Hangtime" },
+            ],
+        },
+    };
+    const global = careersGlobal([career]);
+    assert.match(global, / stats=\{air=5 hangtime=4 points_available=0\}/);
+    // (no physics profile read: no index known - -1)
+    assert.match(
+        global,
+        / stat_names=\[\{name=air string="Air" description="Your jump height" stat_index=-1\} \{name=hangtime string="Hangtime" description="" stat_index=-1\}\]/,
+    );
+    assert.ok(!careersGlobal([CAREER]).includes("stat_names"));
+});
