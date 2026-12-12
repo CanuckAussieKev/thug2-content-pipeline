@@ -18,6 +18,7 @@ import * as path from "node:path";
 import * as portedLevels from "thug2-level-converter-core/level_port/ported_levels.ts";
 import { exitWith } from "thug2-level-converter-core/lib/cli.ts";
 import { countOf, replaceFirst } from "./level_select.ts";
+import { picturesFolder } from "./ported_career_hud.ts";
 
 export const CAREERS_FOLDER = "careers";
 export const GAME_MODES_QB = "scripts\\gamemodes\\gamemode.qb";
@@ -97,6 +98,10 @@ export interface Career {
     // ported_career::open_goal_tiers); a tier that isn't `spendable` gives its goals' points to the won count only (the
     // total goal points), not to the points that buy levels. A career without them has only main goals.
     goal_tiers?: GoalTier[];
+    // (round GOALTRICKS 2) the tricks the career brings that its goals ask the player to have mapped and THUG2 has no
+    // version of (their structures' names, e.g. thps4_Trick_JudoMadonna): while the career runs, Edit Tricks lists each
+    // one loaded with its level in the list of its kind (the engine's GetConfigurableTricksFromType).
+    tricks?: string[];
     levels: CareerLevel[];
     left_out: { what: string; reason: string; source: string }[];
 }
@@ -181,6 +186,7 @@ function checkCareer(career: Career, file: string): void {
                 bad(`music: ${song.path} has no title`);
         }
     }
+    for (const trick of career.tricks ?? []) if (!NAME.test(trick)) bad(`tricks: "${trick}" isn't a trick's name`);
     for (const tier of career.goal_tiers ?? []) {
         if (!NAME.test(tier.flag)) bad(`goal_tiers: "${tier.flag}" isn't a goal flag`);
         if (typeof tier.title !== "string" || !tier.title) bad(`goal_tiers: ${tier.flag} has no title`);
@@ -309,10 +315,15 @@ export function careersGlobal(careers: readonly Career[]): string {
                   .map((t) => `{flag=${t.flag} title=${quoted(t.title)} spendable=${t.spendable ? 1 : 0}}`)
                   .join(" ")}]`
             : "";
+        // (round GOALTRICKS 2: tricks - the career's brought tricks Edit Tricks lists while it runs)
+        const tricks = career.tricks?.length ? ` tricks=[${career.tricks.join(" ")}]` : "";
         const walking = walks(career) ? "" : " walking=0";
         const pauseMusic = pauseResumesMusic(career) ? " pause_resumes_music=1" : "";
+        // (round GOALTRICKS 2: pictures - the career's own screen pictures' folder under images\, ported_career_hud.ts)
+        const pictureFolder = picturesFolder(career.game);
+        const pictures = pictureFolder === undefined ? "" : ` pictures=${quoted(pictureFolder)}`;
         lines.push(
-            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${cash}${prefix}${music}${tiers}${walking}${pauseMusic} levels=[`,
+            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${cash}${prefix}${music}${tiers}${walking}${pauseMusic}${pictures}${tricks} levels=[`,
         );
         for (const level of career.levels) {
             const extra = [
