@@ -155,15 +155,17 @@ export function thps4File(data: string, file: string): string | null {
     const wanted = `${parts.at(-1)!.replace(/\.ska$/i, "")}ska.dat`.toLowerCase();
     const dir = findCaseless(data, ...parts.slice(0, -1));
     if (dir === null) return null;
-    // (THPS4's data also has clips under their own name: anims\skater_specials\OneFootBluntKickFlip_Init.ska beside
-    // the <name>ska.dat files)
+    // THPS4's data names a clip <name>ska.dat (1,648 of its 1,717) or <name>.ska (19), each cut to at most 30
+    // characters (50 are cut: OneFootBluntKickFlip_Outska.d, Ped_PNT_CrouchStrokeFromCrouch) - a file whose name is
+    // a form's first 29 or more characters (or all of it) is the clip - the THPS4 converter's findModelFile rule
+    // (DISC_NAME_LIMIT 29); all 1,589 clips allanims.qb names are found.
     const plain = `${parts.at(-1)!.replace(/\.ska$/i, "")}.ska`.toLowerCase();
     let best: string | null = null;
     for (const e of fs.readdirSync(dir)) {
         const have = e.toLowerCase();
         if (have === wanted || have === plain) return path.join(dir, e);
-        if (wanted.startsWith(have) && have.length >= wanted.length - 2 && (best === null || e.length > best.length))
-            best = e;
+        const cut = [wanted, plain].some((form) => form.startsWith(have) && have.length >= Math.min(form.length, 29));
+        if (cut && (best === null || e.length > best.length)) best = e;
     }
     return best === null ? null : path.join(dir, best);
 }
