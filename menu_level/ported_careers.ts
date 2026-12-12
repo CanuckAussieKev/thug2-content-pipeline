@@ -1362,7 +1362,139 @@ export function addToClassicMenu(text: string, careers: readonly Career[]): stri
         exitWith("classic_mode_menu.qb: PlayClassicIntroCameras' SkaterCamAnimFinished not found once");
     const at = cameraAt[0]!;
     text = text.slice(0, at.index) + introCameraEnd(at[1]!) + text.slice(at.index + at[0].length);
-    return addIntroFrames(text);
+    return addIntroFrames(addIntroScripts(text));
+}
+
+// The scripts a ported career's goals run around their intro / end-of-run cameras (round THPS3GOALS: THPS3's GameStart
+// and EndGame run its goal parameters' Goal_Start_Script, Goal_Scripted<n>_Start_Script... there - they set the level up
+// for the camera; the converter puts them on the goals, thps3_career.ts GOAL_SCRIPTS): a goal's `view_goals_scripts`
+// (the run's start) or `view_goals_complete_scripts` (its end - classic_mode_end_run's show_beaten=1), each
+// {listed_start listed_end always_start always_end}. classic_mode_process_intro_cameras puts the phase's on the goal's
+// entry (goal_scripts); PlayClassicIntroCameras runs always_start as it comes to the goal, listed_start once the goal's
+// camera has started, listed_end when the goal has been shown, always_end after it - the listed ones only for a goal it
+// shows. The pause menu's VIEW GOAL CAMERAS (classic_mode_view_goal_cameras, mid-run) runs none. A goal without them -
+// THUG2's own classic goals - runs nothing.
+const INTRO_SCRIPT_HELPER = `script ported_career_intro_script {
+    if (<slot> = listed_start) {
+        if GotParam listed_start {
+            <listed_start>
+        }
+    }
+    if (<slot> = listed_end) {
+        if GotParam listed_end {
+            <listed_end>
+        }
+    }
+    if (<slot> = always_start) {
+        if GotParam always_start {
+            <always_start>
+        }
+    }
+    if (<slot> = always_end) {
+        if GotParam always_end {
+            <always_end>
+        }
+    }
+}
+`;
+const VIEW_CAMERAS_HEAD = "script classic_mode_view_goal_cameras {\n";
+const VIEW_CAMERAS_PROCESS = /^( +)classic_mode_process_intro_cameras *\n/gm;
+const INTRO_STYLE = /^( +)style = classic_goal_intro_style *\n/gm;
+const INTRO_ELEMENT_TIMER = /^( +)timer=<timer> *\n/gm;
+const INTRO_SHOW = /^( +)if \(\(\(<GoalList> \[<index>\]\)\.show\) = 1\) \{ *\n/gm;
+const INTRO_PANEL = /^( +)spawnscript display_classic_goal_intro_panel /gm;
+const INTRO_NEXT = /^( +)<index> = \(<index> \+ 1\) *\n/gm;
+const PLAY_INTRO_HEAD = "script PlayClassicIntroCameras {\n";
+const introScript = (indent: string, slot: string): string =>
+    `${indent}ported_career_intro_script slot=${slot} {((<GoalList> [<index>]).goal_scripts)}\n`;
+
+// `script <name> ...` up to the next script: [start, end] in text (exactly one).
+function scriptSpan(text: string, head: string, what: string): [number, number] {
+    const start = text.indexOf(head);
+    if (start < 0 || text.indexOf(head, start + 1) >= 0) exitWith(`classic_mode_menu.qb: ${what} not found once`);
+    const end = text.indexOf("\nscript ", start + 1);
+    return [start, end < 0 ? text.length : end + 1];
+}
+
+// Each match of `rx` in text[span] (exactly one): the edit's result.
+function editOnce(
+    text: string,
+    [start, end]: [number, number],
+    rx: RegExp,
+    what: string,
+    edit: (m: RegExpExecArray) => string,
+): string {
+    const body = text.slice(start, end);
+    const at = [...body.matchAll(rx)];
+    if (at.length !== 1) exitWith(`classic_mode_menu.qb: ${what} not found once`);
+    const m = at[0]! as RegExpExecArray;
+    return (
+        text.slice(0, start) + body.slice(0, m.index) + edit(m) + body.slice(m.index + m[0].length) + text.slice(end)
+    );
+}
+
+function addIntroScripts(text: string): string {
+    // (the pause menu's goal cameras: none)
+    text = editOnce(
+        text,
+        scriptSpan(text, VIEW_CAMERAS_HEAD, "classic_mode_view_goal_cameras"),
+        VIEW_CAMERAS_PROCESS,
+        "classic_mode_view_goal_cameras' classic_mode_process_intro_cameras",
+        (m) => `${m[1]!}classic_mode_process_intro_cameras no_goal_scripts\n`,
+    );
+    // (each goal's entry: its scripts of the phase)
+    text = editOnce(
+        text,
+        scriptSpan(text, PROCESS_INTRO_ANCHOR, "classic_mode_process_intro_cameras"),
+        INTRO_GOAL_PARAMS,
+        "classic_mode_process_intro_cameras' goal parameters",
+        (m) =>
+            `${m[1]!}RemoveParameter view_goals_scripts\n${m[1]!}RemoveParameter view_goals_complete_scripts\n${m[0]}`,
+    );
+    text = editOnce(
+        text,
+        scriptSpan(text, PROCESS_INTRO_ANCHOR, "classic_mode_process_intro_cameras"),
+        INTRO_STYLE,
+        "classic_mode_process_intro_cameras' style",
+        (m) => {
+            const i = m[1]!;
+            return (
+                `${i}goal_scripts = {}\n${i}if ! GotParam no_goal_scripts {\n${i}    if (<show_beaten> = 1) {\n` +
+                `${i}        if GotParam view_goals_complete_scripts {\n${i}            goal_scripts = <view_goals_complete_scripts>\n${i}        }\n` +
+                `${i}    } else {\n${i}        if GotParam view_goals_scripts {\n${i}            goal_scripts = <view_goals_scripts>\n${i}        }\n` +
+                `${i}    }\n${i}}\n${m[0]}`
+            );
+        },
+    );
+    text = editOnce(
+        text,
+        scriptSpan(text, PROCESS_INTRO_ANCHOR, "classic_mode_process_intro_cameras"),
+        INTRO_ELEMENT_TIMER,
+        "classic_mode_process_intro_cameras' timer=<timer>",
+        (m) => `${m[0]}${m[1]!}goal_scripts=<goal_scripts>\n`,
+    );
+    // (the intro: run them)
+    const play = (): [number, number] => scriptSpan(text, PLAY_INTRO_HEAD, "PlayClassicIntroCameras");
+    text = editOnce(
+        text,
+        play(),
+        INTRO_SHOW,
+        "PlayClassicIntroCameras' show",
+        (m) => introScript(m[1]!, "always_start") + m[0],
+    );
+    text = editOnce(
+        text,
+        play(),
+        INTRO_PANEL,
+        "PlayClassicIntroCameras' display_classic_goal_intro_panel",
+        (m) => introScript(m[1]!, "listed_start") + m[0],
+    );
+    text = editOnce(text, play(), INTRO_NEXT, "PlayClassicIntroCameras' next goal", (m) => {
+        const i = m[1]!;
+        return `${i}if (<skip_me> = 0) {\n${introScript(`${i}    `, "listed_end")}${i}}\n${introScript(i, "always_end")}${m[0]}`;
+    });
+    const [start] = play();
+    return text.slice(0, start) + INTRO_SCRIPT_HELPER + text.slice(start);
 }
 
 // INTRO_GOAL_PARAMS / INTRO_TIMER in classic_mode_process_intro_cameras: the parameter cleared before each goal's are

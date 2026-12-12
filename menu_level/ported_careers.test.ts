@@ -105,7 +105,17 @@ script gamemode_end_run_maybe_save {
     if ScreenElementExists id=current_menu_anchor {
     } 
 }
+script classic_mode_view_goal_cameras {
+    classic_mode_process_intro_cameras 
+}
 script PlayClassicIntroCameras {
+        while {
+            if (((<GoalList> [<index>]).show) = 1) {
+                skip_me = 0 
+            } 
+            if (<skip_me> = 0) {
+                spawnscript display_classic_goal_intro_panel params={goal_name=((<GoalList> [<index>]).view_goals_text) 
+                } 
                 while {
                     if classic_intro_root:GetSingleTag pressed_x {
                         break 
@@ -115,6 +125,9 @@ script PlayClassicIntroCameras {
                     } 
                     wait 1 gameframes 
                 } 
+            } 
+            <index> = (<index> + 1) 
+        } <array_size> 
 }
 script CheckClassicAdvancementStatus {
     if ! GameModeEquals is_classic {
@@ -128,6 +141,10 @@ script classic_mode_process_intro_cameras {show_beaten = 0
         show = 0 
         timer = 180 
         style = classic_goal_intro_style 
+        SetArrayElement ArrayName=GoalList index=<index> newvalue={(<GoalList> [<index>]) 
+            timer=<timer> 
+            style=<style> 
+        } 
     } repeat <array_size> 
 } 
 `;
@@ -643,4 +660,37 @@ test("tricks: the career's brought tricks Edit Tricks lists while it runs (round
     );
     assert.doesNotMatch(careersGlobal([CAREER]), / tricks=/);
     assert.doesNotMatch(careersGlobal([{ ...CAREER, tricks: [] }]), / tricks=/);
+});
+
+test("the classic intro runs a goal's scripts around its camera (THPS3GOALS)", () => {
+    const text = addToClassicMenu(CLASSIC, [CAREER]);
+    assert.ok(text.includes("    classic_mode_process_intro_cameras no_goal_scripts\n"));
+    assert.ok(
+        text.includes(
+            "        RemoveParameter view_goals_scripts\n        RemoveParameter view_goals_complete_scripts\n",
+        ),
+    );
+    assert.ok(text.includes("            goal_scripts = <view_goals_complete_scripts>\n"));
+    assert.ok(text.includes("            timer=<timer> \n            goal_scripts=<goal_scripts>\n"));
+    const slot = (s: string, indent: string): string =>
+        `${indent}ported_career_intro_script slot=${s} {((<GoalList> [<index>]).goal_scripts)}\n`;
+    assert.ok(
+        text.includes(slot("always_start", "            ") + "            if (((<GoalList> [<index>]).show) = 1) {"),
+    );
+    assert.ok(
+        text.includes(
+            slot("listed_start", "                ") + "                spawnscript display_classic_goal_intro_panel",
+        ),
+    );
+    assert.ok(
+        text.includes(
+            "            if (<skip_me> = 0) {\n" +
+                slot("listed_end", "                ") +
+                "            }\n" +
+                slot("always_end", "            ") +
+                "            <index> = (<index> + 1) \n",
+        ),
+    );
+    assert.ok(text.indexOf("script ported_career_intro_script {") < text.indexOf("script PlayClassicIntroCameras {"));
+    assert.equal(addToClassicMenu(CLASSIC, []), CLASSIC);
 });
