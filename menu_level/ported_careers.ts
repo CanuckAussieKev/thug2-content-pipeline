@@ -69,6 +69,8 @@ export interface Career {
     id: string;
     title: string;
     game: string;
+    // The source game's release year when GAME_RELEASE_YEAR doesn't know the game.
+    released?: number;
     points: { kind: "goal_points"; per_goal: number } | { kind: "none" };
     flow?: "career" | "classic";
     // (round C3STATS) the career's own skater stats: put on the skater while it runs (THUG2's put aside), saved with
@@ -1476,17 +1478,43 @@ script newfe_ported_career_begin {
 }
 ` + CAREER_START_SCRIPTS;
 
+// The year each source game came out - a fact of the game: the CAREER menu lists the ported careers by it (after
+// THUG2's own modes and the EXTRAS divider). A career may carry its own `released`.
+export const GAME_RELEASE_YEAR: Readonly<Record<string, number>> = {
+    THPS1: 1999,
+    THPS2: 2000,
+    THPS3: 2001,
+    THPS4: 2002,
+    THUG1: 2003,
+    THUG2: 2004,
+    THAW: 2006,
+    THP8: 2007,
+    THPG: 2008,
+};
+
+export function releaseYear(career: Career): number {
+    const year = career.released ?? GAME_RELEASE_YEAR[career.game.toUpperCase()];
+    if (year === undefined) exitWith(`career ${career.id}: no release year for the game "${career.game}"`);
+    return year;
+}
+
 export function addToFrontEnd(text: string, careers: readonly Career[]): string {
     if (!careers.length) return text;
+    const divider = '    add_roundbar_menu_item text="EXTRAS" id=menu_newfe_extras not_focusable\n';
     const story = '    add_roundbar_menu_item text="THUG STORY" id=menu_newfe_thugstory not_focusable\n';
-    if (countOf(text, story) !== 1) exitWith("front end: newfe_career_menu's THUG STORY not found once");
-    const items = careers
-        .map(
-            (c) =>
-                `    add_roundbar_menu_item text=${quoted(c.title)} id=menu_newfe_career_${c.id} ` +
-                `pad_choose_script=newfe_ported_career_open pad_choose_params={career=${c.id}}\n`,
-        )
-        .join("");
-    text = replaceFirst(text, story, story + items);
+    if (countOf(text, divider + story) !== 1) exitWith("front end: newfe_career_menu's EXTRAS and THUG STORY not found once");
+    // (THUG1's own story, "coming soon", stands in THUG1's place until a THUG1 career is ported)
+    const entries = careers.map((c) => ({
+        year: releaseYear(c),
+        line:
+            `    add_roundbar_menu_item text=${quoted(c.title)} id=menu_newfe_career_${c.id} ` +
+            `pad_choose_script=newfe_ported_career_open pad_choose_params={career=${c.id}}\n`,
+    }));
+    if (!careers.some((c) => c.game.toUpperCase() === "THUG1")) {
+        entries.push({ year: GAME_RELEASE_YEAR.THUG1!, line: story });
+    }
+    // (stable: the same year keeps the staging folders' order; the placeholder goes after the careers of its year)
+    entries.sort((a, b) => a.year - b.year);
+    text = replaceFirst(text, divider + story, divider + entries.map((e) => e.line).join(""));
     return beforeRegister(text, MENU_SCRIPTS);
 }
