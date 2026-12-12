@@ -573,7 +573,7 @@ test("music: the career's playlist in its entry, as THUG2's playlist_tracks (rou
     };
     assert.match(
         careersGlobal([music]),
-        / music=\[\{band="AC\/DC" track_title="TNT" genre=-1 path="music\\thps4_acdc"\} \{band="De La Soul" track_title="Oodles of O's" genre=-1 path="music\\thps4_delasoul"\}\] levels=\[/,
+        / music=\[\{band="AC\/DC" track_title="TNT" genre=-1 path="music\\thps4_acdc"\} \{band="De La Soul" track_title="Oodles of O's" genre=-1 path="music\\thps4_delasoul"\}\] walking=0 levels=\[/,
     );
     assert.doesNotMatch(careersGlobal([CAREER]), /music=/);
     assert.doesNotMatch(careersGlobal([{ ...CAREER, music: [] }]), /music=/);
