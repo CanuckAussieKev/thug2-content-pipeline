@@ -744,17 +744,18 @@ const NEW_FRONTEND_MAIN_SCRIPTS = `script newfe_main_menu_items {
 script newfe_career_menu {
     make_new_roundbar_menu title="CAREER" pos=(130.0, 100.0) spacing=6 pad_back_script=generic_menu_pad_back pad_back_params={callback=create_main_menu} vmenu_id=newfe_career_vmenu
     add_roundbar_menu_item {
-        text="STORY MODE"
-        id=menu_career
-        pad_choose_script=gamemode_options_menu_exit
-        pad_choose_params={new_menu_script=create_gamemode_options_menu change_gamemode=change_gamemode_career}
-    }
-    add_roundbar_menu_item {
         text="CLASSIC MODE"
         id=menu_classic
         pad_choose_script=gamemode_options_menu_exit
         pad_choose_params={new_menu_script=create_gamemode_options_menu change_gamemode=change_gamemode_classic}
     }
+    add_roundbar_menu_item {
+        text="STORY MODE"
+        id=menu_career
+        pad_choose_script=gamemode_options_menu_exit
+        pad_choose_params={new_menu_script=create_gamemode_options_menu change_gamemode=change_gamemode_career}
+    }
+    add_roundbar_menu_item text="EXTRAS" id=menu_newfe_extras not_focusable
     add_roundbar_menu_item text="THUG STORY" id=menu_newfe_thugstory not_focusable
     roundbar_menu_finish build_pause_parts=0
 }

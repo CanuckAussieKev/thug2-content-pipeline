@@ -133,6 +133,7 @@ script classic_mode_process_intro_cameras {show_beaten = 0
 `;
 
 const FRONT_END = `script newfe_career_menu {
+    add_roundbar_menu_item text="EXTRAS" id=menu_newfe_extras not_focusable
     add_roundbar_menu_item text="THUG STORY" id=menu_newfe_thugstory not_focusable
 }
 `;
@@ -262,9 +263,14 @@ test("game modes: the entries, mode_portedcareer from mode_career, mode_portedcl
     assert.match(text, /mode_career = \{\n {4}name=career \n {4}is_career=1 /);
 });
 
-test("front end: an item per career after THUG STORY", () => {
-    const text = addToFrontEnd(FRONT_END, [CAREER]);
-    assert.match(text, /THUG STORY.*\n {4}add_roundbar_menu_item text="THPS4 CAREER" id=menu_newfe_career_thps4 /);
+test("front end: the careers after the EXTRAS divider, in the source games' release order", () => {
+    const early = { ...CAREER, id: "thps3", title: "THPS3 CAREER", game: "THPS3" };
+    const text = addToFrontEnd(FRONT_END, [CAREER, early]);
+    const at = (s: string) => text.indexOf(s);
+    assert.ok(at("menu_newfe_extras") < at("menu_newfe_career_thps3"));
+    assert.ok(at("menu_newfe_career_thps3") < at("menu_newfe_career_thps4"));
+    assert.ok(at("menu_newfe_career_thps4") < at("menu_newfe_thugstory"));
+    assert.throws(() => addToFrontEnd(FRONT_END, [{ ...CAREER, game: "NOPE" }]));
     assert.doesNotMatch(text, /script newfe_ported_career_menu \{/);
 });
 
