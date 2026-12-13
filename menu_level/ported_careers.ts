@@ -108,8 +108,34 @@ export interface Career {
     // version of (their structures' names, e.g. thps4_Trick_JudoMadonna): while the career runs, Edit Tricks lists each
     // one loaded with its level in the list of its kind (the engine's GetConfigurableTricksFromType).
     tricks?: string[];
+    // (round CAREERPROFILE) the career's own skater profile's defaults: a career's skater profile is its own (the
+    // engine's src/game/skate/career_profile.h - every skater's looks and info, the skater chosen, the custom graphic),
+    // made at the career's first start from the game's new skaters with these over them, saved with its progress, put
+    // back when it ends. A career without them starts from the game's new skaters as they are.
+    skater_profile?: CareerSkaterProfile;
     levels: CareerLevel[];
     left_out: { what: string; reason: string; source: string }[];
+}
+
+// (round CAREERPROFILE) What a new career's skater profile starts with, over the game's new skaters (each THUG2 skater
+// template as the game makes it new - its master_skater_list entry). The converter fills it from the source game's data;
+// every part is optional.
+export interface CareerSkaterProfile {
+    // the skater chosen at the career's start: a THUG2 skater template's name (master_skater_list `name`, e.g. "hawk")
+    skater?: string;
+    // every skater's key map, whole - the profile's trick_mapping: key combo -> trick (THUG2's form, as its
+    // default_trick_mapping global CustomTricks: { "Air_SquareU": "Trick_Kickflip", ... })
+    trick_mapping?: Record<string, string>;
+    // every skater's special slots, in order (the slots past the list emptied) - the profile's specials
+    specials?: CareerSpecialSlot[];
+    // one skater's own (a template's name -> its key map / specials), over the two above: the source game's pros' own
+    skaters?: Record<string, { trick_mapping?: Record<string, string>; specials?: CareerSpecialSlot[] }>;
+    source?: string;
+}
+
+export interface CareerSpecialSlot {
+    trickslot: string; // the key combo (SpAir_U_D_Circle...)
+    trickname: string; // the trick
 }
 
 export interface GoalTier {
@@ -215,6 +241,7 @@ function checkCareer(career: Career, file: string): void {
         }
     }
     for (const trick of career.tricks ?? []) if (!NAME.test(trick)) bad(`tricks: "${trick}" isn't a trick's name`);
+    if (career.skater_profile !== undefined) checkSkaterProfile(career.skater_profile, bad);
     for (const tier of career.goal_tiers ?? []) {
         if (!NAME.test(tier.flag)) bad(`goal_tiers: "${tier.flag}" isn't a goal flag`);
         if (typeof tier.title !== "string" || !tier.title) bad(`goal_tiers: ${tier.flag} has no title`);
@@ -353,6 +380,58 @@ export const walks = (career: Career): boolean => !GAMES_WITHOUT_WALKING.has(car
 export const GAMES_WITHOUT_STICKER_SLAP: ReadonlySet<string> = new Set(["THPS2", "THPS3", "THPS4"]);
 export const slapsStickers = (career: Career): boolean => !GAMES_WITHOUT_STICKER_SLAP.has(career.game.toUpperCase());
 
+const MAX_SPECIAL_SLOTS = 10; // (a profile's specials: master_skater_list's ten slots)
+function checkBindings(
+    where: string,
+    bindings: { trick_mapping?: Record<string, string>; specials?: CareerSpecialSlot[] },
+    bad: (why: string) => never,
+): void {
+    for (const [combo, trick] of Object.entries(bindings.trick_mapping ?? {}))
+        if (!NAME.test(combo) || !NAME.test(trick))
+            bad(`${where}.trick_mapping: "${combo}" -> "${trick}" isn't a key combo and trick`);
+    const specials = bindings.specials ?? [];
+    if (specials.length > MAX_SPECIAL_SLOTS)
+        bad(`${where}.specials: ${specials.length} slots (a profile has ${MAX_SPECIAL_SLOTS})`);
+    for (const slot of specials)
+        if (!NAME.test(slot.trickslot) || !NAME.test(slot.trickname))
+            bad(`${where}.specials: "${slot.trickslot}" -> "${slot.trickname}" isn't a key combo and trick`);
+}
+function checkSkaterProfile(profile: CareerSkaterProfile, bad: (why: string) => never): void {
+    if (profile.skater !== undefined && !NAME.test(profile.skater))
+        bad(`skater_profile.skater "${profile.skater}" isn't a name`);
+    checkBindings("skater_profile", profile, bad);
+    for (const [skater, own] of Object.entries(profile.skaters ?? {})) {
+        if (!NAME.test(skater)) bad(`skater_profile.skaters: "${skater}" isn't a skater's name`);
+        checkBindings(`skater_profile.skaters.${skater}`, own, bad);
+    }
+}
+
+// (round CAREERPROFILE) The career entry's `skater_profile={...}` (the engine's career_profile.h apply_defaults reads it).
+function bindingsText(bindings: { trick_mapping?: Record<string, string>; specials?: CareerSpecialSlot[] }): string {
+    const parts: string[] = [];
+    if (bindings.trick_mapping !== undefined)
+        parts.push(
+            `trick_mapping={${Object.entries(bindings.trick_mapping)
+                .map(([combo, trick]) => `${combo}=${trick}`)
+                .join(" ")}}`,
+        );
+    if (bindings.specials !== undefined)
+        parts.push(
+            `specials=[${bindings.specials.map((s) => `{trickslot=${s.trickslot} trickname=${s.trickname}}`).join(" ")}]`,
+        );
+    return parts.join(" ");
+}
+export function skaterProfileText(profile: CareerSkaterProfile | undefined): string {
+    if (profile === undefined) return "";
+    const parts: string[] = [];
+    if (profile.skater !== undefined) parts.push(`skater=${profile.skater}`);
+    const shared = bindingsText(profile);
+    if (shared) parts.push(shared);
+    const own = Object.entries(profile.skaters ?? {});
+    if (own.length) parts.push(`skaters={${own.map(([skater, b]) => `${skater}={${bindingsText(b)}}`).join(" ")}}`);
+    return ` skater_profile={${parts.join(" ")}}`;
+}
+
 // (round MUSICPAUSE) The source games whose pause menu let the music play on as it was left, whatever had paused it
 // before: THPS3's ways out of the pause menu (scripts/game.qb do_backend_continue, Paused_menu_backevent,
 // front_end_set_inactive) all run UnPauseMusicAndStreams; THPS4's exit_pause_menu (scripts/gamemenu.qb) runs PauseMusic 0
@@ -418,6 +497,7 @@ export function careersGlobal(careers: readonly Career[]): string {
             : "";
         // (round GOALTRICKS 2: tricks - the career's brought tricks Edit Tricks lists while it runs)
         const tricks = career.tricks?.length ? ` tricks=[${career.tricks.join(" ")}]` : "";
+        const skaterProfile = skaterProfileText(career.skater_profile);
         const walking = walks(career) ? "" : " walking=0";
         const stickerSlap = slapsStickers(career) ? "" : " sticker_slap=0";
         const pauseMusic = pauseResumesMusic(career) ? " pause_resumes_music=1" : "";
@@ -425,7 +505,7 @@ export function careersGlobal(careers: readonly Career[]): string {
         const pictureFolder = picturesFolder(career.game);
         const pictures = pictureFolder === undefined ? "" : ` pictures=${quoted(pictureFolder)}`;
         lines.push(
-            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${music}${tiers}${walking}${stickerSlap}${pauseMusic}${pictures}${tricks} levels=[`,
+            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${music}${tiers}${walking}${stickerSlap}${pauseMusic}${pictures}${tricks}${skaterProfile} levels=[`,
         );
         for (const level of career.levels) {
             const extra = [

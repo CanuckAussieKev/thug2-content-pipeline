@@ -187,6 +187,31 @@ test("Levels: the career .qb before preselect_random_parts, the goals dispatch b
     assert.match(global, /flag=ported_career_open_sf2 unlock=points points=8 goals=\[\]/);
 });
 
+test("a career's skater profile defaults: its entry's skater_profile, the skater chosen and key bindings (CAREERPROFILE)", () => {
+    const global = careersGlobal([
+        {
+            ...CAREER,
+            skater_profile: {
+                skater: "hawk",
+                trick_mapping: { Air_SquareU: "Trick_Kickflip", Air_CircleD: "Trick_Indy" },
+                specials: [{ trickslot: "SpAir_U_D_Circle", trickname: "Trick_McTwist" }],
+                skaters: {
+                    burnquist: { specials: [{ trickslot: "SpAir_R_D_Circle", trickname: "Trick_OneFootSmith" }] },
+                },
+            },
+        },
+    ]);
+    assert.ok(
+        global.includes(
+            "skater_profile={skater=hawk trick_mapping={Air_SquareU=Trick_Kickflip Air_CircleD=Trick_Indy} " +
+                "specials=[{trickslot=SpAir_U_D_Circle trickname=Trick_McTwist}] " +
+                "skaters={burnquist={specials=[{trickslot=SpAir_R_D_Circle trickname=Trick_OneFootSmith}]}}}",
+        ),
+    );
+    // (none: nothing written - the game's new skaters as they are)
+    assert.ok(!careersGlobal([CAREER]).includes("skater_profile"));
+});
+
 test("goal tiers: the career's entry carries them in order; the won goal's points spendable or only counted (round PROGOALS)", () => {
     const tiers = [
         { flag: "pro_specific_challenge", title: "PRO GOALS", spendable: false },
