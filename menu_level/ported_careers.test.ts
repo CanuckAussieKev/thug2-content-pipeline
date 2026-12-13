@@ -470,6 +470,8 @@ test("a competition goal's own steps run where THUG2's competition reaches them 
     );
     const first = script("ported_career_comp_first_heat");
     assert.ok(first.indexOf("intro") < first.indexOf("heat_start"));
+    // (GameFlow_StartRun's camera stop and KillMessages before the heat's start)
+    assert.ok(first.indexOf("KillSkaterCamAnim all\n    kill_panel_messages\n") < first.indexOf("heat_start"));
     assert.ok(
         first.includes("    if (ported_career_comp_intro_due = 1) {\n        change ported_career_comp_intro_due=0\n"),
     );

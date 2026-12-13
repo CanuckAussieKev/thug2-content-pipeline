@@ -13,7 +13,8 @@
 //               straight to its first heat's start, as THUG2's classic retry skips the run's intro
 //   heat_start  each heat's start (GameFlow_StartRun: StartCompetitionRun, the wait at the start - "First Run",
 //               X to go on -, then ResetSkaters): THUG2's activate (the first heat) and the next heat in
-//               goal_comp_expire2, the camera's animation stopped first (GameFlow_StartRun's PlaySkaterCamAnim stop),
+//               goal_comp_expire2, the camera's animation and the messages stopped first (GameFlow_StartRun's PlaySkaterCamAnim stop
+//               and KillMessages - the intro's "Competition Rules" title is held until taken away),
 //               the competition's clock stopped meanwhile, the pause menu closed off (THPS3's
 //               DisablePause) and the skater's input given back after the reset (THPS3's skater reset, 0x0049BEE0,
 //               enables it: 0x0049BA30(1, 1) - no script of THPS3's does)
@@ -67,6 +68,7 @@ script ${FIRST_HEAT_SCRIPT} {
         change ${INTRO_DUE_GLOBAL}=0
 ${stepRun("intro", "        ")}    }
     KillSkaterCamAnim all
+    kill_panel_messages
 ${stepRun("heat_start", "    ")}    ResetSkaters node_name=<restart_node>
     EnablePlayerInput
     restore_start_key_binding
@@ -146,7 +148,7 @@ export function addCompSteps(text: string): string {
             NEXT_RUN,
             1,
             (m) =>
-                `${m[0]}${m[1]}if GotParam comp_steps {\n${m[1]}    kill_start_key_binding\n${m[1]}    KillSkaterCamAnim all\n` +
+                `${m[0]}${m[1]}if GotParam comp_steps {\n${m[1]}    kill_start_key_binding\n${m[1]}    KillSkaterCamAnim all\n${m[1]}    kill_panel_messages\n` +
                 `${indented(stepRun("heat_start", "    "), m[1]!)}` +
                 `${m[1]}    ResetSkaters node_name=<restart_node>\n${m[1]}    EnablePlayerInput\n` +
                 `${m[1]}    restore_start_key_binding\n${m[1]}}\n`,
