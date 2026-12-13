@@ -341,6 +341,13 @@ export function addMoves(
             scriptNames = sourceScriptNames(scripts);
             set = buildTrickSet(career.id, scripts, game, compileScripts, refusedCommands(scriptNames));
             careerTricks.set(career, set);
+            if (career.skater_profile !== undefined) {
+                const foreign = foreignBindings(career.skater_profile, set.fields);
+                if (foreign.length)
+                    exitWith(
+                        `career ${career.id}: its skater_profile binds tricks its game's trick set hasn't: ${foreign.join(", ")}`,
+                    );
+            }
             const c = set.counts;
             report.push(
                 `career ${career.id}: its game's tricks - ${c.tricks} tricks, ${c.lists} trick lists, ${c.keyMaps} key maps, ` +
@@ -515,6 +522,25 @@ function checkBindings(
     for (const slot of specials)
         if (!NAME.test(slot.trickslot) || !NAME.test(slot.trickname))
             bad(`${where}.specials: "${slot.trickslot}" -> "${slot.trickname}" isn't a key combo and trick`);
+}
+// (round SPECIALS) Every binding of a career's skater_profile whose trick isn't in its trick set (`fields`, by checksum):
+// "<where> <key combo> -> <trick>". The engine keeps a career's bindings to its set's tricks (career_profile.h
+// keep_to_career_tricks gives such a binding the default of its key / slot - these defaults), so they must all be in it.
+export function foreignBindings(profile: CareerSkaterProfile, fields: ReadonlyMap<number, unknown>): string[] {
+    const out: string[] = [];
+    const check = (
+        where: string,
+        bindings: { trick_mapping?: Record<string, string>; specials?: CareerSpecialSlot[] },
+    ) => {
+        for (const [combo, trick] of Object.entries(bindings.trick_mapping ?? {}))
+            if (!fields.has(qb.checksum(trick))) out.push(`${where} ${combo} -> ${trick}`);
+        for (const slot of bindings.specials ?? [])
+            if (slot.trickname !== "Unassigned" && !fields.has(qb.checksum(slot.trickname)))
+                out.push(`${where} ${slot.trickslot} -> ${slot.trickname}`);
+    };
+    check("skater_profile", profile);
+    for (const [skater, own] of Object.entries(profile.skaters ?? {})) check(`skater_profile.skaters.${skater}`, own);
+    return out;
 }
 function checkSkaterProfile(profile: CareerSkaterProfile, bad: (why: string) => never): void {
     if (profile.skater !== undefined && !NAME.test(profile.skater))

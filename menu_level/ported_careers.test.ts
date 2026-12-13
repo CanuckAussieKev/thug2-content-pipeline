@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import type { HudProfile } from "./ported_career_hud.ts";
 import {
     addCareerPauseExitMusic,
@@ -17,6 +18,7 @@ import {
     addToTimedScoreRun,
     type Career,
     careersGlobal,
+    foreignBindings,
     PAUSE_EXIT_MUSIC_SCRIPT,
     REPLAY_SCRIPTS,
     unlockText,
@@ -210,6 +212,28 @@ test("a career's skater profile defaults: its entry's skater_profile, the skater
     );
     // (none: nothing written - the game's new skaters as they are)
     assert.ok(!careersGlobal([CAREER]).includes("skater_profile"));
+});
+
+test("a career's default bindings must all name its trick set's tricks (SPECIALS)", () => {
+    const fields = new Map<number, unknown>(
+        ["Trick_Kickflip", "Trick_McTwist", "Trick_BarrelRoll"].map((n) => [qb.checksum(n), {}]),
+    );
+    const profile = {
+        trick_mapping: { Air_SquareL: "Trick_Kickflip", Air_CircleD: "Trick_DoubleFistin" },
+        specials: [
+            { trickslot: "SpAir_R_D_Circle", trickname: "Trick_McTwist" },
+            { trickslot: "Unassigned", trickname: "Unassigned" },
+        ],
+        skaters: { hawk: { specials: [{ trickslot: "SpAir_D_L_Circle", trickname: "Trick_BeaverBlast" }] } },
+    };
+    assert.deepEqual(foreignBindings(profile, fields), [
+        "skater_profile Air_CircleD -> Trick_DoubleFistin",
+        "skater_profile.skaters.hawk SpAir_D_L_Circle -> Trick_BeaverBlast",
+    ]);
+    assert.deepEqual(
+        foreignBindings({ specials: [{ trickslot: "SpAir_D_L_Square", trickname: "Trick_BarrelRoll" }] }, fields),
+        [],
+    );
 });
 
 test("goal tiers: the career's entry carries them in order; the won goal's points spendable or only counted (round PROGOALS)", () => {
