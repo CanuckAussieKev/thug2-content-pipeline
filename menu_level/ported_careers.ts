@@ -27,6 +27,7 @@ import {
     refusedCommands,
     thug2ScriptFiles,
 } from "./career_moves.ts";
+import { addCompetitionEnd, pauseEntryText } from "./career_pause.ts";
 import { careerPhysics, type PhysicsProfile, statIndexOf } from "./career_physics.ts";
 import { buildTrickSet, type TrickSet } from "./career_tricks.ts";
 import { countOf, replaceFirst } from "./level_select.ts";
@@ -75,6 +76,9 @@ export interface CareerLevel {
     career_qb?: string;
     career_nodes?: string;
     start_goal?: string;
+    // (round THPS3PAUSE) the level is a competition level (THPS3's IsCompetition: its level byte): the pause menu's
+    // Restart Comp / End Competition and the goal lists it leaves out are tests of it
+    competition?: boolean;
 }
 
 export interface Career {
@@ -587,6 +591,8 @@ export function careersGlobal(careers: readonly Career[]): string {
         const set = careerTricks.get(career);
         const tricks = set === undefined ? "" : ` trick_set=${set.global}`;
         const skaterProfile = skaterProfileText(career.skater_profile);
+        // (round THPS3PAUSE: the pause menu's lists - the source game's items, career_pause.ts)
+        const pauseLists = pauseEntryText(career.game);
         const pauseMusic = pauseResumesMusic(career) ? " pause_resumes_music=1" : "";
         // (round GOALTRICKS 2: pictures - the career's own screen pictures' folder under images\, ported_career_hud.ts)
         const pictureFolder = picturesFolder(career.game);
@@ -599,6 +605,7 @@ export function careersGlobal(careers: readonly Career[]): string {
                 level.career_qb !== undefined ? ` career_qb=${quoted(level.career_qb)}` : "",
                 level.career_nodes !== undefined ? ` career_nodes=${level.career_nodes}` : "",
                 level.start_goal !== undefined ? ` start_goal=${level.start_goal}` : "",
+                level.competition ? " competition=1" : "",
             ].join("");
             lines.push(
                 `        {level=${quoted(level.level)} load_script=${level.load_script} title=${quoted(level.title)} ` +
@@ -606,11 +613,13 @@ export function careersGlobal(careers: readonly Career[]): string {
                     `${unlockText(level.unlock)} goals=[${level.goals.join(" ")}]${extra}}`,
             );
         }
-        lines.push("    ]}");
+        lines.push(`    ]${pauseLists}}`);
     }
     lines.push("]");
     // (the level's start goal while its level is up: activated again by classic's retry - ported_career_retry)
     lines.push("ported_career_level_start_goal = none");
+    lines.push("ported_career_level_competition = 0");
+    lines.push("ported_career_comp_ending = 0");
     return `${lines.join("\n")}\n`;
 }
 
@@ -710,6 +719,8 @@ script ported_career_level_qb {
     }
 }
 script ported_career_level_goals {
+    change ported_career_level_competition=0
+    change ported_career_comp_ending=0
     ported_career_level load_script=<load_script>
     if ! GotParam level_info {
         return
@@ -723,6 +734,9 @@ script ported_career_level_goals {
     if StructureContains structure=<level_info> start_goal {
         change ported_career_level_start_goal=(<level_info>.start_goal)
         SpawnScript ported_career_start_goal params={goal=(<level_info>.start_goal)}
+    }
+    if StructureContains structure=<level_info> competition {
+        change ported_career_level_competition=1
     }
 }
 script ported_career_retry {
@@ -1831,7 +1845,7 @@ export function addToCompetition(text: string, careers: readonly Career[]): stri
     const at = [...text.matchAll(COMP_RESULTS_HEAD)];
     if (at.length !== 1) exitWith("goal_competition.qb: goal_comp_show_results not found once");
     const end = at[0]!.index + at[0]![0].length;
-    text = text.slice(0, end) + COMP_RESULTS_GATE + text.slice(end);
+    text = addCompetitionEnd(text.slice(0, end) + COMP_RESULTS_GATE + text.slice(end));
     text = replaceOnceOf(
         text,
         COMP_SCORES_BOX,
