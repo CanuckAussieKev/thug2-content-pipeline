@@ -28,7 +28,7 @@ import {
     thug2ScriptFiles,
 } from "./career_moves.ts";
 import { addCompetitionEnd, pauseEntryText } from "./career_pause.ts";
-import { careerPhysics, type PhysicsProfile, statIndexOf } from "./career_physics.ts";
+import { careerPhysics, ENGINE_DIFFERENCES, type PhysicsProfile, statIndexOf } from "./career_physics.ts";
 import { buildTrickSet, type TrickSet } from "./career_tricks.ts";
 import { countOf, replaceFirst } from "./level_select.ts";
 import { type HudProfile, hudEntry, hudScripts, picturesFolder } from "./ported_career_hud.ts";
@@ -190,6 +190,9 @@ export interface CareerStatName {
 export interface CareerPhysics {
     qb: string;
     source?: string;
+    // (round PHYSDIFF) where the source game's engine code differed from THUG2's: career_physics.ts ENGINE_DIFFERENCES
+    // names, made the profile's `engine` flags (the converter states each with its address)
+    engine?: readonly string[];
 }
 
 export interface CareerTrickSet {
@@ -244,6 +247,8 @@ function checkCareer(career: Career, file: string): void {
     }
     if (career.physics !== undefined && !/^[A-Za-z0-9_]+\.qb$/.test(career.physics.qb))
         bad(`physics.qb "${career.physics.qb}" isn't a file name in the careers folder`);
+    for (const flag of career.physics?.engine ?? [])
+        if (!ENGINE_DIFFERENCES.includes(flag)) bad(`physics.engine: "${flag}" isn't one of the engine's differences`);
     if (career.cash !== undefined) {
         for (const [goal, amount] of Object.entries(career.cash.goals)) {
             if (!NAME.test(goal)) bad(`cash.goals: "${goal}" isn't a goal name`);
@@ -428,7 +433,13 @@ export function addPhysics(careers: readonly Career[], thug2Physics: Uint8Array)
             const folder = careerFolder.get(career);
             const file = path.join(folder ?? "", career.physics.qb);
             if (folder === undefined || !fs.existsSync(file)) exitWith(`career ${career.id}: ${file} not found`);
-            const profile = careerPhysics(fs.readFileSync(file), thug2Physics, names, `${career.id} physics.qb`);
+            const profile = careerPhysics(
+                fs.readFileSync(file),
+                thug2Physics,
+                names,
+                `${career.id} physics.qb`,
+                career.physics.engine,
+            );
             careerProfile.set(career, profile);
             careerStatIndex.set(career, profile.statIndex);
             report.push(
