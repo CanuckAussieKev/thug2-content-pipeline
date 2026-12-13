@@ -78,6 +78,7 @@ import * as careerComplete from "./career_complete.ts"; // (GAME OPTIONS' CREATE
 import { reEscape } from "./career_complete.ts";
 import * as careerMenus from "./career_menus.ts"; // (YOUR OPTIONS scoped to the active career)
 import { addCareerPauseMenu, addEditTricksMidRun, EDIT_TRICKS_QB } from "./career_pause.ts";
+import * as careerSkin from "./career_skin.ts";
 import { addDemoMenu } from "./demo_menu.ts"; // (the pause menu's DEMOS: the game's src/devtools/demo.h)
 import * as frontendArt from "./frontend_art.ts"; // (the new front end's text-free versions of them)
 import * as frontendLevels from "./frontend_levels.ts"; // (the game's new front end: frontend\levels.json)
@@ -1074,6 +1075,19 @@ async function main(): Promise<number> {
             for (const profile of huds.profiles) {
                 const files = portedCareerHud.writeHud(out, profile);
                 print(`career HUD: ${profile.game}'s - ${files} pictures and fonts`);
+            }
+        }
+        // (round UISKATER) Each career's menu skin (career_skin.ts): its game's menu fonts and sounds into the overlay,
+        // named in the career's entry.
+        {
+            const installs = loadingArtGames.findInstalls(loadingArtOverrides);
+            const skins = portedCareers.addSkin(careers, (g) =>
+                careerSkin.careerSkin(g, installs[g.toLowerCase() as loadingArtGames.Game]),
+            );
+            for (const line of skins.report) print(line);
+            for (const skin of skins.skins) {
+                for (const line of skin.report) print(line);
+                print(`career menu skin: ${skin.game}'s - ${careerSkin.writeSkin(out, skin)} fonts and sounds`);
             }
         }
         // (round T3COMP) THPS3's fonts for its messages (ported_career_hud.ts writeMessageFonts): wherever THPS3's levels

@@ -32,6 +32,7 @@ import {
 } from "./career_moves.ts";
 import { addCompetitionEnd, pauseEntryText } from "./career_pause.ts";
 import { careerPhysics, ENGINE_DIFFERENCES, type PhysicsProfile, statIndexOf } from "./career_physics.ts";
+import { type CareerSkin, skinEntry } from "./career_skin.ts";
 import { buildTrickSet, type CareerRig, type TrickSet } from "./career_tricks.ts";
 import * as compSteps from "./comp_steps.ts";
 import { countOf, replaceFirst } from "./level_select.ts";
@@ -577,6 +578,34 @@ export function addHud(
     return { profiles: [...profiles.values()].filter((p) => p !== undefined), report };
 }
 
+// (round UISKATER) Each career's menu skin from its game (career_skin.ts - `skinOf(game)`: once per game, undefined
+// when the game has none or isn't installed: the career's menus keep the house's fonts and sounds). Returns the skins
+// used (one per game) and a line per career for the report.
+const careerSkins = new WeakMap<Career, CareerSkin>();
+export function addSkin(
+    careers: readonly Career[],
+    skinOf: (game: string) => CareerSkin | undefined,
+): { skins: CareerSkin[]; report: string[] } {
+    const skins = new Map<string, CareerSkin | undefined>();
+    const report: string[] = [];
+    for (const career of careers) {
+        const game = career.game.toUpperCase();
+        if (!skins.has(game)) skins.set(game, skinOf(game));
+        const skin = skins.get(game);
+        if (skin === undefined) {
+            report.push(
+                `career ${career.id}: the house's menu fonts and sounds (no menu skin of ${career.game}'s found)`,
+            );
+            continue;
+        }
+        careerSkins.set(career, skin);
+        report.push(
+            `career ${career.id}: ${game}'s menu fonts (${Object.values(skin.fonts).join(", ") || "none"}) and sounds (${Object.keys(skin.sounds).join(", ") || "none"})`,
+        );
+    }
+    return { skins: [...skins.values()].filter((s) => s !== undefined), report };
+}
+
 // (round CAREERPHYSICS) The careers' physics (career_physics.ts) from their staged physics.qb and THUG2's
 // (scripts\game\skater\physics.qb), and each one's stats' indexes - its game's STATS_<x>, or THUG2's for a career
 // without its game's physics. Returns a line per career for the report.
@@ -826,7 +855,9 @@ export function careersGlobal(careers: readonly Career[]): string {
         const movies = ` movies=${quoted(career.game.toLowerCase())}`;
         // (round GAMEUI: skin - the front end's look while the career runs, its game's: the engine's style system,
         // src/frontend/new_frontend_style.h, has a skin per source game; one it doesn't know is drawn in THUG2's)
-        const skin = ` skin=${quoted(career.game.toLowerCase())}`;
+        // (round UISKATER: skin_fonts / menu_sounds - its game's menu fonts and sounds, career_skin.ts)
+        const skinOfCareer = careerSkins.get(career);
+        const skin = ` skin=${quoted(career.game.toLowerCase())}${skinOfCareer === undefined ? "" : skinEntry(skinOfCareer)}`;
         // (round CAREERHUD: hud - its game's HUD profile, ported_career_hud.ts / the engine's game/skate/career_hud.h)
         const hudProfile = careerHud.get(career);
         const hud = hudProfile === undefined ? "" : ` hud=${hudEntry(hudProfile)}`;

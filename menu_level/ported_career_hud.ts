@@ -324,6 +324,21 @@ function drawersOf(frontend: Buffer): Map<number, Drawer> {
     return out;
 }
 
+// (round UISKATER) THPS3's text drawers' fonts by drawer name ("title" -> "title.fnt"): the career's menu skin
+// (career_skin.ts) draws its menus in the fonts its menus' drawers used.
+export function drawerFonts(frontend: Buffer): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const s of commandStructs(frontend, "Create_Front_End_Props", "setproperty")) {
+        const name = s.get("name");
+        const values = s.get("values");
+        if (!(name instanceof qb.Name) || !(values instanceof qb.Struct)) continue;
+        const font = values.get("font");
+        for (const drawer of ["title", "main"])
+            if (name.value === qb.checksum(drawer) && font !== undefined) out.set(drawer, String(font));
+    }
+    return out;
+}
+
 // --- the parts every profile makes ----------------------------------------------------------------------------------
 
 const HIDDEN = "ported_career_hud_hidden";
