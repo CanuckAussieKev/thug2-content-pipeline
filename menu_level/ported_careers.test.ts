@@ -87,7 +87,10 @@ const GAME_MODES = [
     "",
 ].join("\n");
 
-const CLASSIC = `script classic_mode_menu_add_pause_options {
+const CLASSIC = `script classic_mode_view_goals {
+    CheckNeedCompletionMessages 
+} 
+script classic_mode_menu_add_pause_options {
     add_roundbar_menu_item text="RETRY LEVEL" id=menu_classic_retry pad_choose_script=classic_mode_retry 
     if root_window:GetSingleTag no_exit_pause_menu {
         add_roundbar_menu_item text="VIEW GOAL CAMERAS" id=menu_classic_goals pad_choose_script=classic_mode_view_goal_cameras 
@@ -867,4 +870,54 @@ test("addHud: a career of a game with a HUD profile gets its hud entry, its scri
         "script create_panel_stuff {\n    if PortedCareer_HudScript name=create_panel_stuff {\n        <hud_script> <...>\n        return\n    }\n    CreateScreenElement {\n    }\n}\n",
     );
     assert.throws(() => addToPanelStuff("script other {\n}\n", [career]));
+});
+
+// (round T3COMP) The text of one NeverScript script of `text`.
+const scriptText = (text: string, name: string): string => {
+    const at = text.indexOf(`script ${name} {\n`);
+    assert.ok(at >= 0, `script ${name}`);
+    return text.slice(at, text.indexOf("\n}\n", at) + 2);
+};
+
+test("a competition's end: the medal, the messages gone, the levels it opened announced, the run over (T3COMP)", () => {
+    const text = addToLevels(LEVELS, [CAREER]);
+    // (the results' script runs in goal_comp_expire2, which the goal's deactivate kills - KillSpawnedScript: it wins
+    // nothing itself, the spawned finish does; nothing in it follows the win)
+    const done = scriptText(text, "ported_career_comp_results_done");
+    assert.doesNotMatch(done, /GoalManager_(WinGoal|DeactivateGoal)/);
+    assert.match(done, /SpawnScript ported_career_comp_finish params=\{goal_id=<goal_id> place=<place>\}\n\}/);
+    const finish = scriptText(text, "ported_career_comp_finish");
+    const order = [
+        "GoalManager_WinGoal",
+        "kill_panel_messages",
+        "ported_career_show_unlocks",
+        "UnPauseSkaters",
+        "ported_career_comp_end_run",
+    ].map((s) => finish.indexOf(s));
+    assert.ok(order.every((n) => n > 0));
+    assert.deepEqual(
+        order,
+        [...order].sort((a, b) => a - b),
+    );
+});
+
+test("a career's unlock script announces the levels its goals opened at the run's end, not mid-run (T3COMP)", () => {
+    const career: Career = { ...CAREER, unlock_script: "UnlockNormalLvl" };
+    const global = careersGlobal([career]);
+    assert.match(global, / unlock_script=UnlockNormalLvl /);
+    assert.match(global, /flag=ported_career_open_sf2 announce_flag=ported_career_announce_sf2 unlock=points/);
+    // (without one: no announce flags - the level says "<title> UNLOCKED!" when it opens)
+    assert.doesNotMatch(careersGlobal([CAREER]), /announce_flag|unlock_script/);
+    const text = addToLevels(LEVELS, [career]);
+    const open = scriptText(text, "ported_career_open_by_goals");
+    assert.match(open, /if \(<announced> = 1\) \{\n {12}PortedCareer_SetFlag flag=<announce_flag>\n {8}\} else \{/);
+    const show = scriptText(text, "ported_career_show_unlocks");
+    assert.match(show, /PortedCareer_UnSetFlag flag=\(<level_info>\.announce_flag\)/);
+    assert.match(show, /<unlock_script> S_Name=\(<level_info>\.title\)/);
+    // (the run's end: classic's end-of-run goals screen runs it first)
+    const classic = addToClassicMenu(CLASSIC, [career]);
+    assert.match(
+        classic,
+        /script classic_mode_view_goals \{\n {4}if GotParam end_run \{\n {8}if GameModeEquals is_ported_career \{\n {12}ported_career_show_unlocks\n/,
+    );
 });

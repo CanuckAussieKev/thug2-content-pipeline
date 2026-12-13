@@ -4,8 +4,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import * as zlib from "node:zlib";
+import { findInstalls } from "./loading_art_games.ts";
 import {
+    fontGlyphs,
     hudProfile,
+    MESSAGE_FONT_PREFIX,
     nativeCashPanel,
     nativeFont,
     picturesFolder,
@@ -13,6 +16,7 @@ import {
     thps3LetterFall,
     thps3TextFrames,
     writeCareerPictures,
+    writeMessageFonts,
 } from "./ported_career_hud.ts";
 
 test("nativeCashPanel: the sizes of the texture written out, the palette and texels as they are", () => {
@@ -175,4 +179,54 @@ test("thps3LetterFall: a frame's move first, then 0.6 faster, until the room is 
         [0, 0.6, 1.2, 1.8],
     );
     assert.equal(thps3LetterFall(0).length, 0);
+});
+
+// (round T3COMP) The font audit: every font of THPS3's and THPS4's installs (when this machine has them) converted as
+// the overlay gets it - each character keeps its glyph (index and baseline) and the page / rectangles after the map are
+// the source's bytes. (The "GOZD" of THPS3's messages was no conversion error: they were drawn in THUG2's testtitle,
+// whose own L is a slanted script L.)
+test("font audit: every converted THPS3 / THPS4 font maps each character to its own glyph", () => {
+    const installs = findInstalls();
+    let fonts = 0;
+    const wrong: string[] = [];
+    for (const [game, parts, pattern] of [
+        ["thps3", ["data", "fonts"], /\.fnt$/i],
+        ["thps4", ["data", "fonts"], /fnt\.dat$/i],
+    ] as const) {
+        const install = installs[game];
+        if (install === undefined) continue;
+        const folder = path.join(install, ...parts);
+        if (!fs.existsSync(folder)) continue;
+        for (const file of fs.readdirSync(folder).filter((f) => pattern.test(f))) {
+            const source = fs.readFileSync(path.join(folder, file));
+            const from = fontGlyphs(source, false);
+            const to = fontGlyphs(nativeFont(source), true);
+            fonts += 1;
+            for (const [ch, glyph] of from.glyphs)
+                if (to.glyphs.get(ch) !== glyph) wrong.push(`${game} ${file} ${String.fromCharCode(ch)}`);
+            if (to.glyphs.size !== from.glyphs.size || !to.rest.equals(from.rest)) wrong.push(`${game} ${file}`);
+        }
+    }
+    assert.deepEqual(wrong, [], `${fonts} fonts`);
+});
+
+test("THPS3's message fonts: every font of its Data\\Fonts into the overlay under the messages' names (T3COMP)", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "t3fonts-"));
+    try {
+        const install = path.join(dir, "THPS3");
+        fs.mkdirSync(path.join(install, "Data", "Fonts"), { recursive: true });
+        const font = Buffer.alloc(16 + 4 + 3);
+        font.writeUInt32LE(1, 4);
+        font.writeInt16LE(76, 18);
+        fs.writeFileSync(path.join(install, "Data", "Fonts", "Title.fnt"), font);
+        fs.writeFileSync(path.join(install, "Data", "Fonts", "readme.txt"), "x");
+        const overlay = path.join(dir, "overlay");
+        assert.equal(writeMessageFonts(overlay, install), 1);
+        const out = fs.readFileSync(path.join(overlay, "fonts", `${MESSAGE_FONT_PREFIX}title.fnt.xbx`));
+        assert.deepEqual(out, nativeFont(font));
+        assert.equal(MESSAGE_FONT_PREFIX, "thps3_font_");
+        assert.equal(writeMessageFonts(overlay, undefined), 0);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
 });
