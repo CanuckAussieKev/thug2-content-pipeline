@@ -135,6 +135,10 @@ test("CAREER RULES: after VIEW GAPS under Career_Has item=rules; the screen's sc
     assert.ok(out.indexOf("script ported_career_rules_menu_create {") < out.indexOf("__register_checksums__"));
     assert.match(out, /PortedCareer_SetRule rule=<rule>/);
     assert.match(out, /STAT POINTS RETURNED\. SET YOUR STATS\./);
+    // (round BATCH9: each row a themed item with its state as a text element of its own - a label and a value)
+    assert.match(out, /theme_menu_add_item text=<rule_text> id=<item_id>/);
+    assert.match(out, /parent=<item_id>\n {20}id=<value_id>/);
+    assert.doesNotMatch(out, /"%t: ON"/);
     assert.equal(addCareerRules("script x {\n} \n", false), "script x {\n} \n");
 });
 

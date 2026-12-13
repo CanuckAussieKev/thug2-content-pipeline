@@ -202,8 +202,11 @@ export function addResetLevelGoals(text: string, required = true): string {
 // --- (round CAREERRULES) CAREER RULES ---------------------------------------------------------------------------------
 // YOUR OPTIONS' CAREER RULES - a ported career whose entry lists rules (Career_Has item=rules; the engine's
 // game/skate/career_rules.h): one switch for each thing the career leaves out to be its game's - each THUG2 move its game
-// lacked that the engine refuses, THUG2's HUD, THUG2's physics and stats (career_moves.ts careerRules). Each row is the
-// rule's words and its state ("THUG2 PHYSICS: OFF"); choosing it flips the rule (PortedCareer_SetRule: applied at once, saved in the career's file). THUG2's HUD
+// lacked that the engine refuses, THUG2's HUD, THUG2's physics and stats (career_moves.ts careerRules). Each row is built
+// as THUG2's own switch screens build theirs (gamemenu_options.qb create_controller_config_menu: a themed sub menu's
+// item with the switch's words, its state a text element of its own under it - menu_autokick_value), so the rule's
+// words and its state ("THUG2 PHYSICS" - "OFF") are a label and a value (round BATCH9: the new front end draws them as
+// setting rows; one text "THUG2 PHYSICS: OFF" in a roundbar menu was drawn as a big menu); choosing it flips the rule (PortedCareer_SetRule: applied at once, saved in the career's file). THUG2's HUD
 // switched: the panel made again by the HUD's own scripts (destroy_panel_stuff / create_panel_stuff, as a network game
 // makes it again) and hidden as the pause menu hides it. Stat points given back by THUG2 Physics: a dialog says how many,
 // then the stats screen opens with them to spend (its Done / Back: back to CAREER RULES).
@@ -213,11 +216,9 @@ const RULES_ITEM =
     "    } \n";
 export const RULES_SCRIPTS = String.raw`script ported_career_rules_menu_create {
     hide_current_goal
-    make_new_roundbar_menu title="CAREER RULES" pos=(130.0, 100.0) spacing=6 pad_back_script=generic_menu_pad_back pad_back_params={callback=create_your_options_menu}
-    pause_menu_gradient
-    GoalManager_HideGoalPoints
-    GoalManager_HidePoints
-    unhide_root_window
+    make_new_themed_sub_menu title="CAREER RULES"
+    SetScreenElementProps id=sub_menu event_handlers=[{pad_back generic_menu_pad_back params={callback=create_your_options_menu}}]
+    Theme_GetUnhighlightedTextColor return_value=text_color
     ported_career_active_index
     if GotParam index {
         if StructureContains structure=(ported_careers [<index>]) rules {
@@ -229,20 +230,30 @@ export const RULES_SCRIPTS = String.raw`script ported_career_rules_menu_create {
                 rule = (<row>.rule)
                 rule_text = (<row>.text)
                 FormatText ChecksumName=item_id "ported_career_rule_%i" i=<i>
+                FormatText ChecksumName=value_id "ported_career_rule_%i_value" i=<i>
                 if PortedCareer_RuleOn rule=<rule> {
-                    FormatText TextName=item_text "%t: ON" t=<rule_text>
+                    value_text = "ON"
                 } else {
-                    FormatText TextName=item_text "%t: OFF" t=<rule_text>
+                    value_text = "OFF"
                 }
-                add_roundbar_menu_item text=<item_text> id=<item_id> pad_choose_script=ported_career_rules_toggle pad_choose_params={rule=<rule> item_id=<item_id>}
+                theme_menu_add_item text=<rule_text> id=<item_id> pad_choose_script=ported_career_rules_toggle pad_choose_params={rule=<rule> item_id=<item_id>}
+                CreateScreenElement {
+                    type=TextElement
+                    parent=<item_id>
+                    id=<value_id>
+                    font=small
+                    just=[center top]
+                    pos=(142.0, -17.0)
+                    text=<value_text>
+                    rgba=<text_color>
+                }
                 i = (<i> + 1)
             } repeat <array_size>
         }
     }
+    finish_themed_sub_menu
     if GotParam focus_id {
-        roundbar_menu_finish data={child_id=<focus_id>}
-    } else {
-        roundbar_menu_finish
+        FireEvent type=focus target=sub_vmenu data={child_id=<focus_id>}
     }
 }
 script ported_career_rules_toggle {
