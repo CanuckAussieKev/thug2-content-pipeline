@@ -206,6 +206,25 @@ export function pauseEntryText(game: string): string {
     return ` pause=[${pauseArray(lists.pause)}]${end}${edits}`;
 }
 
+// (round CAREERRULES) EDIT STATS marked at the top of the menu while stat points the career's THUG2 Physics rule gave
+// back are unspent (PortedCareer_StatsToSet): mid-run the stats screen back to this menu, at the run's end as the
+// end-of-run EDIT STATS (ported_career_stats_item, which then leaves itself out).
+const STATS_REMINDER_ITEM = String.raw`script ported_career_stats_reminder_item {
+    if PortedCareer_StatsToSet {
+        if (<points> = 1) {
+            stats_text = "EDIT STATS - 1 POINT TO SET"
+        } else {
+            FormatText TextName=stats_text "EDIT STATS - %i POINTS TO SET" i=<points>
+        }
+        if ${END_OF_RUN} {
+            add_roundbar_menu_item text=<stats_text> id=menu_ported_career_stats pad_choose_script=create_classic_stats_menu pad_choose_params={end_run}
+        } else {
+            add_roundbar_menu_item text=<stats_text> id=menu_ported_career_stats pad_choose_script=create_stats_menu pad_choose_params={done_button_pad_choose_script=create_pause_menu}
+        }
+    }
+}
+`;
+
 // The scripts: the builder, every item, End Competition.
 export function pauseScripts(): string {
     const items = Object.entries(ITEMS)
@@ -224,6 +243,7 @@ export function pauseScripts(): string {
                 items = ((ported_careers [<index>]).end_run_pause)
             }
         }
+        ported_career_stats_reminder_item
         GetArraySize <items>
         if (<array_size> > 0) {
             i = 0
@@ -238,6 +258,7 @@ export function pauseScripts(): string {
 }
 ` +
         items +
+        STATS_REMINDER_ITEM +
         `script ${END_COMPETITION_SCRIPT} {
     if GoalManager_IsInCompetition {
         change ${COMP_ENDING_GLOBAL}=1

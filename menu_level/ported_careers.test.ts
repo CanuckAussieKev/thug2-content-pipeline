@@ -522,7 +522,8 @@ test("the end-of-run menu's EDIT STATS (C3MENU): THPS3's Edit stats, for a caree
     const levels = addToLevels(LEVELS, [CAREER]);
     assert.ok(
         levels.includes(
-            "script ported_career_stats_item {\n    if root_window:GetSingleTag no_exit_pause_menu {\n" +
+            "script ported_career_stats_item {\n    if PortedCareer_StatsToSet {\n        return\n    }\n" +
+                "    if root_window:GetSingleTag no_exit_pause_menu {\n" +
                 "        ported_career_active_index\n        if GotParam index {\n" +
                 "            if StructureContains structure=(ported_careers [<index>]) stats {\n" +
                 '                add_roundbar_menu_item text="EDIT STATS" id=menu_ported_career_stats ' +
@@ -744,7 +745,7 @@ test("addHud: a career of a game with a HUD profile gets its hud entry, its scri
     assert.equal(used.report.length, 2);
     assert.match(
         careersGlobal([career]),
-        / hud=\{game=THPS4 special_bar_interpolator_rate=0.1 scripts=\{create_panel_stuff=ported_career_hud_thps4_create_panel_stuff\}\} levels=\[/,
+        / hud=\{game=THPS4 special_bar_interpolator_rate=0.1 scripts=\{create_panel_stuff=ported_career_hud_thps4_create_panel_stuff\}\} rules=\[\{rule=thug2_hud text="THUG2 HUD"\}\] levels=\[/,
     );
     assert.doesNotMatch(careersGlobal([none]), / hud=/);
     assert.match(

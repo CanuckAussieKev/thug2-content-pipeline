@@ -21,10 +21,12 @@ import { exitWith } from "thug2-level-converter-core/lib/cli.ts";
 import {
     auditStarts,
     careerMoves,
+    careerRules,
     type MoveRecord,
     movesNs,
     namesSet,
     refusedCommands,
+    rulesNs,
     thug2ScriptFiles,
 } from "./career_moves.ts";
 import { addCompetitionEnd, pauseEntryText } from "./career_pause.ts";
@@ -178,6 +180,9 @@ export interface CareerStats {
     // their names (the source game's skater profile's fields), and the screen's label and description. `start` names
     // these. A career without them has THUG2's ten (STAT_NAMES).
     names?: CareerStatName[];
+    // (round CAREERRULES) the lowest any of the career's stats is lowered to, under either physics (the converters'
+    // STAT_FLOOR: 5, the user's choice - THPS3's and THPS4's own is 0, their converters cite the code). None: 0, THUG2's.
+    floor?: number;
     source?: string;
 }
 
@@ -241,6 +246,8 @@ function checkCareer(career: Career, file: string): void {
         for (const [stat, value] of Object.entries(career.stats.start))
             if (!whole(value, STAT_MAX)) bad(`stats.start.${stat} ${String(value)} isn't 0..${STAT_MAX}`);
         if (!whole(career.stats.points_available, 1000)) bad("stats.points_available isn't a whole number 0..1000");
+        if (career.stats.floor !== undefined && !whole(career.stats.floor, STAT_MAX))
+            bad(`stats.floor ${String(career.stats.floor)} isn't 0..${STAT_MAX}`);
     }
     if (career.physics !== undefined && !/^[A-Za-z0-9_]+\.qb$/.test(career.physics.qb))
         bad(`physics.qb "${career.physics.qb}" isn't a file name in the careers folder`);
@@ -575,7 +582,7 @@ export function careersGlobal(careers: readonly Career[]): string {
         const stats =
             career.stats === undefined
                 ? ""
-                : ` stats={${statList.map((n) => `${nsKey(n)}=${career.stats!.start[n]!}`).join(" ")} points_available=${career.stats.points_available}}`;
+                : ` stats={${statList.map((n) => `${nsKey(n)}=${career.stats!.start[n]!}`).join(" ")} points_available=${career.stats.points_available}}${career.stats.floor !== undefined ? ` stat_floor=${career.stats.floor}` : ""}`;
         // (round CAREERPHYSICS: stat_names - the career's stats screen's rows, THUG2's stat_names' form, each with its
         // stat index; physics - its game's physics.qb as the engine's game/rider/career_physics.h reads it)
         const statIndex = careerStatIndex.get(career);
@@ -631,8 +638,16 @@ export function careersGlobal(careers: readonly Career[]): string {
         // (round CAREERHUD: hud - its game's HUD profile, ported_career_hud.ts / the engine's game/skate/career_hud.h)
         const hudProfile = careerHud.get(career);
         const hud = hudProfile === undefined ? "" : ` hud=${hudEntry(hudProfile)}`;
+        // (round CAREERRULES: rules - its CAREER RULES screen's switches, career_moves.ts careerRules)
+        const ruleText = rulesNs(
+            careerRules(moveRecords, {
+                hud: hudProfile !== undefined,
+                physics: profile !== undefined || career.stats?.names !== undefined,
+            }),
+        );
+        const rules = ruleText ? ` ${ruleText}` : "";
         lines.push(
-            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${music}${tiers}${moves}${pauseMusic}${pictures}${tricks}${skaterProfile}${hud} levels=[`,
+            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${music}${tiers}${moves}${pauseMusic}${pictures}${tricks}${skaterProfile}${hud}${rules} levels=[`,
         );
         for (const level of career.levels) {
             const extra = [
@@ -1387,6 +1402,9 @@ script ported_career_end_run_stats {
     gamemode_end_run_maybe_save
 }
 script ported_career_stats_item {
+    if PortedCareer_StatsToSet {
+        return
+    }
     if root_window:GetSingleTag no_exit_pause_menu {
         ported_career_active_index
         if GotParam index {

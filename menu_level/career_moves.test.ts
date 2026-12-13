@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checksum, Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
-import { careerMoves, MOVES, movesNs, NOT_MOVES } from "./career_moves.ts";
+import { careerMoves, careerRules, MOVES, movesNs, NOT_MOVES, rulesNs } from "./career_moves.ts";
 
 const set = (...names: string[]): Set<number> => new Set(names.map(checksum));
 const thug2 = new Set(MOVES.flatMap((m) => m.physics ?? []).map(checksum));
@@ -52,7 +52,34 @@ test("a move is the game's when its physics.qb has the move's own tuning, or its
     assert.match(moves.find((r) => r.move === "skitch")!.evidence, /G physics.qb Skitch_Max_Distance/);
     assert.match(movesNs(moves), /^moves=\{acid_drop=0 spine_transfer=1 skitch=1 wallplant=0 /);
     // THUG2's own off switches of the lacked script-started moves
-    assert.match(movesNs(moves), / switches=\[FLAG_EXPERT_MODE_NO_WALKING, TANTRUM_OFF\]\}$/);
+    assert.match(movesNs(moves), / switches=\{walking=FLAG_EXPERT_MODE_NO_WALKING freak_out=TANTRUM_OFF\}\}$/);
+    // (round CAREERRULES) a rule for each lacked move the engine refuses - not for a list-made one - then the HUD and physics
+    const rules = careerRules(moves, { hud: true, physics: true });
+    assert.deepEqual(
+        rules.map((r) => r.rule),
+        [
+            "acid_drop",
+            "wallplant",
+            "wallpush",
+            "natas_spin",
+            "point_rail",
+            "focus",
+            "projectile",
+            "created_trick",
+            "walking",
+            "freak_out",
+            "thug2_hud",
+            "thug2_physics",
+        ],
+    );
+    assert.equal(rules.find((r) => r.rule === "wallplant")!.text, "STICKER SLAP");
+    assert.match(rulesNs(rules), /^rules=\[\{rule=acid_drop text="ACID DROPS"\} /);
+    assert.equal(rulesNs(careerRules(undefined, { hud: false, physics: false })), "");
+});
+
+test("every move the engine refuses has words for its rule", () => {
+    for (const m of MOVES)
+        if (m.refusal === "engine" || m.refusal === "switch") assert.ok(m.rule, `${m.move} has no rule words`);
 });
 
 test("a career without physics or tricks of its own has THUG2's moves", () => {
