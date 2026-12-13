@@ -62,7 +62,9 @@ export function noHideLevels(
     for (const L of levels) {
         const files = levelFiles(game, L, overlay);
         if (!files.length) continue;
-        const r = proximHide.noHide(files, `nohide_${L}`);
+        // (the level's scene: where its nodes are - a swap told from two culls)
+        const scene = game.read(`levels\\${L.toLowerCase()}\\${L.toLowerCase()}.scn.xbx`) ?? undefined;
+        const r = proximHide.noHide(files, `nohide_${L}`, { scene });
         const written: string[] = [];
         for (const i of r.changed) {
             const target = path.join(overlay ?? "", ...files[i]!.name.split("\\"));
