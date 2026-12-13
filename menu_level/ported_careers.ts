@@ -819,7 +819,9 @@ export function careersGlobal(careers: readonly Career[]): string {
 // ran: the run's end never came, the skater was given back with the clock at 2:00 and the messages up. The finish
 // runs THPS3's order (comp_scripts.qb CompEndSequence_*, after its X: SetGoal, EndRun_CheckForLevelsOpen - KillMessages,
 // then the levels opened -, then gameflow.qb's end of the run): the medal, the messages gone, the levels the medal
-// opened announced (ported_career_show_unlocks), the run over.
+// opened announced (ported_career_show_unlocks), the run over. The announcements come with the skater and the run
+// clock paused (PauseSkaters clock), as after THPS3's run had ended: the goal's end gives the skater back
+// (goal_comp_deactivate's ResetSkaters) and the run's clock restarts - he skated and its time ran under them.
 // (round C4PROPTS) ported_career_cash_icon: THPS4's cash icons (cash_icons.qb init_cash_icon / got_cash_icon), a career node of
 // the level with its flag, the level's flags and its amount in its params - it turns and hovers; the skater touching it
 // takes it once, the career's money raised (PortedCareer_AddCash: the HUD's CASH follows) and its flag kept in the career
@@ -968,8 +970,9 @@ script ported_career_comp_finish {
     }
     if GameModeEquals is_classic {
         kill_panel_messages
+        PauseSkaters clock
         ported_career_show_unlocks
-        UnPauseSkaters
+        UnPauseSkaters clock
         ported_career_comp_end_run
     } else {
         UnPauseSkaters

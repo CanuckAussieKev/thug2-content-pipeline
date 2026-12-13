@@ -892,8 +892,9 @@ test("a competition's end: the medal, the messages gone, the levels it opened an
     const order = [
         "GoalManager_WinGoal",
         "kill_panel_messages",
+        "PauseSkaters clock",
         "ported_career_show_unlocks",
-        "UnPauseSkaters",
+        "UnPauseSkaters clock",
         "ported_career_comp_end_run",
     ].map((s) => finish.indexOf(s));
     assert.ok(order.every((n) => n > 0));
