@@ -472,10 +472,95 @@ export const THPS3_PANEL = {
     pulseStep: f32(0x3d70f0f1),
     // 0x00459FF0: the stance's word drawn 2 below its icon.
     iconGap: 2,
+    // (round CAREERHUD2) The trick string's bail (0x004568D0 states 2 and 4, the falling-letters effect vtable 0x0058F750
+    // - attach 0x004F8D60, tick 0x004F8DD0, start 0x004F8E50): after text_duration in falling_color its letters fall -
+    // each after a delay of 0 - 99 frames (0x0040E4C0(100)), then 0.6 (0x0058EB6C) faster each frame (a frame's move first,
+    // then the speed raised) until below y 514 (the int 0x0058F774); the points' letters start falling text_duration / 2
+    // later (the 64-bit shift 0x00577B50 by 1, 0x00456AD3); text_duration after the fall began the string is cleared.
+    letterDelayFrames: 100,
+    letterGravity: f32(0x3f19999a),
+    letterFloor: 514,
 };
 
-// THPS3's pictures the HUD draws (data\images\PanelSprites\<name>.png - 0x00457960's names) and the stances they show:
-// THPS3 showed switch while the board was turned (the icon's two switch slots) and nollie / fakie for a nollie.
+// The frame rate THPS3's panel ran its trick string at (its state machine 0x004568D0 runs once a drawn frame; its waits
+// are milliseconds of its timer 0x00449D20): THUG2's 60.
+const FRAME_RATE = 60;
+
+// THPS3's trick string over frames, from panel.qb's Trick_Text_Properties as 0x004568D0 steps it (the scale a float,
+// each step's sum compared before it is stored - x87, unrounded - then stored rounded):
+//   - a new trick (0x00455E70): the scale set to min_scale, then pulse_rate_up a frame until it reaches max_scale
+//     (`upFrames`, peaking at `peak`), then pulse_rate_down a frame until it is back to scale (`downFrames`);
+//   - landed (0x00456300): the scale set to scale; text_duration later (the first frame past it: `holdFrames`) it
+//     shrinks pulse_rate_down a frame to 0 (`shrinkFrames`) while the points are counted;
+//   - bail (0x004561E0): falling_color for `holdFrames`, then the letters fall for `holdFrames` (the points'
+//     `pointsDelayFrames` after the string's).
+export interface Thps3TextFrames {
+    upFrames: number;
+    peak: number;
+    downFrames: number;
+    holdFrames: number;
+    shrinkFrames: number;
+    pointsDelayFrames: number;
+}
+export function thps3TextFrames(p: {
+    scale: number;
+    maxScale: number;
+    minScale: number;
+    rateUp: number;
+    rateDown: number;
+    durationMs: number;
+}): Thps3TextFrames {
+    const fr = Math.fround;
+    let s = fr(p.minScale);
+    let upFrames = 0;
+    for (;;) {
+        const sum = s + fr(p.rateUp);
+        s = fr(sum);
+        upFrames++;
+        if (sum >= fr(p.maxScale)) break;
+    }
+    const peak = s;
+    let downFrames = 0;
+    for (;;) {
+        const sum = s - fr(p.rateDown);
+        s = fr(sum);
+        downFrames++;
+        if (sum <= fr(p.scale)) break;
+    }
+    let shrinkFrames = 0;
+    for (s = fr(p.scale); ; ) {
+        const sum = s - fr(p.rateDown);
+        s = fr(sum);
+        shrinkFrames++;
+        if (sum <= 0) break;
+    }
+    // (the timer's milliseconds compared with `>`: the first frame of 60 a second past the duration)
+    const framesPast = (ms: number): number => Math.floor((ms * FRAME_RATE) / 1000) + 1;
+    return {
+        upFrames,
+        peak,
+        downFrames,
+        holdFrames: framesPast(p.durationMs),
+        shrinkFrames,
+        pointsDelayFrames: framesPast(Math.floor(p.durationMs / 2)),
+    };
+}
+
+// A fall of THPS3's falling letters (0x004F8DD0): the frame moves (each frame's, the first 0) until it has fallen
+// `room` - one letter's, without its delay.
+export function thps3LetterFall(room: number): number[] {
+    const moves: number[] = [];
+    let speed = 0;
+    for (let fallen = 0; fallen < room; ) {
+        moves.push(speed);
+        fallen += speed;
+        speed = Math.fround(speed + THPS3_PANEL.letterGravity);
+    }
+    return moves;
+}
+
+// THPS3's pictures the HUD draws (data\images\PanelSprites\<name>.png - 0x00457960's names; its icon slots 1 - 3
+// switch, nollie and fakie, picked by 0x004A8620: the entry's stance_textures).
 const THPS3_PICTURES = [
     "manualbar32",
     "arrow",
@@ -526,7 +611,12 @@ export function thps3Profile(files: Thps3Files): HudProfile {
     const maxScale = num(text.get("max_scale"), "max_scale");
     const rateUp = num(text.get("pulse_rate_up"), "pulse_rate_up");
     const rateDown = num(text.get("pulse_rate_down"), "pulse_rate_down");
-    const duration = num(text.get("text_duration"), "text_duration") / 10; // (0x004559B0: in tenths of a second)
+    const minScale = num(text.get("min_scale"), "min_scale");
+    // (0x004559B0: scale 1 when missing; text_duration in tenths of a second, 20 when missing)
+    const baseScale = text.get("scale") === undefined ? 1 : num(text.get("scale"), "scale");
+    const durationMs =
+        ((text.get("text_duration") === undefined ? 20 : num(text.get("text_duration"), "text_duration")) * 1000) / 10;
+    const frames = thps3TextFrames({ scale: baseScale, maxScale, minScale, rateUp, rateDown, durationMs });
 
     const drawers = drawersOf(files.frontend);
     const drawer = (name: string): Drawer => {
@@ -766,17 +856,17 @@ export function thps3Profile(files: Thps3Files): HudProfile {
     create.push(...panelTail());
     profile.scripts.set("create_panel_stuff", create.join("\n"));
 
-    // The trick string's scripts (Trick_Text_Properties): the string pulses to max_scale at pulse_rate_up a frame and back
-    // at pulse_rate_down; a bail turns it and its points falling_color; it goes text_duration after the combo ends.
-    const up = (maxScale - 1) / rateUp / 60;
-    const down = (maxScale - 1) / rateDown / 60;
-    const pulse = [`        DoMorph scale=${f(maxScale)} time=${f(up)}`, `        DoMorph scale=1.0 time=${f(down)}`];
+    // The trick string's scripts, frame for frame as THPS3's (thps3TextFrames; the engine starts the countdown
+    // pot_countdown_frames after the landing - the entry below - and the trick string's scripts at each trick, landing
+    // and bail as THUG2's): a new trick pulses the string from min_scale up to max_scale and back to scale; a landing
+    // sets it to scale; the countdown shrinks it to nothing; a bail turns it and its points falling_color, then they fall.
+    const seconds = (n: number): string => f(n / FRAME_RATE);
     profile.scripts.set(
         "reset_just_trick_text_appearance",
         [
             IN_TEXT,
             "        DoScreenElementMorph id=<trick_text_container_id> alpha=1.0 pos=(0.0, 0.0) scale=1.0",
-            "        DoScreenElementMorph id=<the_trick_text_id> alpha=1.0 scale=1.0",
+            `        DoScreenElementMorph id=<the_trick_text_id> alpha=1.0 scale=${f(baseScale)} pos=${pairText(textPos.x, textPos.y)}`,
             "    }",
         ].join("\n"),
     );
@@ -796,13 +886,61 @@ export function thps3Profile(files: Thps3Files): HudProfile {
     );
     profile.scripts.set(
         "do_trick_text_pulse",
-        ["    reset_trick_text_appearance <...>", IN_TEXT, ...pulse, "    }"].join("\n"),
+        [
+            "    reset_trick_text_appearance <...>",
+            IN_TEXT,
+            `        DoMorph scale=${f(minScale)} time=0`,
+            `        DoMorph scale=${f(frames.peak)} time=${seconds(frames.upFrames)}`,
+            `        DoMorph scale=${f(baseScale)} time=${seconds(frames.downFrames)}`,
+            "    }",
+        ].join("\n"),
+    );
+    // (landing: the string set to scale - reset_trick_text_appearance - and the points left as they are)
+    profile.scripts.set("do_trick_text_landed", "    reset_trick_text_appearance <...>");
+    profile.scripts.set(
+        "do_score_pot_text_landed",
+        [
+            IN_SCORE,
+            `        SetScreenElementProps id=<the_score_pot_text_id> rgba=${rgbaText(potDrawer.rgba)}`,
+            "    }",
+        ].join("\n"),
     );
     profile.scripts.set(
-        "do_trick_text_landed",
-        ["    reset_trick_text_appearance <...>", IN_TEXT, ...pulse, "    }"].join("\n"),
+        "do_trick_text_countdown",
+        [
+            IN_TEXT,
+            `        DoMorph scale=0.0 time=${seconds(frames.shrinkFrames)}`,
+            "        DoMorph alpha=0.0",
+            "    }",
+        ].join("\n"),
     );
-    profile.scripts.set("do_score_pot_text_landed", [IN_SCORE, ...pulse, "    }"].join("\n"));
+    // The bail: falling_color for holdFrames, then the fall - each element's letters as one (THUG2's text has no
+    // per-letter move): after THPS3's mean letter delay, at THPS3's gravity, until past its floor; the points
+    // pointsDelayFrames after the string; everything gone holdFrames after the fall began.
+    const delay = Math.floor((THPS3_PANEL.letterDelayFrames - 1) / 2);
+    const moves = new Map<number, string[]>();
+    const fall = (id: string, from: number, room: number): void => {
+        thps3LetterFall(room).forEach((move, i) => {
+            if (move === 0 || from + i >= frames.holdFrames) return;
+            const at = moves.get(from + i) ?? [];
+            at.push(`    DoScreenElementMorph id=<${id}> pos={(0.0, ${f(move)}) relative}`);
+            moves.set(from + i, at);
+        });
+    };
+    fall("the_trick_text_id", delay, THPS3_PANEL.letterFloor - (textPos.y - textDims.values[1]!));
+    fall("the_score_pot_text_id", frames.pointsDelayFrames + delay, THPS3_PANEL.letterFloor - potPos.y);
+    const fallLines: string[] = [];
+    let idle = 0;
+    for (let frame = 0; frame < frames.holdFrames; frame++) {
+        const at = moves.get(frame);
+        if (at !== undefined) {
+            if (idle > 0) fallLines.push(`    wait ${idle} gameframes`);
+            idle = 0;
+            fallLines.push(...at);
+        }
+        idle++;
+    }
+    fallLines.push(`    wait ${idle} gameframes`);
     profile.scripts.set(
         "do_trick_text_bail",
         [
@@ -815,13 +953,11 @@ export function thps3Profile(files: Thps3Files): HudProfile {
             `        SetScreenElementProps id=<the_trick_text_id> rgba=${rgbaText(falling)} text=<string>`,
             "        SetScreenElementProps id=<the_trick_text_id> override_encoded_rgba",
             "    }",
-            `    wait ${f(duration)} seconds`,
+            `    wait ${frames.holdFrames} gameframes`,
+            ...fallLines,
             "    DoMorph alpha=0.0",
         ].join("\n"),
     );
-    // (the engine starts the countdown 2.5 s after the landing - point_tally's kPotCountdownTicks; THPS3 kept the string
-    // text_duration: the string goes then)
-    profile.scripts.set("do_trick_text_countdown", [IN_TEXT, "        DoMorph alpha=0.0", "    }"].join("\n"));
     // the meter's bar and arrow shown in THPS3's sprite colour; hidden with its circles
     profile.scripts.set(
         "do_show_balance_meter",
@@ -852,8 +988,11 @@ export function thps3Profile(files: Thps3Files): HudProfile {
         ` special_segments={id=${SEGMENT} segments=${THPS3_PANEL.segments} fill=${f(THPS3_PANEL.segmentFill)}` +
             ` rgba=${rgbaText(THPS3_PANEL.segmentRgba)} special_rgba=${rgbaText(THPS3_PANEL.specialRgba)}` +
             ` special_ramp=${rgbaText(THPS3_PANEL.specialRamp)} pulse_frames=${THPS3_PANEL.pulseFrames} pulse_step=${f(THPS3_PANEL.pulseStep)}}`,
+        // (the icon by switch and nollie as THPS3.exe 0x004A8620 picks it - THUG2's stances nollie, fakie (switch and
+        // nollie), switch; pressure (THPS3 had none) as the board's turn alone would show)
         ` stance_textures=[${["IconNollie", "IconFakie", "IconSwitch", "IconSwitch"].map(thps3Name).join(" ")} none]`,
         ` stance_words=[${["IconTextNollie", "IconTextFakie", "IconTextSwitch", "IconTextSwitch"].map(thps3Name).join(" ")} none]`,
+        ` pot_countdown_frames=${frames.holdFrames}`,
         "}",
     ].join("");
     return profile;
@@ -1114,6 +1253,8 @@ export function thps4Profile(files: Thps4Files): HudProfile {
         ` balance_meter_info=${infoText}`,
         ` special_bar_colors=${colourList(stuff.get("special_bar_colors"), "special_bar_colors")}`,
         ` special_bar_interpolator_rate=${f(rate)}`,
+        // (THPS4.exe 0x004C8ED0 picks the icon as THPS3: switch alone switch_icon, nollie alone nollie_icon, both
+        // fakie_icon, neither hidden; its countdown is THUG2's 150 frames - 0x004F5CD0 - so the entry has none)
         ` stance_textures=[${["nollie_icon", "fakie_icon", "switch_icon", "switch_icon"].map(thps4Name).join(" ")} none]`,
         "}",
     ].join("");
