@@ -180,8 +180,8 @@ export interface CareerStats {
     // their names (the source game's skater profile's fields), and the screen's label and description. `start` names
     // these. A career without them has THUG2's ten (STAT_NAMES).
     names?: CareerStatName[];
-    // (round CAREERRULES) the lowest the source game's stats screen lowers a stat of the career's starting skater to
-    // (THPS3's and THPS4's custom skater: 0 - their converters cite the code). None: 0, THUG2's.
+    // (round CAREERRULES) the lowest any of the career's stats is lowered to, under either physics (the converters'
+    // STAT_FLOOR: 5, the user's choice - THPS3's and THPS4's own is 0, their converters cite the code). None: 0, THUG2's.
     floor?: number;
     source?: string;
 }

@@ -301,8 +301,9 @@ export function addCareerRules(text: string, required = true): string {
 }
 
 // The stats screen's lowering (stats_change_menu_left: down to 0) asks the game for the stat's floor
-// (PortedCareer_StatFloor: 0 - THUG2's - outside a ported career; in one, its game's floor, and the base for a stat its
-// game hadn't, so lowering it makes no points).
+// (PortedCareer_StatFloor: 0 - THUG2's - outside a ported career; in one, its entry's stat_floor for every stat - the
+// converters' STAT_FLOOR, 5 by the user's choice -, and at least the base for a stat its game hadn't, so lowering it
+// makes no points).
 const LOWER_TEST = /(script stats_change_menu_left \{\n[\s\S]*?\n)( +)if \(<value> > 0\) \{/;
 export function addStatFloor(text: string, required = true): string {
     const at = LOWER_TEST.exec(text);
