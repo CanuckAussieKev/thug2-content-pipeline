@@ -350,6 +350,9 @@ export function addMoves(
                         ? `; its own of THUG2's ${c.ownScripts.join(" ")} (they start a lacked move)`
                         : "") +
                     (c.unknownTriggers.length ? `; triggers THUG2 doesn't know: ${c.unknownTriggers.join(" ")}` : "") +
+                    (c.shortTriggers.length
+                        ? `; ERROR - triggers shorter than their kind reads (the game refuses them): ${c.shortTriggers.join("; ")}`
+                        : "") +
                     (c.scriptsLeftOut.length
                         ? `; left out of its scripts: ${c.scriptsLeftOut.map(([r, n]) => `${r} x${n}`).join(", ")}`
                         : ""),

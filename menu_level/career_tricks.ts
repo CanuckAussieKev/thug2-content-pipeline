@@ -20,6 +20,7 @@ import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Local, Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
+import { Float } from "thug2-level-converter-core/lib/numbers.ts";
 
 // The global THUG2's Edit Tricks lists (the engine's GetConfigurableTricksFromType reads it by this name,
 // src/game/commands/trick_cfuncs.cpp kEditableTrickList).
@@ -33,29 +34,33 @@ const PARAMS = qb.checksum("Params");
 const TRICK_NAME = qb.checksum("Name");
 const RUNS = ["Scr", "Scripts", "Template"].map(qb.checksum);
 
-// The trigger kinds THUG2's engine knows (src/game/rider/trick_component.cpp's trigger table): a source list entry
-// with another kind is reported (it never fires in THUG2).
-export const THUG2_TRIGGERS: readonly string[] = [
-    "Press",
-    "BikePress",
-    "Release",
-    "Tap",
-    "InOrder",
-    "PressAndRelease",
-    "TapTwiceRelease",
-    "TripleInOrderSloppy",
-    "TripleInOrderStrict",
-    "TripleInOrder",
-    "HoldTwoAndPress",
-    "ReleaseTwo",
-    "ReleaseTwoAndPress",
-    "PressTwoAnyOrder",
-    "AirTrickLogic",
-    "PressTwo",
-    "HoldThree",
-    "ReleaseAndTap",
-    "ExtraGrabTrickLogic",
-];
+// The trigger kinds THUG2's engine knows and how many values each reads after the kind - its buttons, then the time
+// (src/game/rider/trick_component.cpp MoveExecutor::check_trigger: read_trigger(node, <buttons>) reads the buttons
+// and then the value after them; HoldThree reads three buttons and no time). A source list entry with another kind
+// is reported (it never fires in THUG2); one with fewer values than its kind reads is a short trigger (shortTriggers).
+export const TRIGGER_VALUES: ReadonlyMap<string, number> = new Map([
+    ["Press", 2],
+    ["BikePress", 2],
+    ["Release", 2],
+    ["Tap", 2],
+    ["InOrder", 3],
+    ["PressAndRelease", 3],
+    ["TapTwiceRelease", 3],
+    ["TripleInOrderSloppy", 4],
+    ["TripleInOrderStrict", 4],
+    ["TripleInOrder", 4],
+    ["HoldTwoAndPress", 4],
+    ["ReleaseTwo", 3],
+    ["ReleaseTwoAndPress", 4],
+    ["PressTwoAnyOrder", 3],
+    ["AirTrickLogic", 3],
+    ["PressTwo", 3],
+    ["HoldThree", 3],
+    ["ReleaseAndTap", 3],
+    ["ExtraGrabTrickLogic", 2],
+]);
+export const THUG2_TRIGGERS: readonly string[] = [...TRIGGER_VALUES.keys()];
+const TRIGGER_VALUES_BY_CHECKSUM = new Map([...TRIGGER_VALUES].map(([k, v]) => [qb.checksum(k), v]));
 
 export interface TrickSet {
     global: string;
@@ -75,6 +80,7 @@ export interface TrickSet {
         ownScripts: string[]; // THUG2's scripts the set uses the source game's own of (they start a lacked move)
         unread: string[]; // files whose globals couldn't be read (THUG2's and the source game's)
         keyedTriggers: number; // triggers whose repeated buttons were keyed (withKeyedRepeats)
+        shortTriggers: string[]; // triggers with fewer values than their kind reads, as the engine holds them (none)
     };
 }
 
@@ -155,47 +161,135 @@ function thug2Globals(game: string): { globals: Map<number, QbValue>; names: Map
 const nameText = (v: number, names: ReadonlyMap<number, string>): string =>
     names.get(v) ?? `#"${v.toString(16).padStart(8, "0")}"`;
 
-// A trigger's repeated buttons keyed, as THUG2's own triggers are ({TripleInOrder a=Up b=Up Triangle 400} - its
-// grindlist.qb GrindTricks): THUG2's engine keeps one unnamed value of each in a structure it copies (the script
-// runtime's Struct attach: an unnamed value equal to one there replaces it), so THPS3's and THPS4's
-// {TripleInOrder Up Up Triangle 400} would lose a button - and the trick system read past the trigger's end. Every
-// structure under a key ending in "trigger" (Trigger, Alt_Trigger, Xbox_Trigger, NGC_Trigger): each unnamed name that
-// is there more than once gets the next of a, b, c... Returns the value and how many triggers changed.
-const REPEAT_KEYS = ["a", "b", "c", "d", "e"];
-export function withKeyedRepeats(value: QbValue): [QbValue, number] {
+// THUG2's script runtime builds a structure one entry at a time, and an entry replaces an earlier one with the same
+// key (an unnamed value: key 0) of the same kind (src/engine/script/param_struct.cpp Struct::attach_module): an
+// unnamed name only when it is the same name; any other kind always (an integer and a float count as one kind); the
+// replaced one is gone, the new one goes last. `valueKind` is that kind, `replaces` that rule, `engineEntries` a
+// structure's entries as the engine holds them.
+function valueKind(v: QbValue): string {
+    if (v instanceof Name) return "name";
+    if (typeof v === "number" || v instanceof Float) return "number";
+    if (v instanceof Local) return "local";
+    if (v instanceof qb.Vector) return v.kind;
+    if (v instanceof Struct) return "struct";
+    if (Array.isArray(v)) return "array";
+    return typeof v === "string" ? "string" : typeof v;
+}
+function replaces([ka, a]: qb.Entry, [kb, b]: qb.Entry): boolean {
+    if ((ka?.value ?? 0) !== (kb?.value ?? 0) || valueKind(a) !== valueKind(b)) return false;
+    return !(a instanceof Name && ka === null) || (a as Name).value === (b as Name).value;
+}
+export function engineEntries(s: Struct): qb.Entry[] {
+    const kept: qb.Entry[] = [];
+    for (const e of s.entries) {
+        for (let i = kept.length - 1; i >= 0; i--) if (replaces(kept[i]!, e)) kept.splice(i, 1);
+        kept.push(e);
+    }
+    return kept;
+}
+
+// A trigger's values the engine would drop keyed, as THUG2's own triggers are ({TripleInOrder a=Up b=Up Triangle 400}
+// - its grindlist.qb GrindTricks): THPS3's and THPS4's {TripleInOrder Up Up Triangle 400} would lose an Up (the
+// replacing rule above) and the trick system read past the trigger's end. Every trigger - a structure under a trigger
+// key (Trigger, Alt_Trigger, Xbox_Trigger, NGC_Trigger), or a global one names (`triggerGlobals`: THPS4's
+// `Trigger = TRIGGER_MANUAL_BRANCHFLIP`, a global {InOrder Square Square 200}); `trigger` says `value` itself is one -:
+// each of its unnamed values (after the kind) that another unnamed value would replace gets a key - the next of a, b,
+// c... the trigger doesn't use. Returns the value and how many triggers changed.
+const REPEAT_KEYS = ["a", "b", "c", "d", "e", "f", "g", "h"];
+export function withKeyedRepeats(value: QbValue, trigger = false): [QbValue, number] {
     let changed = 0;
-    const walk = (v: QbValue, trigger: boolean): QbValue => {
-        if (Array.isArray(v)) return v.map((x) => walk(x, false));
-        if (!(v instanceof Struct)) return v;
-        if (trigger) {
-            const counts = new Map<number, number>();
-            for (const [k, x] of v.entries)
-                if (k === null && x instanceof Name) counts.set(x.value, (counts.get(x.value) ?? 0) + 1);
-            if (![...counts.values()].some((c) => c > 1)) return v;
-            changed++;
-            let next = 0;
-            return new Struct(
-                v.entries.map(
-                    ([k, x]): qb.Entry =>
-                        k === null && x instanceof Name && counts.get(x.value)! > 1
-                            ? [new Name(qb.checksum(REPEAT_KEYS[next++]!)), x]
-                            : [k, x],
-                ),
-            );
-        }
+    const keyed = (v: Struct): Struct => {
+        const clash = v.entries.map(
+            ([k, x], i) =>
+                i > 0 &&
+                k === null &&
+                v.entries.some(([k2, y], j) => j !== i && k2 === null && replaces([null, x], [null, y])),
+        );
+        if (!clash.includes(true)) return v;
+        changed++;
+        const used = new Set(v.entries.flatMap(([k]) => (k === null ? [] : [k.value])));
+        const free = REPEAT_KEYS.map(qb.checksum).filter((k) => !used.has(k));
+        let next = 0;
         return new Struct(
-            v.entries.map(
-                ([k, x]): qb.Entry => [
-                    k,
-                    walk(x, k !== null && (namesOfKeys.get(k.value) ?? "").toLowerCase().endsWith("trigger")),
-                ],
-            ),
+            v.entries.map(([k, x], i): qb.Entry => {
+                if (!clash[i]) return [k, x];
+                const key = free[next++];
+                if (key === undefined) throw new Error("career tricks: a trigger with more repeated values than keys");
+                return [new Name(key), x];
+            }),
         );
     };
-    return [walk(value, false), changed];
+    const walk = (v: QbValue, isTrigger: boolean): QbValue => {
+        if (Array.isArray(v)) return v.map((x) => walk(x, false));
+        if (!(v instanceof Struct)) return v;
+        if (isTrigger) return keyed(v);
+        return new Struct(v.entries.map(([k, x]): qb.Entry => [k, walk(x, k !== null && TRIGGER_KEYS.has(k.value))]));
+    };
+    return [walk(value, trigger), changed];
 }
 // (the trigger keys by checksum - the set's names are those of the source files, so the keys are matched by checksum)
-const namesOfKeys = new Map(["Trigger", "Alt_Trigger", "Xbox_Trigger", "NGC_Trigger"].map((n) => [qb.checksum(n), n]));
+const TRIGGER_KEYS = new Set(["Trigger", "Alt_Trigger", "Xbox_Trigger", "NGC_Trigger"].map(qb.checksum));
+
+// The globals a trigger key names, followed through globals that name another (`Trigger = TRIGGER_MANUAL_BRANCHFLIP`):
+// the engine reads the named global as the trigger (Struct read_sub_struct).
+export function triggerGlobals(globals: ReadonlyMap<number, QbValue>): Set<number> {
+    const out = new Set<number>();
+    const follow = (v: QbValue): void => {
+        while (v instanceof Name && globals.has(v.value) && !out.has(v.value)) {
+            out.add(v.value);
+            v = globals.get(v.value)!;
+        }
+    };
+    const walk = (v: QbValue): void => {
+        if (Array.isArray(v)) for (const x of v) walk(x);
+        else if (v instanceof Struct)
+            for (const [k, x] of v.entries) {
+                if (k !== null && TRIGGER_KEYS.has(k.value)) follow(x);
+                walk(x);
+            }
+    };
+    for (const v of globals.values()) walk(v);
+    return out;
+}
+
+// Every trigger in `fields` (the set: its globals by checksum) whose kind THUG2 knows and that, as the engine holds it
+// (engineEntries), has fewer values after the kind than the kind reads (TRIGGER_VALUES): read_trigger would read
+// past its end. Each as "<where>: <the trigger>". The set must have none.
+export function shortTriggers(fields: ReadonlyMap<number, QbValue>, names: ReadonlyMap<number, string>): string[] {
+    const out: string[] = [];
+    const check = (s: Struct, where: string): void => {
+        const kept = engineEntries(s);
+        const kind = kept[0]?.[1];
+        if (!(kind instanceof Name)) return;
+        const wanted = TRIGGER_VALUES_BY_CHECKSUM.get(kind.value);
+        if (wanted === undefined || kept.length - 1 >= wanted) return;
+        const text = s.entries
+            .map(
+                ([k, x]) =>
+                    (k === null ? "" : `${nameText(k.value, names)}=`) +
+                    (x instanceof Name ? nameText(x.value, names) : String(x)),
+            )
+            .join(" ");
+        out.push(
+            `${where}: {${text}} keeps ${kept.length - 1} of the ${wanted} values ${nameText(kind.value, names)} reads`,
+        );
+    };
+    const walk = (v: QbValue, where: string, isTrigger: boolean): void => {
+        if (Array.isArray(v)) for (const [i, x] of v.entries()) walk(x, `${where}[${i}]`, false);
+        else if (v instanceof Struct) {
+            if (isTrigger) check(v, where);
+            for (const [k, x] of v.entries)
+                walk(
+                    x,
+                    `${where}.${k === null ? "_" : nameText(k.value, names)}`,
+                    k !== null && TRIGGER_KEYS.has(k.value),
+                );
+        }
+    };
+    const named = triggerGlobals(fields);
+    for (const [k, v] of fields) walk(v, nameText(k, names), named.has(k));
+    return out;
+}
 
 // A value as NeverScript, its local strings (the tricks' names, 0x1C) in NeverScript's %"..." form - core's toNs
 // writes the others.
@@ -311,8 +405,9 @@ export function buildTrickSet(
 
     const fields = new Map<number, QbValue>();
     let keyedTriggers = 0;
+    const namedTriggers = triggerGlobals(new Map([...chosen].map((k) => [k, globals.get(k)!])));
     for (const k of [...chosen].sort((a, b) => a - b)) {
-        const [value, keyed] = withKeyedRepeats(globals.get(k)!);
+        const [value, keyed] = withKeyedRepeats(globals.get(k)!, namedTriggers.has(k));
         fields.set(k, value);
         keyedTriggers += keyed;
     }
@@ -388,8 +483,13 @@ export function buildTrickSet(
 
     const unknown = new Set<number>();
     for (const v of fields.values()) triggerKinds(v, unknown);
+    for (const k of triggerGlobals(fields)) {
+        const first = (fields.get(k) as Struct | undefined)?.entries?.[0];
+        if (first && first[0] === null && first[1] instanceof Name) unknown.add(first[1].value);
+    }
     const known = new Set(THUG2_TRIGGERS.map(qb.checksum));
     const unknownTriggers = [...unknown].filter((k) => !known.has(k)).map((k) => nameText(k, names));
+    const short = shortTriggers(fields, names);
 
     const global = `${id}_trick_set`;
     const struct = new Struct([...fields].map(([k, v]) => [new Name(k), v]));
@@ -411,6 +511,7 @@ export function buildTrickSet(
             ownScripts: own.map((k) => nameText(k, names)),
             unread: [...unread],
             keyedTriggers,
+            shortTriggers: short,
         },
     };
 }
