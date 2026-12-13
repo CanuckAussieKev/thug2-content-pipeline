@@ -369,7 +369,7 @@ export function addMoves(
                     `${c.data} other trick data, ${c.scripts} scripts THUG2 hasn't; ` +
                     `THUG2's lists emptied: ${c.emptied.join(" ") || "none"}` +
                     (c.ownScripts.length
-                        ? `; its own of THUG2's ${c.ownScripts.join(" ")} (they start a lacked move)`
+                        ? `; its own of THUG2's ${c.ownScripts.length} scripts ${c.ownScripts.join(" ")} (a trick's own, or they start a lacked move)`
                         : "") +
                     (c.unknownTriggers.length ? `; triggers THUG2 doesn't know: ${c.unknownTriggers.join(" ")}` : "") +
                     (c.shortTriggers.length
