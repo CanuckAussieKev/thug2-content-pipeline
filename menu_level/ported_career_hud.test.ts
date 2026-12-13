@@ -10,6 +10,8 @@ import {
     nativeFont,
     picturesFolder,
     readPngBgra,
+    thps3LetterFall,
+    thps3TextFrames,
     writeCareerPictures,
 } from "./ported_career_hud.ts";
 
@@ -142,4 +144,35 @@ test("hudProfile: none for a game without a known HUD or without its install", (
     } finally {
         fs.rmSync(root, { recursive: true, force: true });
     }
+});
+
+test("thps3TextFrames: THPS3's trick string frames from panel.qb's Trick_Text_Properties (float steps)", () => {
+    // THPS3's own values: scale 1.0, max_scale 1.2, min_scale 0.7, pulse_rate_up 0.05, pulse_rate_down 0.02,
+    // text_duration 20 (tenths of a second)
+    const frames = thps3TextFrames({
+        scale: 1,
+        maxScale: 1.2,
+        minScale: 0.7,
+        rateUp: 0.05,
+        rateDown: 0.02,
+        durationMs: 2000,
+    });
+    // ten steps of 0.05 leave a float just under 1.2: the eleventh peaks at 1.25
+    assert.equal(frames.upFrames, 11);
+    assert.equal(Math.fround(frames.peak), Math.fround(1.25 - 2.384185791015625e-7));
+    assert.equal(frames.downFrames, 13);
+    // the first 60 Hz frame past 2000 ms, and past 1000 ms (the points' letters)
+    assert.equal(frames.holdFrames, 121);
+    assert.equal(frames.pointsDelayFrames, 61);
+    // fifty steps of 0.02 leave a float above 0
+    assert.equal(frames.shrinkFrames, 51);
+});
+
+test("thps3LetterFall: a frame's move first, then 0.6 faster, until the room is fallen", () => {
+    const moves = thps3LetterFall(3);
+    assert.deepEqual(
+        moves.map((m) => Math.round(m * 10) / 10),
+        [0, 0.6, 1.2, 1.8],
+    );
+    assert.equal(thps3LetterFall(0).length, 0);
 });
