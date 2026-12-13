@@ -1284,27 +1284,23 @@ async function main(): Promise<number> {
         // Always: the level editor's scripts (the game's editor mode runs them), DEBUG OPTIONS and the
         // new front end's items (its [features] new_frontend), the DEMOS menu (demo_menu.ts), PHOTO MODE (photo_menu.ts).
         // (and THAW's BMX's RIDE BMX when its staging folder is there - tools/pipeline/thaw_bmx/install.ts)
-        write(
-            thawBmxInstall.addPauseItem(
-                addEditorModePause(
-                    addNewFrontendPause(
-                        addPhotoMenu(
-                            addDemoMenu(
-                                addLevelEditor(
-                                    portedCareers.addCareerPauseExitMusic(
-                                        careers.length
-                                            ? addCareerPauseMenu(portedCareers.addCareerPauseItems(pause))
-                                            : portedCareers.addCareerPauseItems(pause),
-                                    ),
-                                ),
+        const pauseMenu = thawBmxInstall.addPauseItem(
+            addEditorModePause(
+                addNewFrontendPause(
+                    addPhotoMenu(
+                        addDemoMenu(
+                            addLevelEditor(
+                                portedCareers.addCareerPauseExitMusic(portedCareers.addCareerPauseItems(pause)),
                             ),
                         ),
                     ),
                 ),
-                game,
             ),
-            "scripts/game/menu/gamemenu_pause.qb",
+            game,
         );
+        // (a ported career's pause menu: its source game's list - last, so the passes above leave its items alone)
+        write(careers.length ? addCareerPauseMenu(pauseMenu) : pauseMenu, "scripts/game/menu/gamemenu_pause.qb");
+
         // Always: YOUR OPTIONS one menu for every career, its GAME PROGRESS and VIEW STATS the active career's own
         // (career_menus.ts - a ported career's progress on the new front end's progress screen), and RESET LEVEL GOALS
         // where the career keeps a record of its rewards (round CAREERRESET).

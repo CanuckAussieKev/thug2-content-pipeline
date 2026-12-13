@@ -235,8 +235,8 @@ export function pauseScripts(): string {
         items +
         `script ${END_COMPETITION_SCRIPT} {
     if GoalManager_IsInCompetition {
-        EndCompetition
-        printf "ported career: END COMPETITION - the standings so far stand"
+        change ${COMP_ENDING_GLOBAL}=1
+        printf "ported career: END COMPETITION - the heat is judged, then the final results"
         ported_career_comp_end_heat goal_id=<goal_id>
     }
 }
@@ -267,12 +267,20 @@ export function addCareerPauseMenu(text: string, required = true): string {
     return withHook.slice(0, shifted) + scripts + withHook.slice(shifted);
 }
 
-// A competition ended by the pause menu's END COMPETITION (EndCompetition has run: Contest::is_ended - the standings
-// stand, the run in progress adds nothing) goes to its final results as the third heat does: goal_comp_expire2's
-// `if RoundIs 3` also takes CompetitionEnded. THUG2's own flow never ends a competition early: unchanged there.
+// A competition ended by the pause menu's END COMPETITION: the heat in progress is judged as END RUN judges it, then the
+// competition goes to its final results as after the third heat - `ported_career_comp_ending` (set by the item, taken by
+// goal_comp_expire2's final branch, which then clears it) joins `RoundIs 3` there. (THPS3's EndCompetition judged
+// nothing: the heat in progress is not scored there; THUG2's competition has no judging-free ending - the engine's
+// EndCompetition makes EndCompetitionRun a no-op and the judges' screens, which the flow waits for, never come.)
+// THUG2's own flow never ends a competition early: unchanged there.
 const EXPIRE2_FINAL = /^(script goal_comp_expire2 \{[\s\S]*?\n {4})if RoundIs 3 \{/m;
+export const COMP_ENDING_GLOBAL = "ported_career_comp_ending";
 export function addCompetitionEnd(text: string): string {
     if (!text.includes("script goal_comp_expire2 {")) return text; // (a file without it: nothing to change)
     if (!EXPIRE2_FINAL.test(text)) exitWith("goal_competition.qb: goal_comp_expire2's `if RoundIs 3` not found");
-    return text.replace(EXPIRE2_FINAL, (_all: string, head: string) => `${head}if ((RoundIs 3) or CompetitionEnded) {`);
+    return text.replace(
+        EXPIRE2_FINAL,
+        (_all: string, head: string) =>
+            `${head}ending = 0\n    if RoundIs 3 {\n        ending = 1\n    }\n    if (${COMP_ENDING_GLOBAL} = 1) {\n        ending = 1\n        change ${COMP_ENDING_GLOBAL}=0\n    }\n    if (<ending> = 1) {`,
+    );
 }

@@ -55,7 +55,10 @@ test("create_pause_menu hands a ported career with a list to the builder", () =>
 test("an ended competition goes to its final results (EndCompetition)", () => {
     const text =
         "script goal_comp_expire2 {\n    wait 1 frame \n    PauseSkaters \n    if RoundIs 3 {\n        EndCompetitionRun \n    } \n}\n";
-    assert.match(addCompetitionEnd(text), /\n {4}if \(\(RoundIs 3\) or CompetitionEnded\) \{\n/);
+    assert.match(
+        addCompetitionEnd(text),
+        /ending = 0\n {4}if RoundIs 3 \{\n {8}ending = 1\n {4}\}\n {4}if \(ported_career_comp_ending = 1\) \{[\s\S]*if \(<ending> = 1\) \{\n/,
+    );
 });
 
 test("a career's entry carries its game's lists; a competition level says so", () => {
@@ -65,6 +68,7 @@ test("a career's entry carries its game's lists; a competition level says so", (
         title: "THPS3 CAREER",
         game: "THPS3",
         points: { kind: "none" },
+        left_out: [],
         levels: [
             {
                 level: "sf",
