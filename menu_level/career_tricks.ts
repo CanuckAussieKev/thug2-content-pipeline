@@ -71,9 +71,10 @@ export interface TrickSet {
         scripts: number;
         scriptsLeftOut: [string, number][];
         unknownTriggers: string[];
-        thug2ListTricks: number;
+        thug2ListTricks: number; // THUG2 list entries reachable before (in the lists the set replaces or empties)
+        ownScripts: string[]; // THUG2's scripts the set uses the source game's own of (they start a lacked move)
         unread: string[]; // files whose globals couldn't be read (THUG2's and the source game's)
-        keyedTriggers: number; // triggers whose repeated buttons were keyed (withKeyedRepeats) // THUG2 list entries reachable before (in the lists the set replaces or empties)
+        keyedTriggers: number; // triggers whose repeated buttons were keyed (withKeyedRepeats)
     };
 }
 
@@ -216,6 +217,17 @@ export function valueNs(value: QbValue, names: ReadonlyMap<number, string>, inde
     return `{\n${lines.join("\n")}\n${pad}}`;
 }
 
+// `value` with each name in `renamed` replaced (a trick's Scr= naming one of the set's own scripts).
+function renameNames(value: QbValue, renamed: ReadonlyMap<number, number>): QbValue {
+    if (value instanceof Name) {
+        const to = renamed.get(value.value);
+        return to === undefined ? value : new Name(to);
+    }
+    if (value instanceof Struct) return new Struct(value.entries.map(([k, v]) => [k, renameNames(v, renamed)]));
+    if (Array.isArray(value)) return value.map((v) => renameNames(v, renamed));
+    return value;
+}
+
 // The career `id`'s trick set from its staged source scripts (`folder`) and THUG2's (`game`). `compileScripts` turns
 // translated scripts into NeverScript text (make_menu_level: appendScripts onto an empty file, decompiled by ns).
 export function buildTrickSet(
@@ -223,6 +235,7 @@ export function buildTrickSet(
     folder: string,
     game: string,
     compileScripts: (scripts: ReadonlyMap<number, Uint8Array>, names: ReadonlyMap<number, string>) => string,
+    refused: ReadonlySet<number> = new Set(),
 ): TrickSet {
     unread.length = 0;
     const { files, sources } = readSources(folder);
@@ -305,9 +318,32 @@ export function buildTrickSet(
     }
     for (const n of emptied) fields.set(qb.checksum(n), []);
 
-    // the scripts the set names that THUG2 hasn't, translated in the skater's context
+    // the scripts the set names that THUG2 hasn't, translated in the skater's context - and those THUG2 has whose
+    // THUG2 body starts a move the career's game lacked (`refused`: the start commands of those moves, career_moves.ts
+    // refusedCommands - THUG2's ToggleNollieRegular puts the skater in the pressure stance THPS3 / THPS4 never had):
+    // the source game's own script of that name instead, translated under the set's name for it (<id>_<script>) and
+    // named so by the set's tricks
     const t2 = new scriptPort.Thug2(game);
-    const missing = [...roots].filter((s) => !t2.scripts.has(s));
+    // (its body, or a THUG2 script its body runs - one level: deeper is the skater's state flow, Goto OnGroundAi...)
+    const startsRefused = (script: number, depth = 0): boolean =>
+        [...(t2.bodies.get(script) ?? [])].some(
+            (n) => refused.has(n) || (depth === 0 && t2.scripts.has(n) && startsRefused(n, 1)),
+        );
+    const own = [...roots].filter((s) => t2.scripts.has(s) && startsRefused(s));
+    const renamed = new Map<number, number>();
+    for (const s of own) {
+        const name = `${id}_${nameText(s, names)}`;
+        names.set(qb.checksum(name), name);
+        renamed.set(s, qb.checksum(name));
+    }
+    if (renamed.size) for (const [k, v] of fields) fields.set(k, renameNames(v, renamed));
+    const missing = [...roots].filter((s) => !t2.scripts.has(s) || renamed.has(s));
+    // (THUG2 seen without those scripts, so the translator brings the source game's)
+    const view: scriptPort.Thug2 = renamed.size
+        ? Object.assign(Object.create(t2) as scriptPort.Thug2, {
+              scripts: new Set([...t2.scripts].filter((s) => !renamed.has(s))),
+          })
+        : t2;
     let scriptsNs = "";
     let brought = 0;
     let leftOut: [string, number][] = [];
@@ -317,9 +353,9 @@ export function buildTrickSet(
         // pass finds which; and THUG2's scripts they call are taken as THUG2's skater runs them - its own tricks call
         // them on the skater: provided, not checked against the level objects' components)
         const translate = (keptIn: string[]): [scriptPort.Translator, Map<number, Buffer>] => {
-            const tr = new scriptPort.Translator(sources, t2, () => true, [], [], names, {
+            const tr = new scriptPort.Translator(sources, view, () => true, [], [], names, {
                 keptIn,
-                provided: t2.scripts,
+                provided: view.scripts,
                 auditPart: "career tricks",
             });
             return [tr, tr.run(missing.filter((s) => tr.canBring(s)).map((s) => [s, scriptPort.SKATER]))];
@@ -330,9 +366,21 @@ export function buildTrickSet(
             .map((r) => r.slice("left out: ".length))
             .filter((c) => {
                 const k = qb.checksum(c);
-                return t2.cfuncs.has(k) || t2.members.has(k) || t2.scripts.has(k);
+                return t2.cfuncs.has(k) || t2.members.has(k) || view.scripts.has(k);
             });
-        const [tr, out] = translate(keptIn);
+        const [tr, translated] = translate(keptIn);
+        const out = new Map(
+            [...translated].map(([k, v]): [number, Buffer] => {
+                const to = renamed.get(k);
+                if (to === undefined) return [k, v];
+                // (the script's name: its bytes start 0x23, then the name token 0x16 and its checksum)
+                const copy = Buffer.from(v);
+                if (copy[0] !== 0x23 || copy[1] !== 0x16)
+                    throw new Error(`career tricks: ${nameText(k, names)} isn't a script`);
+                copy.writeUInt32LE(to, 2);
+                return [to, copy];
+            }),
+        );
         brought = out.size;
         leftOut = [...tr.leftOut].sort((a, b) => b[1] - a[1]);
         scriptsNs = out.size ? compileScripts(out, names) : "";
@@ -360,6 +408,7 @@ export function buildTrickSet(
             scriptsLeftOut: leftOut,
             unknownTriggers,
             thug2ListTricks,
+            ownScripts: own.map((k) => nameText(k, names)),
             unread: [...unread],
             keyedTriggers,
         },

@@ -29,7 +29,13 @@ test("THUG2's trigger kinds are names", () => {
 });
 
 test("a trigger's repeated buttons keyed a, b, as THUG2's own triggers - the engine keeps one unnamed value of each", () => {
-    const trigger = struct([null, n("TripleInOrder")], [null, n("Up")], [null, n("Up")], [null, n("Triangle")], [null, 400]);
+    const trigger = struct(
+        [null, n("TripleInOrder")],
+        [null, n("Up")],
+        [null, n("Up")],
+        [null, n("Triangle")],
+        [null, 400],
+    );
     const [value, changed] = withKeyedRepeats([struct(["Trigger", trigger], ["Duration", 1000])]);
     assert.equal(changed, 1);
     const out = ((value as QbValue[])[0] as Struct).get("Trigger") as Struct;

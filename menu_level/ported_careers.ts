@@ -18,7 +18,15 @@ import * as path from "node:path";
 import * as portedLevels from "thug2-level-converter-core/level_port/ported_levels.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { exitWith } from "thug2-level-converter-core/lib/cli.ts";
-import { careerMoves, type MoveRecord, movesNs, namesSet } from "./career_moves.ts";
+import {
+    auditStarts,
+    careerMoves,
+    type MoveRecord,
+    movesNs,
+    namesSet,
+    refusedCommands,
+    thug2ScriptFiles,
+} from "./career_moves.ts";
 import { careerPhysics, type PhysicsProfile, statIndexOf } from "./career_physics.ts";
 import { buildTrickSet, type TrickSet } from "./career_tricks.ts";
 import { countOf, replaceFirst } from "./level_select.ts";
@@ -280,19 +288,36 @@ export function addMoves(
 ): string[] {
     const report: string[] = [];
     const thug2 = namesSet(new qb.QbFile(thug2Physics, "physics.qb"));
+    // every start point of a move in THUG2's skater scripts must be one of a move class's (career_moves.ts)
+    const audit = auditStarts(thug2ScriptFiles(game));
+    if (audit.unclaimed.length)
+        exitWith(
+            `THUG2's skater scripts start moves no move class claims (career_moves.ts MOVES / NOT_MOVES): ${audit.unclaimed
+                .map((k) => `${k} (${audit.starts.get(k)?.join(" ") ?? ""})`)
+                .join(", ")}`,
+        );
+    report.push(
+        `THUG2's move start points: ${[...audit.starts.keys()].filter((k) => k.startsWith("ex:")).length} exceptions, ` +
+            `${[...audit.starts.keys()].filter((k) => k.startsWith("script:")).length} pad-reading scripts - all claimed`,
+    );
     for (const career of careers) {
         const folder = careerFolder.get(career) ?? "";
         let set: TrickSet | undefined;
+        let scriptNames: Set<number> | undefined;
         if (career.trick_set !== undefined) {
             const scripts = path.join(folder, career.trick_set.scripts);
             if (!fs.existsSync(scripts)) exitWith(`career ${career.id}: ${scripts} not found`);
-            set = buildTrickSet(career.id, scripts, game, compileScripts);
+            scriptNames = sourceScriptNames(scripts);
+            set = buildTrickSet(career.id, scripts, game, compileScripts, refusedCommands(scriptNames));
             careerTricks.set(career, set);
             const c = set.counts;
             report.push(
                 `career ${career.id}: its game's tricks - ${c.tricks} tricks, ${c.lists} trick lists, ${c.keyMaps} key maps, ` +
                     `${c.data} other trick data, ${c.scripts} scripts THUG2 hasn't; ` +
                     `THUG2's lists emptied: ${c.emptied.join(" ") || "none"}` +
+                    (c.ownScripts.length
+                        ? `; its own of THUG2's ${c.ownScripts.join(" ")} (they start a lacked move)`
+                        : "") +
                     (c.unknownTriggers.length ? `; triggers THUG2 doesn't know: ${c.unknownTriggers.join(" ")}` : "") +
                     (c.scriptsLeftOut.length
                         ? `; left out of its scripts: ${c.scriptsLeftOut.map(([r, n]) => `${r} x${n}`).join(", ")}`
@@ -304,14 +329,25 @@ export function addMoves(
             physicsFile !== undefined && fs.existsSync(physicsFile)
                 ? namesSet(new qb.QbFile(fs.readFileSync(physicsFile), "physics.qb"))
                 : undefined;
-        const moves = careerMoves(physics, set?.fields, thug2, career.game);
+        const moves = careerMoves(physics, set?.fields, scriptNames, thug2, career.game);
         careerMoveRecords.set(career, moves);
-        const lacked = moves.filter((m) => !m.had).map((m) => m.move);
+        const lacked = moves.filter((m) => !m.had).map((m) => `${m.move} (${m.refusal})`);
         report.push(
-            `career ${career.id}: its game lacked ${lacked.length} of THUG2's moves: ${lacked.join(" ") || "none"}`,
+            `career ${career.id}: its game lacked ${lacked.length} of THUG2's ${moves.length} move classes: ${lacked.join(" ") || "none"}`,
         );
     }
     return report;
+}
+// Every name the source game's scripts (a staged folder of .qb files) use: their checksum name tables' checksums.
+function sourceScriptNames(folder: string): Set<number> {
+    const out = new Set<number>();
+    for (const f of fs.readdirSync(folder)) {
+        if (!f.toLowerCase().endsWith(".qb")) continue;
+        // (the name table's tokens - not QbFile, which refuses a file with a value it can't read)
+        for (const [, t, p] of qb.tokens(fs.readFileSync(path.join(folder, f))))
+            if (t === 0x2b) out.add(p.readUInt32LE(0));
+    }
+    return out;
 }
 // (round CAREERMOVES) a career's moves (addMoves; the record's table)
 export const movesOf = (career: Career): readonly MoveRecord[] | undefined => careerMoveRecords.get(career);
