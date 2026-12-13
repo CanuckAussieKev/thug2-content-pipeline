@@ -265,7 +265,7 @@ export function careerSkaterAnims(thug2: string): string[] {
     return Array.isArray(list) ? list.filter((a): a is string => typeof a === "string") : [];
 }
 
-function readThug2Skeleton(thug2: string): Buffer {
+export function readThug2Skeleton(thug2: string): Buffer {
     const loose = findCaseless(thug2, "Data", "skeletons", "THPS6_Human.ske.xbx");
     if (loose !== null) return fs.readFileSync(loose);
     const pre = findCaseless(thug2, "Data", "pre", "skeletons.prx");
@@ -335,6 +335,64 @@ export function build(i: Inputs): Built {
         ),
     );
     return { files, rows, report, errors };
+}
+
+// (round CAREERANIMS) THPS4's skater as a rig for the career's trick animations (menu_level/career_anims.ts): the clips
+// of THPS4's skater set the career's trick set names, on the human skeleton with the skater's own proportions (those
+// clips' bone offsets, skaterProportions), mapped onto THUG2's skater as the rides' clips are. `thps4` the resolved
+// Game folder, `thug2` THUG2's.
+export function rig(
+    thps4: string,
+    thug2: string,
+): {
+    unreadable(row: { file: string }): string | undefined;
+    build(rows: readonly { file: string; desc: string }[]): { clips: Clip[]; retarget: Retarget };
+} {
+    const data = findCaseless(thps4, "data");
+    if (data === null) throw new FormatError(`${thps4}: no data folder`);
+    const need = (...parts: string[]): string => {
+        const f = findCaseless(data, ...parts);
+        if (f === null) throw new FormatError(`THPS4: no data\\${parts.join("\\")}`);
+        return f;
+    };
+    const tables: ska.KeyTables = {
+        q: fs.readFileSync(need("anims", "standardkeyQ.bin")),
+        t: fs.readFileSync(need("anims", "standardkeyT.bin")),
+    };
+    const bones = fs.readFileSync(need("skeletons", "human.ske")).readUInt32LE(4);
+    return {
+        unreadable(row) {
+            const file = thps4File(data, row.file);
+            if (file === null) return `no file of ${row.file}`;
+            try {
+                const clip = readClip(fs.readFileSync(file), tables, row.file);
+                return clip.rotations.length === bones ? undefined : `${clip.rotations.length} bones, not ${bones}`;
+            } catch (e) {
+                // (by name: a linked converter may bring its own copy of the core's class)
+                if (e instanceof Error && e.name === "FormatError") return e.message;
+                throw e;
+            }
+        },
+        build(rows) {
+            const bindFile = thps4File(data, "anims\\Ped_F\\default.ska");
+            if (bindFile === null) throw new FormatError("THPS4: no anims\\Ped_F\\default.ska (the bind pose)");
+            const source = thps4Skeleton(
+                fs.readFileSync(need("skeletons", "human.ske")),
+                readClip(fs.readFileSync(bindFile), tables, "default.ska"),
+            );
+            const clips = rows.map((row) => {
+                const file = thps4File(data, row.file);
+                if (file === null) throw new FormatError(`THPS4: no file of ${row.file}`);
+                const clip = readClip(fs.readFileSync(file), tables, row.file);
+                if (clip.rotations.length !== source.ids.length)
+                    throw new FormatError(`${row.file}: ${clip.rotations.length} bones`);
+                return clip;
+            });
+            skaterProportions(source, clips);
+            const target = thug2Skeleton(readThug2Skeleton(thug2));
+            return { clips, retarget: new Retarget(source, target, mapByName(source, target, BONES, CARRIED)) };
+        },
+    };
 }
 
 // Writes `built` into `folder` (the staging folder or the overlay).

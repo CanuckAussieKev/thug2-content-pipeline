@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { checksum, Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import {
     engineEntries,
+    inlineRepeatedTriggers,
     isTrick,
     isTrickList,
     shortTriggers,
@@ -100,8 +101,46 @@ test("a short trigger under a Trigger key is found; an unknown kind isn't measur
                 ]),
             ],
         ],
-        [2, [struct(["Trigger", struct([null, n("TapOnceRelease")], [null, n("Square")])])]],
+        // (a kind THUG2 doesn't know - its values unknown)
+        [2, [struct(["Trigger", struct([null, n("PressThrice")], [null, n("Square")])])]],
         [3, [struct(["Trigger", struct([null, n("HoldThree")], [null, n("L1")], [null, n("R1")], [null, n("L2")])])]],
     ]);
     assert.equal(shortTriggers(fields, new Map()).length, 1);
+});
+
+test("TapOnceRelease is a trigger kind the engine knows (round CAREERANIMS: THPS3's / THPS4's No Comply)", () => {
+    assert.ok(THUG2_TRIGGERS.includes("TapOnceRelease"));
+});
+
+test("a trigger written in script code with a repeated button is found (the engine would keep one)", () => {
+    const u32 = (v: number): Buffer => {
+        const b = Buffer.alloc(4);
+        b.writeUInt32LE(v);
+        return b;
+    };
+    const nm = (x: string): Buffer => Buffer.concat([Buffer.from([0x16]), u32(checksum(x))]);
+    const kinds = new Set(THUG2_TRIGGERS.map(checksum));
+    const statement = (...buttons: string[]): Buffer =>
+        Buffer.concat([
+            nm("DoTrick"),
+            nm("Trigger"),
+            Buffer.from([0x07, 0x03]),
+            nm("TripleInOrder"),
+            ...buttons.map(nm),
+            Buffer.from([0x17]),
+            u32(400),
+            Buffer.from([0x04, 0x01]),
+        ]);
+    assert.equal(inlineRepeatedTriggers(statement("Up", "Up", "Triangle"), kinds), 1);
+    assert.equal(inlineRepeatedTriggers(statement("Up", "Down", "Triangle"), kinds), 0);
+    // (a structure whose first entry is a trigger kind, under no trigger key)
+    const bare = Buffer.concat([
+        nm("Foo"),
+        Buffer.from([0x03]),
+        nm("InOrder"),
+        nm("X"),
+        nm("X"),
+        Buffer.from([0x04, 0x01]),
+    ]);
+    assert.equal(inlineRepeatedTriggers(bare, kinds), 1);
 });

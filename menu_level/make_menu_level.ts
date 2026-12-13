@@ -1035,8 +1035,16 @@ async function main(): Promise<number> {
             const register = text.indexOf("\n__register_checksums__");
             return `${register >= 0 ? text.slice(0, register) : text}\n`;
         };
-        for (const line of portedCareers.addMoves(careers, prxFile(qbScripts, PHYSICS_QB), game, scriptsAsNs))
+        for (const line of portedCareers.addMoves(
+            careers,
+            prxFile(qbScripts, PHYSICS_QB),
+            game,
+            scriptsAsNs,
+            loadingArtGames.findInstalls(loadingArtOverrides),
+        ))
             print(line);
+        // (round CAREERANIMS) the careers' tricks' own animations, retargeted onto THUG2's skater (career_anims.ts)
+        for (const line of portedCareers.writeCareerAnims(careers, out)) print(line);
 
         // The ported levels' own games' loading pictures (loading_art.ts): images\loadscrn_<game>_<level>.img.xbx, named
         // in their loading_screen (so also in levels.json's art).
