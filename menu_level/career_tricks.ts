@@ -1,0 +1,416 @@
+// NOT ORIGINAL - (round CAREERMOVES) a ported career's trick set: its game's tricks in THUG2's place while it runs.
+//
+// The converter stages the source game's scripts (careers/<trick_set.scripts>/*.qb, as the game has them). From them:
+//   - the set: every global of the source game that is trick data - a trick (a structure whose Params name it and
+//     whose Scr / Scripts / Template says what runs), a trick list (an array of structures with a Trigger), a skater's
+//     key map (a skater profile's default_trick_mapping), the list Edit Tricks reads (EDIT_TRICKS_LIST, the engine's
+//     GetConfigurableTricksFromType) - and every data global those name (THPS3's grind arrays, its pros' trick groups),
+//     closed over;
+//   - THUG2's trick lists the source game had no list of: empty in the set, so none of THUG2's tricks is reachable
+//     through them while the career runs (a trick list: a global of THUG2's scripts whose array holds structures
+//     with a Trigger - the same shape rule);
+//   - the scripts the set's data names that THUG2 hasn't (THPS3's special grinds' scripts...): translated by the
+//     script port (thug2-level-converter-core script_port Translator, the skater's context), as the levels' are;
+// The overlay gets the set as one global (`<id>_trick_set = {...}`) and the scripts, in Levels.qb; the engine puts the
+// set's fields in the globals' place while the career runs (src/game/skate/career_moves.h).
+
+import * as fs from "node:fs";
+import * as path from "node:path";
+import * as prx from "thug2-level-converter-core/level_port/prx.ts";
+import * as qb from "thug2-level-converter-core/level_port/qb.ts";
+import { Local, Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
+import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
+
+// The global THUG2's Edit Tricks lists (the engine's GetConfigurableTricksFromType reads it by this name,
+// src/game/commands/trick_cfuncs.cpp kEditableTrickList).
+export const EDIT_TRICKS_LIST = "ConfigurableTricks";
+// The skater profile field naming a skater's key map (THPS3's / THPS4's skater_profile.qb master_skater_list
+// entries' default_trick_mapping): the key maps are trick data. (The bindings themselves are the career profile's -
+// the converter's skater_profile.)
+const PROFILE_MAPPING = qb.checksum("default_trick_mapping");
+const TRIGGER = qb.checksum("Trigger");
+const PARAMS = qb.checksum("Params");
+const TRICK_NAME = qb.checksum("Name");
+const RUNS = ["Scr", "Scripts", "Template"].map(qb.checksum);
+
+// The trigger kinds THUG2's engine knows (src/game/rider/trick_component.cpp's trigger table): a source list entry
+// with another kind is reported (it never fires in THUG2).
+export const THUG2_TRIGGERS: readonly string[] = [
+    "Press",
+    "BikePress",
+    "Release",
+    "Tap",
+    "InOrder",
+    "PressAndRelease",
+    "TapTwiceRelease",
+    "TripleInOrderSloppy",
+    "TripleInOrderStrict",
+    "TripleInOrder",
+    "HoldTwoAndPress",
+    "ReleaseTwo",
+    "ReleaseTwoAndPress",
+    "PressTwoAnyOrder",
+    "AirTrickLogic",
+    "PressTwo",
+    "HoldThree",
+    "ReleaseAndTap",
+    "ExtraGrabTrickLogic",
+];
+
+export interface TrickSet {
+    global: string;
+    // the set's fields by checksum (career_moves.ts reads its lists)
+    fields: Map<number, QbValue>;
+    ns: string; // `<global> = {...}` and the scripts, NeverScript
+    counts: {
+        tricks: number;
+        lists: number;
+        keyMaps: number;
+        data: number;
+        emptied: string[]; // THUG2's trick lists the source game had none of
+        scripts: number;
+        scriptsLeftOut: [string, number][];
+        unknownTriggers: string[];
+        thug2ListTricks: number; // THUG2 list entries reachable before (in the lists the set replaces or empties)
+        ownScripts: string[]; // THUG2's scripts the set uses the source game's own of (they start a lacked move)
+        unread: string[]; // files whose globals couldn't be read (THUG2's and the source game's)
+        keyedTriggers: number; // triggers whose repeated buttons were keyed (withKeyedRepeats)
+    };
+}
+
+const isStruct = (v: QbValue | undefined): v is Struct => v instanceof Struct;
+const params = (s: Struct): Struct | undefined => {
+    const p = s.entries.find(([k]) => k !== null && k.value === PARAMS)?.[1];
+    return isStruct(p) ? p : undefined;
+};
+export const isTrick = (v: QbValue): boolean =>
+    isStruct(v) &&
+    params(v)?.get(TRICK_NAME) !== undefined &&
+    v.entries.some(([k]) => k !== null && RUNS.includes(k.value));
+export const isTrickList = (v: QbValue): boolean =>
+    Array.isArray(v) && v.length > 0 && v.every((e) => isStruct(e) && e.get(TRIGGER) !== undefined);
+
+// Every name a value holds (keys not counted).
+function namesIn(v: QbValue, out: Set<number>): void {
+    if (v instanceof Name) out.add(v.value);
+    else if (v instanceof Struct) for (const [, x] of v.entries) namesIn(x, out);
+    else if (Array.isArray(v)) for (const x of v) namesIn(x, out);
+}
+
+function triggerKinds(v: QbValue, out: Set<number>): void {
+    if (v instanceof Struct) {
+        const t = v.get(TRIGGER);
+        if (isStruct(t)) {
+            const first = t.entries[0];
+            if (first && first[0] === null && first[1] instanceof Name) out.add(first[1].value);
+        }
+        for (const [, x] of v.entries) triggerKinds(x, out);
+    } else if (Array.isArray(v)) for (const x of v) triggerKinds(x, out);
+}
+
+// A .qb read (undefined - and noted in `unread` - when its globals can't be read).
+const unread: string[] = [];
+function parsed(data: Uint8Array, name: string, weights = false): qb.QbFile | undefined {
+    try {
+        return new qb.QbFile(data, name, weights);
+    } catch {
+        unread.push(name);
+        return undefined;
+    }
+}
+
+// The source game's scripts folder's .qb files, sorted (later files win, as the game loads them all).
+function readSources(folder: string): { files: qb.QbFile[]; sources: scriptPort.Source[] } {
+    const names = fs
+        .readdirSync(folder)
+        .filter((n) => n.toLowerCase().endsWith(".qb"))
+        .sort();
+    const files: qb.QbFile[] = [];
+    const sources: scriptPort.Source[] = [];
+    for (const n of names) {
+        const data = fs.readFileSync(path.join(folder, n));
+        const file = parsed(data, n);
+        if (file === undefined) continue;
+        files.push(file);
+        sources.push(new scriptPort.Source(data, n));
+    }
+    return { files, sources };
+}
+
+// THUG2's scripts' globals (Data\pre\qb_scripts.prx).
+function thug2Globals(game: string): { globals: Map<number, QbValue>; names: Map<number, string> } {
+    const globals = new Map<number, QbValue>();
+    const names = new Map<number, string>();
+    for (const [n, data] of prx.entries(path.join(game, "Data", "pre", "qb_scripts.prx"), (n) =>
+        n.toLowerCase().endsWith(".qb"),
+    )) {
+        const file = parsed(data, n, true); // (THUG2's random jumps carry weights)
+        if (file === undefined) continue;
+        for (const [k, v] of file.names) names.set(k, v);
+        for (const [k, v] of file.globals) globals.set(k.value, v);
+    }
+    return { globals, names };
+}
+
+const nameText = (v: number, names: ReadonlyMap<number, string>): string =>
+    names.get(v) ?? `#"${v.toString(16).padStart(8, "0")}"`;
+
+// A trigger's repeated buttons keyed, as THUG2's own triggers are ({TripleInOrder a=Up b=Up Triangle 400} - its
+// grindlist.qb GrindTricks): THUG2's engine keeps one unnamed value of each in a structure it copies (the script
+// runtime's Struct attach: an unnamed value equal to one there replaces it), so THPS3's and THPS4's
+// {TripleInOrder Up Up Triangle 400} would lose a button - and the trick system read past the trigger's end. Every
+// structure under a key ending in "trigger" (Trigger, Alt_Trigger, Xbox_Trigger, NGC_Trigger): each unnamed name that
+// is there more than once gets the next of a, b, c... Returns the value and how many triggers changed.
+const REPEAT_KEYS = ["a", "b", "c", "d", "e"];
+export function withKeyedRepeats(value: QbValue): [QbValue, number] {
+    let changed = 0;
+    const walk = (v: QbValue, trigger: boolean): QbValue => {
+        if (Array.isArray(v)) return v.map((x) => walk(x, false));
+        if (!(v instanceof Struct)) return v;
+        if (trigger) {
+            const counts = new Map<number, number>();
+            for (const [k, x] of v.entries)
+                if (k === null && x instanceof Name) counts.set(x.value, (counts.get(x.value) ?? 0) + 1);
+            if (![...counts.values()].some((c) => c > 1)) return v;
+            changed++;
+            let next = 0;
+            return new Struct(
+                v.entries.map(
+                    ([k, x]): qb.Entry =>
+                        k === null && x instanceof Name && counts.get(x.value)! > 1
+                            ? [new Name(qb.checksum(REPEAT_KEYS[next++]!)), x]
+                            : [k, x],
+                ),
+            );
+        }
+        return new Struct(
+            v.entries.map(
+                ([k, x]): qb.Entry => [
+                    k,
+                    walk(x, k !== null && (namesOfKeys.get(k.value) ?? "").toLowerCase().endsWith("trigger")),
+                ],
+            ),
+        );
+    };
+    return [walk(value, false), changed];
+}
+// (the trigger keys by checksum - the set's names are those of the source files, so the keys are matched by checksum)
+const namesOfKeys = new Map(["Trigger", "Alt_Trigger", "Xbox_Trigger", "NGC_Trigger"].map((n) => [qb.checksum(n), n]));
+
+// A value as NeverScript, its local strings (the tricks' names, 0x1C) in NeverScript's %"..." form - core's toNs
+// writes the others.
+const hasLocal = (v: QbValue): boolean =>
+    v instanceof Local ||
+    (Array.isArray(v) && v.some(hasLocal)) ||
+    (v instanceof Struct && v.entries.some(([, x]) => hasLocal(x)));
+export function valueNs(value: QbValue, names: ReadonlyMap<number, string>, indent: number): string {
+    const pad = "    ".repeat(indent);
+    if (value instanceof Local) return `%"${value.text.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
+    if (!hasLocal(value)) return qb.toNs(value, names, indent).trimStart();
+    if (Array.isArray(value))
+        return `[\n${value.map((v) => `${pad}    ${valueNs(v, names, indent + 1)}`).join("\n")}\n${pad}]`;
+    const s = value as Struct;
+    const lines = s.entries.map(([k, v]) => {
+        const text = valueNs(v, names, indent + 1);
+        return `${pad}    ${k === null ? text : `${qb.nameText(k.value, names)}=${text}`}`;
+    });
+    return `{\n${lines.join("\n")}\n${pad}}`;
+}
+
+// `value` with each name in `renamed` replaced (a trick's Scr= naming one of the set's own scripts).
+function renameNames(value: QbValue, renamed: ReadonlyMap<number, number>): QbValue {
+    if (value instanceof Name) {
+        const to = renamed.get(value.value);
+        return to === undefined ? value : new Name(to);
+    }
+    if (value instanceof Struct) return new Struct(value.entries.map(([k, v]) => [k, renameNames(v, renamed)]));
+    if (Array.isArray(value)) return value.map((v) => renameNames(v, renamed));
+    return value;
+}
+
+// The career `id`'s trick set from its staged source scripts (`folder`) and THUG2's (`game`). `compileScripts` turns
+// translated scripts into NeverScript text (make_menu_level: appendScripts onto an empty file, decompiled by ns).
+export function buildTrickSet(
+    id: string,
+    folder: string,
+    game: string,
+    compileScripts: (scripts: ReadonlyMap<number, Uint8Array>, names: ReadonlyMap<number, string>) => string,
+    refused: ReadonlySet<number> = new Set(),
+): TrickSet {
+    unread.length = 0;
+    const { files, sources } = readSources(folder);
+    const globals = new Map<number, QbValue>();
+    const scripts = new Set<number>();
+    const names = new Map<number, string>();
+    for (const f of files) {
+        for (const [k, v] of f.names) names.set(k, v);
+        for (const [k, v] of f.globals) globals.set(k.value, v);
+        for (const s of f.scripts.keys()) scripts.add(s);
+    }
+    const thug2 = thug2Globals(game);
+    for (const [k, v] of thug2.names) if (!names.has(k)) names.set(k, v);
+    for (const n of REPEAT_KEYS) names.set(qb.checksum(n), n);
+
+    // the skaters' key maps: any global array of structures with a default_trick_mapping (the skater profiles)
+    const keyMaps = new Set<number>();
+    for (const [, v] of globals) {
+        if (!Array.isArray(v)) continue;
+        for (const e of v) {
+            const mapping = isStruct(e) ? e.get(PROFILE_MAPPING) : undefined;
+            if (mapping instanceof Name) keyMaps.add(mapping.value);
+        }
+    }
+
+    // the set: tricks, trick lists, key maps and the Edit Tricks list, closed over the data globals they name
+    const chosen = new Set<number>();
+    let tricks = 0;
+    let lists = 0;
+    for (const [k, v] of globals) {
+        if (isTrick(v)) {
+            chosen.add(k);
+            tricks++;
+        } else if (isTrickList(v)) {
+            chosen.add(k);
+            lists++;
+        }
+    }
+    for (const k of keyMaps) if (globals.has(k)) chosen.add(k);
+    const editList = qb.checksum(EDIT_TRICKS_LIST);
+    if (globals.has(editList)) chosen.add(editList);
+    const roots = new Set<number>();
+    const todo = [...chosen];
+    while (todo.length) {
+        const k = todo.pop()!;
+        const value = globals.get(k)!;
+        const named = new Set<number>();
+        namesIn(value, named);
+        // (a grind of THPS4's form: its scripts are its Prefix + each of its Template's suffixes - the trick system's
+        // naming, the engine's trick_queue.cpp)
+        const prefix = isStruct(value) ? value.get("Prefix") : undefined;
+        const template = isStruct(value) ? value.get("Template") : undefined;
+        const suffixes = template instanceof Name ? globals.get(template.value) : undefined;
+        if (typeof prefix === "string" && Array.isArray(suffixes))
+            for (const s of suffixes) if (typeof s === "string") named.add(qb.checksum(prefix + s));
+        for (const n of named) {
+            if (globals.has(n) && !chosen.has(n)) {
+                chosen.add(n);
+                todo.push(n);
+            } else if (scripts.has(n)) roots.add(n);
+        }
+    }
+
+    // THUG2's trick lists the source game had none of: empty
+    const emptied: string[] = [];
+    let thug2ListTricks = 0;
+    for (const [k, v] of thug2.globals) {
+        if (!isTrickList(v)) continue;
+        thug2ListTricks += (v as QbValue[]).length;
+        if (!chosen.has(k)) emptied.push(nameText(k, names));
+    }
+    emptied.sort();
+
+    const fields = new Map<number, QbValue>();
+    let keyedTriggers = 0;
+    for (const k of [...chosen].sort((a, b) => a - b)) {
+        const [value, keyed] = withKeyedRepeats(globals.get(k)!);
+        fields.set(k, value);
+        keyedTriggers += keyed;
+    }
+    for (const n of emptied) fields.set(qb.checksum(n), []);
+
+    // the scripts the set names that THUG2 hasn't, translated in the skater's context - and those THUG2 has whose
+    // THUG2 body starts a move the career's game lacked (`refused`: the start commands of those moves, career_moves.ts
+    // refusedCommands - THUG2's ToggleNollieRegular puts the skater in the pressure stance THPS3 / THPS4 never had):
+    // the source game's own script of that name instead, translated under the set's name for it (<id>_<script>) and
+    // named so by the set's tricks
+    const t2 = new scriptPort.Thug2(game);
+    // (its body, or a THUG2 script its body runs - one level: deeper is the skater's state flow, Goto OnGroundAi...)
+    const startsRefused = (script: number, depth = 0): boolean =>
+        [...(t2.bodies.get(script) ?? [])].some(
+            (n) => refused.has(n) || (depth === 0 && t2.scripts.has(n) && startsRefused(n, 1)),
+        );
+    const own = [...roots].filter((s) => t2.scripts.has(s) && startsRefused(s));
+    const renamed = new Map<number, number>();
+    for (const s of own) {
+        const name = `${id}_${nameText(s, names)}`;
+        names.set(qb.checksum(name), name);
+        renamed.set(s, qb.checksum(name));
+    }
+    if (renamed.size) for (const [k, v] of fields) fields.set(k, renameNames(v, renamed));
+    const missing = [...roots].filter((s) => !t2.scripts.has(s) || renamed.has(s));
+    // (THUG2 seen without those scripts, so the translator brings the source game's)
+    const view: scriptPort.Thug2 = renamed.size
+        ? Object.assign(Object.create(t2) as scriptPort.Thug2, {
+              scripts: new Set([...t2.scripts].filter((s) => !renamed.has(s))),
+          })
+        : t2;
+    let scriptsNs = "";
+    let brought = 0;
+    let leftOut: [string, number][] = [];
+    if (missing.length) {
+        // (the scripts run on the skater, as the source game's trick system ran them: the commands the port leaves out
+        // of level scripts that THUG2's skater has - its C functions, member functions and scripts - are kept; a first
+        // pass finds which; and THUG2's scripts they call are taken as THUG2's skater runs them - its own tricks call
+        // them on the skater: provided, not checked against the level objects' components)
+        const translate = (keptIn: string[]): [scriptPort.Translator, Map<number, Buffer>] => {
+            const tr = new scriptPort.Translator(sources, view, () => true, [], [], names, {
+                keptIn,
+                provided: view.scripts,
+                auditPart: "career tricks",
+            });
+            return [tr, tr.run(missing.filter((s) => tr.canBring(s)).map((s) => [s, scriptPort.SKATER]))];
+        };
+        const [first] = translate([]);
+        const keptIn = [...first.leftOut.keys()]
+            .filter((r) => r.startsWith("left out: "))
+            .map((r) => r.slice("left out: ".length))
+            .filter((c) => {
+                const k = qb.checksum(c);
+                return t2.cfuncs.has(k) || t2.members.has(k) || view.scripts.has(k);
+            });
+        const [tr, translated] = translate(keptIn);
+        const out = new Map(
+            [...translated].map(([k, v]): [number, Buffer] => {
+                const to = renamed.get(k);
+                if (to === undefined) return [k, v];
+                // (the script's name: its bytes start 0x23, then the name token 0x16 and its checksum)
+                const copy = Buffer.from(v);
+                if (copy[0] !== 0x23 || copy[1] !== 0x16)
+                    throw new Error(`career tricks: ${nameText(k, names)} isn't a script`);
+                copy.writeUInt32LE(to, 2);
+                return [to, copy];
+            }),
+        );
+        brought = out.size;
+        leftOut = [...tr.leftOut].sort((a, b) => b[1] - a[1]);
+        scriptsNs = out.size ? compileScripts(out, names) : "";
+    }
+
+    const unknown = new Set<number>();
+    for (const v of fields.values()) triggerKinds(v, unknown);
+    const known = new Set(THUG2_TRIGGERS.map(qb.checksum));
+    const unknownTriggers = [...unknown].filter((k) => !known.has(k)).map((k) => nameText(k, names));
+
+    const global = `${id}_trick_set`;
+    const struct = new Struct([...fields].map(([k, v]) => [new Name(k), v]));
+    const ns = `${global} = ${valueNs(struct, names, 0)}\n${scriptsNs}`;
+    return {
+        global,
+        fields,
+        ns,
+        counts: {
+            tricks,
+            lists,
+            keyMaps: keyMaps.size,
+            data: chosen.size - tricks - lists,
+            emptied,
+            scripts: brought,
+            scriptsLeftOut: leftOut,
+            unknownTriggers,
+            thug2ListTricks,
+            ownScripts: own.map((k) => nameText(k, names)),
+            unread: [...unread],
+            keyedTriggers,
+        },
+    };
+}

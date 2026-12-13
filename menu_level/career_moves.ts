@@ -1,0 +1,484 @@
+// NOT ORIGINAL - (round CAREERMOVES) which of THUG2's moves a ported career's game had: its `moves` in the overlay's
+// ported_careers entry, which the engine reads (src/game/skate/career_moves.h: a move the game lacked is refused at
+// its one start point while the career runs).
+//
+// THUG2's moves are not a list kept by hand. auditStarts enumerates, from THUG2's own skater scripts, every point a
+// move can start: each exception the scripts set (Ex=: the engine's events - a wallplant, a skitch, a walking state's
+// change - that start a script) and each script that reads the pad itself (Held / Released / Pressed...: the freak
+// out's button mash, the pressure stance's L2...). Every one must be claimed by a move class here (`starts`) or be
+// in NOT_MOVES (a bail's reaction, a goal's event: nothing the player starts) - make_menu_level fails on one that
+// isn't, so a move THUG2 has can't be missed. The engine's own start points (C++ pad reads) are in `starts` as
+// engine:<function> - the list in career_moves.h.
+//
+// The rule: a source game had a move if its own data has what the move is made of - THUG2's tuning values of the move
+// in its physics.qb (an acid drop's Physics_Acid_Drop_*, a skitch's Skitch_*...), THUG2's commands that make it in
+// the source game's own scripts (the freak out's GetSpazzFactor...), or for the moves started from a trick list, an
+// entry in the career's own trick list. Nothing is decided per game or level: THPS3's and THPS4's careers get theirs
+// from their own files - the converter stages them.
+//
+// `refusal` is how the engine refuses a lacked move: "engine" - career_moves.h's Move (move_allowed at the start
+// point), "switch" - THUG2's own off switch for it (a global flag constant, `switchFlag`), read as on while the career
+// runs, "list" - it starts only from a trick list, which the career's trick set already has as its game had it,
+// "none" - every source game has it; careerMoves fails if one lacks it (a move with no refusal can't go unrefused).
+
+import * as path from "node:path";
+import * as prx from "thug2-level-converter-core/level_port/prx.ts";
+import * as qb from "thug2-level-converter-core/level_port/qb.ts";
+import { Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
+
+export interface MoveClass {
+    move: string; // the name the engine reads (career_moves.cpp kMoveNames, for refusal "engine")
+    title: string;
+    refusal: "engine" | "switch" | "list" | "none";
+    // THUG2's global flag constant that turns the move off (refusal "switch")
+    switchFlag?: string;
+    // what makes the move - the first of these the class has decides:
+    // THUG2's physics.qb names of the move's own tuning (any one in the source's physics.qb: it had the move)
+    physics?: readonly string[];
+    // THUG2's commands / scripts that make the move (any one named in the source game's scripts: it had it)
+    scripts?: readonly string[];
+    // a trick list of the career's trick set with at least one entry
+    list?: string;
+    // an entry of a trick list whose Params have this flag (THUG2's GroundTricks' ToggleSwitchRegular PowerSlide)
+    listFlag?: { list: string; flag: string };
+    // THUG2's start points of the move: ex:<exception>, script:<script reading the pad>, member:<command>,
+    // list:<trick list>, engine:<C++ function>
+    starts: readonly string[];
+}
+
+const WALKING_STATES = [
+    "Rail",
+    "Run",
+    "Stand",
+    "Skid",
+    "Land",
+    "Air",
+    "Jump",
+    "Ride",
+    "Hang",
+    "Ladder",
+    "WalkOffEdge",
+    "DropToHang",
+    "HangMoveLeft",
+    "HangMoveRight",
+    "PullUpFromHang",
+    "LadderOntoBottom",
+    "LadderOntoTop",
+    "LadderMoveUp",
+    "LadderMoveDown",
+    "LadderOffBottom",
+    "LadderOffTop",
+    "Trigger_L1",
+    "Trigger_L2",
+    "Release_X",
+    "JumpRequested",
+    "RunTimerUp",
+];
+
+export const MOVES: readonly MoveClass[] = [
+    {
+        move: "acid_drop",
+        title: "acid drop",
+        refusal: "engine",
+        physics: ["Physics_Acid_Drop_Pop_Speed", "Physics_Acid_Drop_Min_Air_Time"],
+        starts: ["ex:AcidDrop", "engine:find_acid_drop"],
+    },
+    {
+        move: "spine_transfer",
+        title: "spine / hip transfer",
+        refusal: "engine",
+        physics: ["Spine_Max_Width"],
+        starts: ["engine:try_spine_transfer"],
+    },
+    {
+        move: "skitch",
+        title: "skitching",
+        refusal: "engine",
+        physics: ["Skitch_Max_Distance", "skitch_hold_time"],
+        starts: ["ex:Skitched", "ex:SkitchLeft", "ex:SkitchRight", "script:Skitch", "engine:try_start_skitch"],
+    },
+    {
+        move: "wallplant",
+        title: "wallplant (air and vert: the sticker slap)",
+        refusal: "engine",
+        physics: ["Physics_Wallplant_Duration", "Physics_vert_wallplant_distance"],
+        starts: ["ex:Wallplant", "ex:Vert_Wallplant", "engine:wall_plant", "engine:vert_wallplant"],
+    },
+    {
+        move: "wallpush",
+        title: "wall push",
+        refusal: "engine",
+        physics: ["Physics_Wallpush_Speed_Loss"],
+        starts: ["ex:WallPush", "engine:wall_push_off"],
+    },
+    {
+        move: "natas_spin",
+        title: "Natas spin (point rail spin)",
+        refusal: "engine",
+        physics: ["Physics_Natas_Delay", "natas_spin_factor"],
+        starts: ["ex:PointRailSpin", "script:ExitPointRailSpin", "engine:start_grind"],
+    },
+    {
+        move: "point_rail",
+        title: "point rail",
+        refusal: "engine",
+        physics: ["Point_Rail_Speed_Boost", "Physics_Point_Rail_Kick_Upward_Angle"],
+        starts: ["ex:PointRail", "engine:can_grind_rail"],
+    },
+    {
+        move: "focus",
+        title: "focus",
+        refusal: "engine",
+        physics: ["focus_time_limit", "focus_button_pressed_time"],
+        starts: ["engine:update_focus_button"],
+    },
+    {
+        move: "projectile",
+        title: "throwing",
+        refusal: "engine",
+        physics: ["Physics_Projectile_Targeting_Dist", "Physics_Projectile_Targeting_Angle"],
+        starts: ["engine:update_projectiles"],
+    },
+    {
+        move: "pressure",
+        title: "pressure stance",
+        refusal: "engine",
+        scripts: ["PressureOn", "InPressure"],
+        starts: ["member:PressureOn", "script:WaitWhilstChecking_ForPressure"],
+    },
+    {
+        move: "created_trick",
+        title: "created tricks (Create-A-Trick)",
+        refusal: "engine",
+        scripts: ["CreateATrick"],
+        starts: ["script:spawned_trick_anim", "engine:MoveExecutor trick slot"],
+    },
+    {
+        move: "walking",
+        title: "walking (caveman, skate to walk, ladders, hanging / shimmying, tagging, walking wallplant)",
+        refusal: "switch",
+        switchFlag: "FLAG_EXPERT_MODE_NO_WALKING",
+        physics: ["walk_parameters", "walk_speed", "ladder_move_speed"],
+        starts: [...WALKING_STATES.map((s) => `ex:${s}`), "list:SkateToWalkTricks"],
+    },
+    {
+        move: "freak_out",
+        title: "freak out",
+        refusal: "switch",
+        switchFlag: "TANTRUM_OFF",
+        scripts: ["GetSpazzFactor", "TantrumOn", "EnterTantrum"],
+        starts: ["script:TantrumCheck"],
+    },
+    {
+        move: "push_brake",
+        title: "pushing, crouching, braking (hand brake, cess slide)",
+        refusal: "none",
+        physics: ["Physics_Brake_Acceleration"],
+        starts: [
+            "script:OnGroundAi",
+            "script:OnGroundNollieAI",
+            "script:DoCrouch_slope",
+            "script:OnGround_AutoKickOff_UpHill",
+            "script:OnGround_AutoKickOff_Flat",
+            "script:HandBrake",
+            "script:startskate",
+            "engine:should_brake",
+        ],
+    },
+    {
+        move: "ground",
+        title: "ollie and ground tricks (nollie / switch toggles, no comply, boneless...)",
+        refusal: "list",
+        list: "GroundTricks",
+        starts: ["ex:Ollied", "script:ToggleSwitchRegular", "list:GroundTricks", "list:JumpTricks"],
+    },
+    {
+        move: "air",
+        title: "air tricks (flips, grabs) and air turns",
+        refusal: "list",
+        list: "AirTricks",
+        starts: ["script:GrabTrick", "script:HoldAbleFlipTrick", "script:Airborne", "list:AirTricks"],
+    },
+    {
+        move: "grind",
+        title: "grinds and slides",
+        refusal: "none",
+        list: "GrindTricks",
+        starts: ["ex:OffRail", "ex:SkaterEnterRail", "script:SkateInOrBail", "engine:try_grind"],
+    },
+    { move: "revert", title: "revert", refusal: "list", list: "Reverts", starts: ["list:Reverts"] },
+    { move: "manual", title: "manual", refusal: "list", list: "ManualTricks", starts: ["list:ManualTricks"] },
+    { move: "lip", title: "lip tricks", refusal: "list", list: "LipTricks", starts: ["list:LipTricks"] },
+    {
+        move: "flatland",
+        title: "flatland (manual branches)",
+        refusal: "list",
+        list: "FlatlandBranches",
+        starts: ["list:FlatlandBranches"],
+    },
+    {
+        move: "powerslide",
+        title: "powerslide",
+        refusal: "list",
+        listFlag: { list: "GroundTricks", flag: "PowerSlide" },
+        starts: ["list:GroundTricks"],
+    },
+    {
+        move: "wallride",
+        title: "wallride",
+        refusal: "none",
+        physics: ["Wall_Ride_Gravity"],
+        starts: ["ex:WallRideLeft", "ex:WallRideRight", "engine:check_wall_ride"],
+    },
+    { move: "carplant", title: "car plant", refusal: "none", scripts: ["Carplant"], starts: ["ex:Carplant"] },
+];
+
+// THUG2's skater exceptions and pad-reading scripts that start nothing of the player's own (auditStarts).
+const BAIL = "a bail's or a fall's reaction, not a move";
+const FLOW = "the game's or a goal's flow, not a move";
+const VEHICLE =
+    "driving a skater vehicle - only a THUG2 goal's vehicle_params or THUG2's skater swap starts one, no ported career's goal";
+export const NOT_MOVES: ReadonlyMap<string, string> = new Map([
+    ...[
+        "CarBail",
+        "FlailHitWall",
+        "FlailLeft",
+        "FlailRight",
+        "SkaterCollideBail",
+        "MadeOtherSkaterBail",
+        "GroundGone",
+    ].map((e): [string, string] => [`ex:${e}`, BAIL]),
+    ["ex:Landed", "the end of a grind, lip trick, manual or wallride (the move's own script sets it)"],
+    ["ex:OffMeterTop", "a balance's end (grind, lip, manual) - a bail"],
+    ["ex:OffMeterBottom", "a balance's end (grind, lip, manual) - a bail"],
+    ...[
+        "RunHasEnded",
+        "GoalHasEnded",
+        "LostGame",
+        "WonGame",
+        "SkaterExitCombo",
+        "KillingSkater",
+        "DumpSkaterEventHandlerTable",
+        "OnSkaterStateChange",
+        "OnSkaterPhysicsStateChange",
+        "OnSkaterTerrainChange",
+        "ShowRunTimer",
+        "HideRunTimer",
+        "ObjectInAvoidRadius",
+    ].map((e): [string, string] => [`ex:${e}`, FLOW]),
+    ...[
+        "ShoppingCart_OnGround_Loop",
+        "veh_OnGroundAI",
+        "veh_blendturnanims",
+        "CarMode_OnGround_Loop",
+        "veh_handbrake",
+        "Vehicle_Airborne",
+        "WaitAnimFinishedOrVehicleTrick",
+        "vehicle_grab_trick",
+        "vehicle_manual2",
+    ].map((s): [string, string] => [`script:${s}`, VEHICLE]),
+]);
+
+// The pad-reading commands a script uses to start a move itself.
+const PAD_READS = [
+    "Held",
+    "Released",
+    "Pressed",
+    "HeldLongerThan",
+    "ControllerPressed",
+    "LeftPressed",
+    "RightPressed",
+    "UpPressed",
+    "DownPressed",
+];
+
+export interface StartAudit {
+    starts: Map<string, string[]>; // start point -> where THUG2 has it (scripts / "a table")
+    unclaimed: string[]; // starts neither a move class nor NOT_MOVES claims
+}
+
+// Every move start point in THUG2's skater scripts (the .qb files of Data\pre\qb_scripts.prx under skater\): the
+// exceptions they set and the scripts that read the pad. `files` [name, data] of THUG2's script files.
+export function auditStarts(files: Iterable<readonly [string, Uint8Array]>): StartAudit {
+    const pads = new Set(PAD_READS.map(qb.checksum));
+    const ex = qb.checksum("Ex");
+    const names = new Map<number, string>();
+    const found = new Map<string, Set<number | null>>();
+    const add = (key: number, kind: string, where: number | null): void => {
+        const k = `${kind}:${key}`;
+        const set = found.get(k) ?? new Set<number | null>();
+        set.add(where);
+        found.set(k, set);
+    };
+    for (const [name, data] of files) {
+        if (!/(^|[\\/])skater[\\/]/i.test(name)) continue;
+        const toks = [...qb.tokens(data, true)];
+        let script: number | null = null;
+        toks.forEach(([, t, p], k) => {
+            if (t === 0x2b)
+                names.set(
+                    p.readUInt32LE(0),
+                    p
+                        .subarray(4)
+                        .toString("latin1")
+                        .replace(/\0[\s\S]*$/, ""),
+                );
+            if (t === 0x23 && toks[k + 1]?.[1] === 0x16) script = toks[k + 1]![2].readUInt32LE(0);
+            else if (t === 0x24) script = null;
+            else if (t === 0x16) {
+                const v = p.readUInt32LE(0);
+                if (script !== null && pads.has(v)) add(script, "script", null);
+                if (v === ex && toks[k + 1]?.[1] === 0x07 && toks[k + 2]?.[1] === 0x16)
+                    add(toks[k + 2]![2].readUInt32LE(0), "ex", script);
+            }
+        });
+    }
+    const text = (c: number): string => names.get(c) ?? `#"0x${c.toString(16).padStart(8, "0")}"`;
+    const keyOf = (start: string): string => {
+        const at = start.indexOf(":");
+        return `${start.slice(0, at)}:${qb.checksum(start.slice(at + 1))}`;
+    };
+    const claimed = new Set([...MOVES.flatMap((m) => m.starts), ...NOT_MOVES.keys()].map(keyOf));
+    const starts = new Map<string, string[]>();
+    const unclaimed: string[] = [];
+    for (const [k, where] of found) {
+        const [kind, value] = k.split(":") as [string, string];
+        const key = `${kind}:${text(Number(value))}`;
+        starts.set(
+            key,
+            [...where].map((w) => (w === null ? (kind === "ex" ? "a table" : "") : text(w))).filter((w) => w !== ""),
+        );
+        if (!claimed.has(k)) unclaimed.push(key);
+    }
+    return { starts, unclaimed: unclaimed.sort() };
+}
+
+// THUG2's script files, [name, data] (Data\pre\qb_scripts.prx).
+export function thug2ScriptFiles(game: string): (readonly [string, Uint8Array])[] {
+    return [...prx.entries(path.join(game, "Data", "pre", "qb_scripts.prx"), (n) => n.toLowerCase().endsWith(".qb"))];
+}
+
+// Every name a .qb defines or sets: its globals and every structure key in them (physics.qb's per-rule structures).
+export function namesSet(file: qb.QbFile): Set<number> {
+    const out = new Set<number>();
+    const walk = (v: QbValue): void => {
+        if (v instanceof Struct)
+            for (const [k, x] of v.entries) {
+                if (k) out.add(k.value);
+                walk(x);
+            }
+        else if (Array.isArray(v)) for (const x of v) walk(x);
+    };
+    for (const [k, v] of file.globals) {
+        out.add(k.value);
+        walk(v);
+    }
+    return out;
+}
+
+// Whether a value names `flag` anywhere (an unnamed name item: a flag).
+function hasFlag(v: QbValue, flag: number): boolean {
+    if (v instanceof Name) return v.value === flag;
+    if (v instanceof Struct)
+        return (
+            v.entries.some(([k, x]) => k === null && hasFlag(x, flag)) ||
+            v.entries.some(([k, x]) => k !== null && (x instanceof Struct || Array.isArray(x)) && hasFlag(x, flag))
+        );
+    if (Array.isArray(v)) return v.some((x) => hasFlag(x, flag));
+    return false;
+}
+
+export interface MoveRecord {
+    move: string;
+    title: string;
+    refusal: MoveClass["refusal"];
+    switchFlag?: string;
+    had: boolean;
+    evidence: string; // what decided it (the name found, or what was looked for)
+}
+
+// The career's moves: `own` the names its game's physics.qb sets (namesSet; none: every physics-made move counted as
+// THUG2's - had), `tricks` its trick set's fields by checksum (none: every list-made move had), `scripts` every name
+// its game's scripts use (none: every script-made move had), `thug2` THUG2's physics.qb names (each physics name
+// MOVES uses must be THUG2's - a typo would decide nothing).
+export function careerMoves(
+    own: ReadonlySet<number> | undefined,
+    tricks: ReadonlyMap<number, QbValue> | undefined,
+    scripts: ReadonlySet<number> | undefined,
+    thug2: ReadonlySet<number>,
+    label: string,
+): MoveRecord[] {
+    const out: MoveRecord[] = [];
+    for (const m of MOVES) {
+        let had: boolean;
+        let evidence: string;
+        if (m.physics !== undefined) {
+            for (const n of m.physics)
+                if (!thug2.has(qb.checksum(n))) throw new Error(`career_moves: ${n} isn't in THUG2's physics.qb`);
+            const found = own === undefined ? undefined : m.physics.find((n) => own.has(qb.checksum(n)));
+            had = own === undefined || found !== undefined;
+            evidence =
+                own === undefined
+                    ? "no physics.qb of its own: THUG2's"
+                    : found !== undefined
+                      ? `${label} physics.qb ${found}`
+                      : `${label} physics.qb: none of ${m.physics.join(", ")}`;
+        } else if (m.scripts !== undefined) {
+            const found = scripts === undefined ? undefined : m.scripts.find((n) => scripts.has(qb.checksum(n)));
+            had = scripts === undefined || found !== undefined;
+            evidence =
+                scripts === undefined
+                    ? "no scripts of its own: THUG2's"
+                    : found !== undefined
+                      ? `${label} scripts use ${found}`
+                      : `${label} scripts: none of ${m.scripts.join(", ")}`;
+        } else {
+            const list = m.list ?? m.listFlag!.list;
+            const value = tricks?.get(qb.checksum(list));
+            const entries = Array.isArray(value) ? value : [];
+            had =
+                tricks === undefined ||
+                (m.listFlag === undefined
+                    ? entries.length > 0
+                    : entries.some((e) => hasFlag(e, qb.checksum(m.listFlag!.flag))));
+            evidence =
+                tricks === undefined
+                    ? "no trick set of its own: THUG2's"
+                    : had
+                      ? `${label} trick set ${list}${m.listFlag ? ` (an entry with ${m.listFlag.flag})` : ""}`
+                      : `${label} trick set: ${list} ${value === undefined ? "none" : m.listFlag ? `has no ${m.listFlag.flag} entry` : "empty"}`;
+        }
+        if (!had && m.refusal === "none")
+            throw new Error(
+                `career_moves: ${label} lacked ${m.move} (${evidence}), which the engine has no way to refuse`,
+            );
+        out.push({
+            move: m.move,
+            title: m.title,
+            refusal: m.refusal,
+            ...(m.switchFlag !== undefined ? { switchFlag: m.switchFlag } : {}),
+            had,
+            evidence,
+        });
+    }
+    return out;
+}
+
+// The start commands (member:<command> starts) of the engine-refused moves a game whose scripts use `scripts` (every
+// name) lacked by its scripts' evidence - a THUG2 script that runs one is replaced by the game's own in its trick set
+// (career_tricks.ts).
+export function refusedCommands(scripts: ReadonlySet<number>): Set<number> {
+    const out = new Set<number>();
+    for (const m of MOVES) {
+        if (m.refusal !== "engine" || m.physics !== undefined || m.scripts === undefined) continue;
+        if (m.scripts.some((n) => scripts.has(qb.checksum(n)))) continue;
+        for (const s of m.starts) if (s.startsWith("member:")) out.add(qb.checksum(s.slice("member:".length)));
+    }
+    return out;
+}
+
+// The entry's `moves={...}`: every class 1 / 0, and `switches` - THUG2's off switches of the lacked "switch" moves.
+export function movesNs(moves: readonly MoveRecord[]): string {
+    const switches = moves.filter((m) => !m.had && m.switchFlag !== undefined).map((m) => m.switchFlag!);
+    return `moves={${moves.map((m) => `${m.move}=${m.had ? 1 : 0}`).join(" ")}${switches.length ? ` switches=[${switches.join(", ")}]` : ""}}`;
+}
