@@ -69,6 +69,10 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "lip_facing_up_by_allow_angle",
     "rail_velocity_not_levelled",
     "rail_snap_straight_down_unaligned",
+    "same_grind_whole_rail",
+    "balance_start_by_kind_only",
+    "adjust_balance_manual_only",
+    "balance_cleared_at_reset",
 ];
 
 const isNumber = (v: qb.QbValue): boolean => typeof v === "number" || v instanceof Float;
