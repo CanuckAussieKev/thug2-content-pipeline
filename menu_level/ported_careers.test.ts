@@ -187,6 +187,8 @@ test("Levels: the career .qb before preselect_random_parts, the goals dispatch b
         ),
     );
     assert.match(global, /flag=ported_career_open_sf2 unlock=points points=8 goals=\[\]/);
+    // (round BATCH8: its game's movie name space - the engine plays only data\movies\bik\thps4_<name>.bik for it)
+    assert.match(global, /\] movies="thps4"\}/);
 });
 
 test("a career's skater profile defaults: its entry's skater_profile, the skater chosen and key bindings (CAREERPROFILE)", () => {

@@ -694,6 +694,10 @@ export function careersGlobal(careers: readonly Career[]): string {
         // (round GOALTRICKS 2: pictures - the career's own screen pictures' folder under images\, ported_career_hud.ts)
         const pictureFolder = picturesFolder(career.game);
         const pictures = pictureFolder === undefined ? "" : ` pictures=${quoted(pictureFolder)}`;
+        // (round BATCH8: movies - its game's own movies' name space: the engine's PlayMovie resolves a career's movie to
+        // data\movies\bik\<movies>_<base name>.bik only, never THUG2's movie of the same base name - THPS4's "movies\hawk"
+        // was THUG2's hawk.bik. No such file: not played, logged - engine/media/movie.h movie_source)
+        const movies = ` movies=${quoted(career.game.toLowerCase())}`;
         // (round CAREERHUD: hud - its game's HUD profile, ported_career_hud.ts / the engine's game/skate/career_hud.h)
         const hudProfile = careerHud.get(career);
         const hud = hudProfile === undefined ? "" : ` hud=${hudEntry(hudProfile)}`;
@@ -721,7 +725,7 @@ export function careersGlobal(careers: readonly Career[]): string {
                     `${unlockText(level.unlock)} goals=[${level.goals.join(" ")}]${extra}}`,
             );
         }
-        lines.push(`    ]${pauseLists}}`);
+        lines.push(`    ]${pauseLists}${movies}}`);
     }
     lines.push("]");
     // (the level's start goal while its level is up: activated again by classic's retry - ported_career_retry)
