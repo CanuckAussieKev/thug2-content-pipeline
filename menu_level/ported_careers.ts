@@ -452,6 +452,7 @@ export function careersGlobal(careers: readonly Career[]): string {
     // (the level's start goal while its level is up: activated again by classic's retry - ported_career_retry)
     lines.push("ported_career_level_start_goal = none");
     lines.push("ported_career_level_competition = 0");
+    lines.push("ported_career_comp_ending = 0");
     return `${lines.join("\n")}\n`;
 }
 
@@ -552,6 +553,7 @@ script ported_career_level_qb {
 }
 script ported_career_level_goals {
     change ported_career_level_competition=0
+    change ported_career_comp_ending=0
     ported_career_level load_script=<load_script>
     if ! GotParam level_info {
         return

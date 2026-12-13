@@ -53,13 +53,14 @@ test("create_pause_menu hands a ported career with a list to the builder", () =>
     assert.equal(addCareerPauseMenu("script x {\n}\n", false), "script x {\n}\n");
 });
 
-test("an ended competition goes to the standings, skipping the judges", () => {
+test("END COMPETITION: the heat is judged, the final results follow (the engine counts the rest as 0)", () => {
     const text =
         "script goal_comp_expire2 {\n    wait 1 frame \n    PauseSkaters \n    if RoundIs 3 {\n        EndCompetitionRun \n    } \n}\n";
     assert.match(
         addCompetitionEnd(text),
-        /ending = 0\n {4}if RoundIs 3 \{\n {8}ending = 1\n {4}\}\n {4}if CompetitionEnded \{\n {8}ending = 1\n {4}\}\n {4}if \(<ending> = 1\) \{\n {8}if CompetitionEnded[\s\S]*id=comp_root_anchor[\s\S]*EndCompetitionRun[\s\S]*FireEvent type=goal_comp_scores_done/,
+        /ending = 0\n {4}if RoundIs 3 \{\n {8}ending = 1\n {4}\}\n {4}if \(ported_career_comp_ending = 1\) \{\n {8}ending = 1\n {8}change ported_career_comp_ending=0\n {4}\}\n {4}if \(<ending> = 1\) \{\n {8}EndCompetitionRun/,
     );
+    assert.match(pauseScripts(), /change ported_career_comp_ending=1\n {8}EndCompetition 1\n/);
 });
 
 test("a career's entry carries its game's lists; a competition level says so", () => {

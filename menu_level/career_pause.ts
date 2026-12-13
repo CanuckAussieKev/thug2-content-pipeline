@@ -240,8 +240,9 @@ export function pauseScripts(): string {
         items +
         `script ${END_COMPETITION_SCRIPT} {
     if GoalManager_IsInCompetition {
-        printf "ported career: END COMPETITION - the heat in progress scores nothing, then the final results"
-        EndCompetition
+        change ${COMP_ENDING_GLOBAL}=1
+        EndCompetition 1
+        printf "ported career: END COMPETITION - the heat is judged, the heats not skated score 0, then the final results"
         ported_career_comp_end_heat goal_id=<goal_id>
     }
 }
@@ -272,28 +273,21 @@ export function addCareerPauseMenu(text: string, required = true): string {
     return withHook.slice(0, shifted) + scripts + withHook.slice(shifted);
 }
 
-// A competition ended by the pause menu's END COMPETITION goes to its final results with the heats finished so far, the
-// heat in progress not scored - as THPS3's: EndCompetition, the run ends, EndCompetitionRun adds nothing (the engine's
-// ended competition ignores the score), then the standings (leader_screen_gameflow; no judges' screen). THUG2's
-// goal_comp_expire2 only knows the third heat as the last: `CompetitionEnded` joins `RoundIs 3` there, and the judges'
-// screens, which the leaderboard waits for (goal_comp_scores_done), are skipped by firing that event.
-// THUG2's own flow never ends a competition early (CompetitionEnded is false till the goal deactivates): unchanged there.
-// The screen the leaderboard is drawn on: the judges' script (goal_comp_show_run_scores, spawned as a heat is judged) makes
-// comp_root_anchor and the "press to continue" box, and the leaderboard script returns without them.
-const ENDED_SCREEN = `            SetScreenElementLock id=root_window off
-            CreateScreenElement type=ContainerElement parent=root_window id=comp_root_anchor dims=(640.0, 480.0) pos=(340.0, 250.0)
-            create_speech_box text="Press \\m0 to continue" pos=(320.0, 400.0) pad_choose_script=goal_comp_continue
-`;
-const EXPIRE2_FINAL = /^(script goal_comp_expire2 \{[\s\S]*?\n {4})if RoundIs 3 \{\n( {8}EndCompetitionRun *\n)/m;
+// A competition ended by the pause menu's END COMPETITION (a deliberate difference from THPS3's, which scored nothing for
+// the heat in progress and went straight to the standings): the heat in progress is judged as END RUN judges it, every
+// heat not skated scores 0, and the competition goes to its final results as after the third heat.
+// `ported_career_comp_ending` (set by the item, taken here, which clears it) joins `RoundIs 3` in goal_comp_expire2's
+// final branch; `EndCompetition 1` (the item) makes the engine count all three heats once the run is judged.
+// THUG2's own flow never ends a competition early: unchanged there.
+const EXPIRE2_FINAL = /^(script goal_comp_expire2 \{[\s\S]*?\n {4})if RoundIs 3 \{/m;
+export const COMP_ENDING_GLOBAL = "ported_career_comp_ending";
 export function addCompetitionEnd(text: string): string {
     if (!text.includes("script goal_comp_expire2 {")) return text; // (a file without it: nothing to change)
     if (!EXPIRE2_FINAL.test(text)) exitWith("goal_competition.qb: goal_comp_expire2's `if RoundIs 3` not found");
     return text.replace(
         EXPIRE2_FINAL,
-        (_all: string, head: string, run: string) =>
-            `${head}ending = 0\n    if RoundIs 3 {\n        ending = 1\n    }\n    if CompetitionEnded {\n        ending = 1\n    }\n` +
-            `    if (<ending> = 1) {\n        if CompetitionEnded {\n${ENDED_SCREEN}        }\n${run}        if CompetitionEnded {\n` +
-            `            wait 1 gameframe\n            FireEvent type=goal_comp_scores_done\n        }\n`,
+        (_all: string, head: string) =>
+            `${head}ending = 0\n    if RoundIs 3 {\n        ending = 1\n    }\n    if (${COMP_ENDING_GLOBAL} = 1) {\n        ending = 1\n        change ${COMP_ENDING_GLOBAL}=0\n    }\n    if (<ending> = 1) {`,
     );
 }
 
