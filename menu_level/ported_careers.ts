@@ -132,6 +132,11 @@ export interface Career {
     // made at the career's first start from the game's new skaters with these over them, saved with its progress, put
     // back when it ends. A career without them starts from the game's new skaters as they are.
     skater_profile?: CareerSkaterProfile;
+    // (round SAVEIMPORT) the source game's own career save, imported by the career's IMPORT <game> SAVE: where the save
+    // is and how its fields map onto the career (the converter's - its career_save.ts; read by the engine's
+    // src/game/skate/career_import.h, the format in the decomp's docs/careers/save-import.md). A career without it has
+    // no import.
+    save_import?: CareerSaveImport;
     levels: CareerLevel[];
     left_out: { what: string; reason: string; source: string }[];
 }
@@ -149,6 +154,25 @@ export interface CareerSkaterProfile {
     specials?: CareerSpecialSlot[];
     // one skater's own (a template's name -> its key map / specials), over the two above: the source game's pros' own
     skaters?: Record<string, { trick_mapping?: Record<string, string>; specials?: CareerSpecialSlot[] }>;
+    source?: string;
+}
+
+export interface CareerSaveImport {
+    game: string; // the menu item's IMPORT <game> SAVE
+    path: string; // the save, or (with `pattern`) its folder: the newest file of the pattern
+    pattern?: string;
+    container: "name_header" | "crc_header";
+    version?: number;
+    names: string[]; // the save's short-name list
+    career: "skater" | "top";
+    level_words: number;
+    shared_flags_from?: number;
+    global_flags: { bit: number; flag: string }[];
+    goal_bits?: { level: number; bit: number; goal: string; medal?: number }[];
+    level_flag_bits?: { level: number; bit: number; flag: string }[];
+    goal_records?: boolean;
+    tier_goals?: string[];
+    params?: Record<string, string>;
     source?: string;
 }
 
@@ -231,6 +255,72 @@ const DATA_PATH = /^[A-Za-z0-9_\\]+\.qb$/;
 const MAX_SONGS = 80;
 const SONG_PATH = /^music\\[A-Za-z0-9_]+$/;
 
+// (round SAVEIMPORT) a save_import the engine can read: names that are names, numbers that are whole, a path without
+// quotes.
+function checkSaveImport(spec: CareerSaveImport, bad: (why: string) => never): void {
+    const whole = (v: unknown): boolean => Number.isInteger(v) && (v as number) >= 0;
+    if (!/^[A-Za-z0-9]+$/.test(spec.game)) bad(`save_import.game "${spec.game}" isn't a game's short name`);
+    if (!spec.path || /["\r\n]/.test(spec.path)) bad(`save_import.path "${spec.path}" isn't a path`);
+    if (spec.pattern !== undefined && !/^[A-Za-z0-9_*.?]+$/.test(spec.pattern))
+        bad(`save_import.pattern "${spec.pattern}" isn't a file pattern`);
+    if (spec.container !== "name_header" && spec.container !== "crc_header")
+        bad(`save_import.container "${String(spec.container)}" isn't name_header or crc_header`);
+    if (spec.career !== "skater" && spec.career !== "top")
+        bad(`save_import.career "${String(spec.career)}" isn't skater or top`);
+    if (!whole(spec.level_words)) bad("save_import.level_words isn't a whole number");
+    if (spec.names.length > 256) bad(`save_import.names: ${spec.names.length} (a short name's index is a byte)`);
+    const names = [
+        ...spec.names,
+        ...spec.global_flags.map((f) => f.flag),
+        ...(spec.goal_bits ?? []).map((g) => g.goal),
+        ...(spec.level_flag_bits ?? []).map((f) => f.flag),
+        ...(spec.tier_goals ?? []),
+        ...Object.keys(spec.params ?? {}),
+        ...Object.values(spec.params ?? {}),
+    ];
+    for (const n of names) if (!NAME.test(n)) bad(`save_import: "${n}" isn't a name`);
+    const numbers = [
+        spec.version ?? 0,
+        spec.shared_flags_from ?? 0,
+        ...spec.global_flags.map((f) => f.bit),
+        ...(spec.goal_bits ?? []).flatMap((g) => [g.level, g.bit, g.medal ?? 0]),
+        ...(spec.level_flag_bits ?? []).flatMap((f) => [f.level, f.bit]),
+    ];
+    for (const n of numbers) if (!whole(n)) bad(`save_import: ${String(n)} isn't a whole number`);
+}
+
+// (round SAVEIMPORT) The career entry's save_import, as the engine's career_import.h reads it (the path with / - the
+// QB string keeps no backslash escape; Windows takes either).
+export function saveImportText(spec: CareerSaveImport | undefined): string {
+    if (spec === undefined) return "";
+    const rows = <T>(key: string, list: readonly T[] | undefined, row: (v: T) => string): string =>
+        list?.length ? ` ${key}=[${list.map((v) => `{${row(v)}}`).join(" ")}]` : "";
+    const parts = [
+        `game=${quoted(spec.game)} path=${quoted(spec.path.replaceAll("\\", "/"))}`,
+        spec.pattern !== undefined ? ` pattern=${quoted(spec.pattern)}` : "",
+        ` container=${spec.container}`,
+        spec.version !== undefined ? ` version=${spec.version}` : "",
+        ` names=[${spec.names.map(nsKey).join(" ")}]`,
+        ` career=${spec.career} level_words=${spec.level_words}`,
+        spec.shared_flags_from !== undefined ? ` shared_flags_from=${spec.shared_flags_from}` : "",
+        rows("global_flags", spec.global_flags, (f) => `bit=${f.bit} flag=${nsKey(f.flag)}`),
+        rows(
+            "goal_bits",
+            spec.goal_bits,
+            (g) => `level=${g.level} bit=${g.bit} goal=${g.goal}${g.medal ? ` medal=${g.medal}` : ""}`,
+        ),
+        rows("level_flag_bits", spec.level_flag_bits, (f) => `level=${f.level} bit=${f.bit} flag=${nsKey(f.flag)}`),
+        spec.goal_records ? " goal_records=1" : "",
+        spec.tier_goals?.length ? ` tier_goals=[${spec.tier_goals.join(" ")}]` : "",
+        spec.params !== undefined
+            ? ` params={${Object.entries(spec.params)
+                  .map(([k, v]) => `${k}=${nsKey(v)}`)
+                  .join(" ")}}`
+            : "",
+    ];
+    return ` save_import={${parts.join("")}} import_game=${quoted(spec.game)}`;
+}
+
 function checkCareer(career: Career, file: string): void {
     const bad = (why: string): never => exitWith(`${file}: ${why}`);
     if (career.format !== 1) bad(`format ${String(career.format)}, not 1`);
@@ -280,6 +370,7 @@ function checkCareer(career: Career, file: string): void {
             bad(`trick_set.scripts "${set.scripts}" isn't a folder in the careers folder`);
     }
     if (career.skater_profile !== undefined) checkSkaterProfile(career.skater_profile, bad);
+    if (career.save_import !== undefined) checkSaveImport(career.save_import, bad);
     for (const tier of career.goal_tiers ?? []) {
         if (!NAME.test(tier.flag)) bad(`goal_tiers: "${tier.flag}" isn't a goal flag`);
         if (typeof tier.title !== "string" || !tier.title) bad(`goal_tiers: ${tier.flag} has no title`);
@@ -714,6 +805,7 @@ export function careersGlobal(careers: readonly Career[]): string {
                 ? ""
                 : ` trick_set=${set.global}${set.anims?.rows.length ? ` trick_anims=${loadScript(career.id)}` : ""}`;
         const skaterProfile = skaterProfileText(career.skater_profile);
+        const saveImport = saveImportText(career.save_import); // (round SAVEIMPORT)
         // (round THPS3PAUSE: the pause menu's lists - the source game's items, career_pause.ts)
         const pauseLists = pauseEntryText(career.game);
         const pauseMusic = pauseResumesMusic(career) ? " pause_resumes_music=1" : "";
@@ -736,7 +828,7 @@ export function careersGlobal(careers: readonly Career[]): string {
         );
         const rules = ruleText ? ` ${ruleText}` : "";
         lines.push(
-            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${music}${tiers}${moves}${pauseMusic}${pictures}${tricks}${skaterProfile}${hud}${rules} levels=[`,
+            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${music}${tiers}${moves}${pauseMusic}${pictures}${tricks}${skaterProfile}${saveImport}${hud}${rules} levels=[`,
         );
         for (const level of career.levels) {
             const extra = [
@@ -2129,9 +2221,21 @@ const CAREER_START_SCRIPTS = String.raw`script newfe_ported_career_start_menu {
         return
     }
     make_new_roundbar_menu title=(ported_careers [<index>].title) pos=(130.0, 100.0) spacing=6 pad_back_script=generic_menu_pad_back pad_back_params={callback=newfe_career_menu} vmenu_id=newfe_ported_career_start_vmenu
-    add_roundbar_menu_item text="NEW CAREER" id=menu_newfe_new_career pad_choose_script=newfe_ported_career_new_warning pad_choose_params={career=<career>}
-    add_roundbar_menu_item text="RESUME CAREER" id=menu_newfe_resume_career pad_choose_script=newfe_ported_career_begin pad_choose_params={career=<career>}
-    roundbar_menu_finish build_pause_parts=0 data={child_id=menu_newfe_resume_career}
+    if PortedCareer_HasSave career=<career> {
+        add_roundbar_menu_item text="NEW CAREER" id=menu_newfe_new_career pad_choose_script=newfe_ported_career_new_warning pad_choose_params={career=<career>}
+    } else {
+        add_roundbar_menu_item text="NEW CAREER" id=menu_newfe_new_career pad_choose_script=newfe_ported_career_begin pad_choose_params={career=<career>}
+    }
+    if PortedCareer_CanImportSave career=<career> {
+        FormatText TextName=import_text "IMPORT %g SAVE" g=(ported_careers [<index>].import_game)
+        add_roundbar_menu_item text=<import_text> id=menu_newfe_import_save pad_choose_script=newfe_ported_career_import_warning pad_choose_params={career=<career>}
+    }
+    if PortedCareer_HasSave career=<career> {
+        add_roundbar_menu_item text="RESUME CAREER" id=menu_newfe_resume_career pad_choose_script=newfe_ported_career_begin pad_choose_params={career=<career>}
+        roundbar_menu_finish build_pause_parts=0 data={child_id=menu_newfe_resume_career}
+    } else {
+        roundbar_menu_finish build_pause_parts=0 data={child_id=menu_newfe_new_career}
+    }
 }
 script newfe_ported_career_new_warning {
     ported_career_index career=<career>
@@ -2163,6 +2267,49 @@ script newfe_ported_career_new {
     PortedCareer_Reset career=<career>
     newfe_ported_career_begin career=<career>
 }
+script newfe_ported_career_import_warning {
+    if ! PortedCareer_HasSave career=<career> {
+        newfe_ported_career_import career=<career>
+        return
+    }
+    ported_career_index career=<career>
+    FormatText TextName=dialog_title "Import %g Save" g=(ported_careers [<index>].import_game)
+    FormatText TextName=dialog_text "Warning !\\nAll progress in your current %m will be replaced.\\nContinue ?" m=(ported_careers [<index>].title)
+    FireEvent type=unfocus target=current_menu_anchor
+    DoScreenElementMorph id=newfe_ported_career_start_vmenu alpha=0 time=0.1
+    create_snazzy_dialog_box {
+        title=<dialog_title>
+        text=<dialog_text>
+        text_dims=(400.0, 0.0)
+        no_bg
+        pad_back_script=newfe_ported_career_new_cancel
+        buttons=[{font=small text="No" pad_choose_script=newfe_ported_career_new_cancel}
+            {font=small text="Yes" pad_choose_script=newfe_ported_career_import pad_choose_params={career=<career> dialog}}
+        ]
+    }
+}
+script newfe_ported_career_import {
+    if GotParam dialog {
+        dialog_box_exit
+    }
+    if PortedCareer_ImportSave career=<career> {
+        printf "ported career: its game's save imported"
+        newfe_ported_career_begin career=<career>
+        return
+    }
+    ported_career_index career=<career>
+    FormatText TextName=dialog_text "Your %g save couldn't be loaded." g=(ported_careers [<index>].import_game)
+    FireEvent type=unfocus target=current_menu_anchor
+    DoScreenElementMorph id=newfe_ported_career_start_vmenu alpha=0 time=0.1
+    create_snazzy_dialog_box {
+        title="Import Failed"
+        text=<dialog_text>
+        text_dims=(400.0, 0.0)
+        no_bg
+        pad_back_script=newfe_ported_career_new_cancel
+        buttons=[{font=small text="OK" pad_choose_script=newfe_ported_career_new_cancel}]
+    }
+}
 `;
 
 // The front end (the new front end's main menu scripts): the CAREER menu's items and opening a career (its level list
@@ -2172,7 +2319,11 @@ script newfe_ported_career_new {
 // PortedCareer_Reset - and the career begun new) above RESUME CAREER (the career begun from its file), the focus on
 // RESUME CAREER (round FEFIX: the order the user asked for; the saved career stays one press away and the item that
 // removes it is never the one already chosen - roundbar_menu_finish's focus event with its child_id); none saved: the
-// career begins. Back from that menu: the CAREER menu.
+// career begins. Back from that menu: the CAREER menu. (round SAVEIMPORT) A career whose source game's save is there
+// (its save_import - PortedCareer_CanImportSave) gets the same menu, saved progress or not: NEW CAREER (a warning only
+// over saved progress), IMPORT <game> SAVE (the save read into the career, made new for it - PortedCareer_ImportSave;
+// a warning first over saved progress, a dialog back to the menu when the save can't be read), RESUME CAREER with
+// progress saved.
 const MENU_SCRIPTS =
     `script change_gamemode_portedcareer {
     printf "********** CHANGING GAME MODE TO PORTED CAREER"
@@ -2186,6 +2337,10 @@ const MENU_SCRIPTS =
 }
 script newfe_ported_career_open {
     if PortedCareer_HasSave career=<career> {
+        newfe_ported_career_start_menu career=<career>
+        return
+    }
+    if PortedCareer_CanImportSave career=<career> {
         newfe_ported_career_start_menu career=<career>
         return
     }

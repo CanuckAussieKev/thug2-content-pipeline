@@ -21,6 +21,7 @@ import {
     foreignBindings,
     PAUSE_EXIT_MUSIC_SCRIPT,
     REPLAY_SCRIPTS,
+    saveImportText,
     unlockText,
 } from "./ported_careers.ts";
 
@@ -366,14 +367,17 @@ test("front end: a saved career offers RESUME CAREER and NEW CAREER, NEW after a
     const text = addToFrontEnd(FRONT_END, [CAREER]);
     assert.match(
         text,
-        /script newfe_ported_career_open \{\n {4}if PortedCareer_HasSave career=<career> \{\n {8}newfe_ported_career_start_menu career=<career>\n {8}return\n {4}\}\n {4}newfe_ported_career_begin career=<career>\n\}/,
+        /script newfe_ported_career_open \{\n {4}if PortedCareer_HasSave career=<career> \{\n {8}newfe_ported_career_start_menu career=<career>\n {8}return\n {4}\}\n[\s\S]*\n {4}newfe_ported_career_begin career=<career>\n\}/,
     );
     assert.match(text, /script newfe_ported_career_begin \{\n {4}PortedCareer_Begin career=<career>/);
     assert.match(
         text,
         /text="RESUME CAREER" [^\n]*pad_choose_script=newfe_ported_career_begin pad_choose_params=\{career=<career>\}/,
     );
-    assert.match(text, /text="NEW CAREER" [^\n]*pad_choose_script=newfe_ported_career_new_warning /);
+    assert.match(
+        text,
+        /if PortedCareer_HasSave career=<career> \{\n {8}add_roundbar_menu_item text="NEW CAREER" [^\n]*pad_choose_script=newfe_ported_career_new_warning /,
+    );
     // (round FEFIX) NEW CAREER listed first, the focus on RESUME CAREER
     assert.ok(text.indexOf('text="NEW CAREER"') < text.indexOf('text="RESUME CAREER"'));
     assert.match(text, /roundbar_menu_finish build_pause_parts=0 data=\{child_id=menu_newfe_resume_career\}/);
@@ -867,4 +871,61 @@ test("addHud: a career of a game with a HUD profile gets its hud entry, its scri
         "script create_panel_stuff {\n    if PortedCareer_HudScript name=create_panel_stuff {\n        <hud_script> <...>\n        return\n    }\n    CreateScreenElement {\n    }\n}\n",
     );
     assert.throws(() => addToPanelStuff("script other {\n}\n", [career]));
+});
+
+// (round SAVEIMPORT) the source game's save: the entry's save_import as the engine reads it; the start menu's IMPORT
+// <game> SAVE when the save is there (the start menu shown for it with no progress saved), a warning first only over
+// progress, a failed import a dialog back to the menu.
+test("save import: the entry's save_import, the start menu's IMPORT item", () => {
+    const spec = {
+        game: "THPS4",
+        path: "C:\\Games\\THPS4\\Game\\Save",
+        pattern: "*.CAR",
+        container: "crc_header" as const,
+        version: 24,
+        names: ["air", "switch"],
+        career: "top" as const,
+        level_words: 8,
+        global_flags: [{ bit: 101, flag: "ported_career_open_sch" }],
+        goal_records: true,
+        tier_goals: ["sch_goal_horse"],
+        params: { goal_points: "goalPoints", cash: "cash" },
+    };
+    const text = saveImportText(spec);
+    assert.equal(
+        text,
+        ' save_import={game="THPS4" path="C:/Games/THPS4/Game/Save" pattern="*.CAR" container=crc_header version=24 names=[air `switch`] career=top level_words=8 global_flags=[{bit=101 flag=ported_career_open_sch}] goal_records=1 tier_goals=[sch_goal_horse] params={goal_points=goalPoints cash=cash}} import_game="THPS4"',
+    );
+    assert.equal(
+        saveImportText({
+            ...spec,
+            goal_bits: [{ level: 3, bit: 2, goal: "rio_classic_goal_Competition", medal: 1 }],
+        }).match(/goal_bits=\[[^\]]*\]/)?.[0],
+        "goal_bits=[{level=3 bit=2 goal=rio_classic_goal_Competition medal=1}]",
+    );
+    assert.equal(saveImportText(undefined), "");
+    assert.ok(careersGlobal([{ ...CAREER, save_import: spec }]).includes(' import_game="THPS4"'));
+    assert.ok(!careersGlobal([CAREER]).includes("save_import"));
+
+    const fe = addToFrontEnd(FRONT_END, [CAREER]);
+    assert.match(
+        fe,
+        /script newfe_ported_career_open \{\n {4}if PortedCareer_HasSave career=<career> \{\n {8}newfe_ported_career_start_menu career=<career>\n {8}return\n {4}\}\n {4}if PortedCareer_CanImportSave career=<career> \{\n {8}newfe_ported_career_start_menu/,
+    );
+    const menu = fe.slice(fe.indexOf("script newfe_ported_career_start_menu {"));
+    assert.ok(menu.indexOf('text="NEW CAREER"') < menu.indexOf("IMPORT %g SAVE"));
+    assert.ok(menu.indexOf("IMPORT %g SAVE") < menu.indexOf('text="RESUME CAREER"'));
+    assert.match(
+        menu,
+        /if PortedCareer_CanImportSave career=<career> \{\n {8}FormatText TextName=import_text "IMPORT %g SAVE" g=\(ported_careers \[<index>\]\.import_game\)/,
+    );
+    const warning = fe.slice(fe.indexOf("script newfe_ported_career_import_warning {"));
+    assert.match(
+        warning,
+        /^script newfe_ported_career_import_warning \{\n {4}if ! PortedCareer_HasSave career=<career> \{\n {8}newfe_ported_career_import career=<career>/,
+    );
+    assert.match(warning, /will be replaced/);
+    const run = fe.slice(fe.indexOf("script newfe_ported_career_import {"));
+    assert.match(run, /if PortedCareer_ImportSave career=<career> \{[^}]*newfe_ported_career_begin career=<career>/);
+    assert.match(run, /title="Import Failed"/);
 });
