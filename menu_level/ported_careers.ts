@@ -363,18 +363,21 @@ export function addMoves(
                     ? undefined
                     : { animSet: rigOf.animSet, rig: rigOf.rig(install, game) };
             // (round BATCH9: the career's levels' converted scripts - each career level's folder's .qb: the level's
-            // own and its career .qb - for the clips of the skater states they send the skater into)
+            // own and its career .qb - for the clips of the skater states they send the skater into; career_qb is a
+            // data path, from the staging folder the careers folder is in)
             const careerCode: qb.QbFile[] = [];
             for (const dir of new Set(
                 career.levels.flatMap((l) =>
                     l.career_qb === undefined
                         ? []
-                        : [path.join(folder, path.dirname(l.career_qb.replaceAll("\\", "/")))],
+                        : [path.join(path.dirname(folder), path.dirname(l.career_qb.replaceAll("\\", "/")))],
                 ),
             ))
                 for (const f of fs.existsSync(dir) ? fs.readdirSync(dir).sort() : [])
                     if (f.toLowerCase().endsWith(".qb"))
                         careerCode.push(new qb.QbFile(fs.readFileSync(path.join(dir, f)), f, true));
+            if (career.levels.some((l) => l.career_qb !== undefined) && careerCode.length === 0)
+                exitWith(`career ${career.id}: no converted .qb beside its levels' career_qb`);
             set = buildTrickSet(
                 career.id,
                 scripts,
