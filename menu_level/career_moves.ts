@@ -29,6 +29,10 @@ import { Name, type QbValue, Struct } from "thug2-level-converter-core/level_por
 export interface MoveClass {
     move: string; // the name the engine reads (career_moves.cpp kMoveNames, for refusal "engine")
     title: string;
+    // (round CAREERRULES) the CAREER RULES screen's words for the switch that brings the move back in a career whose
+    // game lacked it - every move the engine refuses (refusal "engine" / "switch") has one; a move made only from a trick
+    // list has none: the career's trick lists aren't switchable (its goals name their tricks)
+    rule?: string;
     refusal: "engine" | "switch" | "list" | "none";
     // THUG2's global flag constant that turns the move off (refusal "switch")
     switchFlag?: string;
@@ -78,6 +82,7 @@ const WALKING_STATES = [
 export const MOVES: readonly MoveClass[] = [
     {
         move: "acid_drop",
+        rule: "ACID DROPS",
         title: "acid drop",
         refusal: "engine",
         physics: ["Physics_Acid_Drop_Pop_Speed", "Physics_Acid_Drop_Min_Air_Time"],
@@ -85,6 +90,7 @@ export const MOVES: readonly MoveClass[] = [
     },
     {
         move: "spine_transfer",
+        rule: "SPINE TRANSFERS",
         title: "spine / hip transfer",
         refusal: "engine",
         physics: ["Spine_Max_Width"],
@@ -92,6 +98,7 @@ export const MOVES: readonly MoveClass[] = [
     },
     {
         move: "skitch",
+        rule: "SKITCHING",
         title: "skitching",
         refusal: "engine",
         physics: ["Skitch_Max_Distance", "skitch_hold_time"],
@@ -99,6 +106,7 @@ export const MOVES: readonly MoveClass[] = [
     },
     {
         move: "wallplant",
+        rule: "STICKER SLAP",
         title: "wallplant (air and vert: the sticker slap)",
         refusal: "engine",
         physics: ["Physics_Wallplant_Duration", "Physics_vert_wallplant_distance"],
@@ -106,6 +114,7 @@ export const MOVES: readonly MoveClass[] = [
     },
     {
         move: "wallpush",
+        rule: "WALL PUSHES",
         title: "wall push",
         refusal: "engine",
         physics: ["Physics_Wallpush_Speed_Loss"],
@@ -113,6 +122,7 @@ export const MOVES: readonly MoveClass[] = [
     },
     {
         move: "natas_spin",
+        rule: "NATAS SPINS",
         title: "Natas spin (point rail spin)",
         refusal: "engine",
         physics: ["Physics_Natas_Delay", "natas_spin_factor"],
@@ -120,6 +130,7 @@ export const MOVES: readonly MoveClass[] = [
     },
     {
         move: "point_rail",
+        rule: "POINT RAILS",
         title: "point rail",
         refusal: "engine",
         physics: ["Point_Rail_Speed_Boost", "Physics_Point_Rail_Kick_Upward_Angle"],
@@ -127,6 +138,7 @@ export const MOVES: readonly MoveClass[] = [
     },
     {
         move: "focus",
+        rule: "FOCUS",
         title: "focus",
         refusal: "engine",
         physics: ["focus_time_limit", "focus_button_pressed_time"],
@@ -134,6 +146,7 @@ export const MOVES: readonly MoveClass[] = [
     },
     {
         move: "projectile",
+        rule: "THROWING",
         title: "throwing",
         refusal: "engine",
         physics: ["Physics_Projectile_Targeting_Dist", "Physics_Projectile_Targeting_Angle"],
@@ -141,6 +154,7 @@ export const MOVES: readonly MoveClass[] = [
     },
     {
         move: "pressure",
+        rule: "PRESSURE",
         title: "pressure stance",
         refusal: "engine",
         scripts: ["PressureOn", "InPressure"],
@@ -148,6 +162,7 @@ export const MOVES: readonly MoveClass[] = [
     },
     {
         move: "created_trick",
+        rule: "CREATED TRICKS",
         title: "created tricks (Create-A-Trick)",
         refusal: "engine",
         scripts: ["CreateATrick"],
@@ -155,6 +170,7 @@ export const MOVES: readonly MoveClass[] = [
     },
     {
         move: "walking",
+        rule: "WALKING",
         title: "walking (caveman, skate to walk, ladders, hanging / shimmying, tagging, walking wallplant)",
         refusal: "switch",
         switchFlag: "FLAG_EXPERT_MODE_NO_WALKING",
@@ -163,6 +179,7 @@ export const MOVES: readonly MoveClass[] = [
     },
     {
         move: "freak_out",
+        rule: "FREAK OUT",
         title: "freak out",
         refusal: "switch",
         switchFlag: "TANTRUM_OFF",
@@ -391,6 +408,7 @@ function hasFlag(v: QbValue, flag: number): boolean {
 export interface MoveRecord {
     move: string;
     title: string;
+    rule?: string;
     refusal: MoveClass["refusal"];
     switchFlag?: string;
     had: boolean;
@@ -455,6 +473,7 @@ export function careerMoves(
         out.push({
             move: m.move,
             title: m.title,
+            ...(m.rule !== undefined ? { rule: m.rule } : {}),
             refusal: m.refusal,
             ...(m.switchFlag !== undefined ? { switchFlag: m.switchFlag } : {}),
             had,
@@ -477,8 +496,38 @@ export function refusedCommands(scripts: ReadonlySet<number>): Set<number> {
     return out;
 }
 
-// The entry's `moves={...}`: every class 1 / 0, and `switches` - THUG2's off switches of the lacked "switch" moves.
+// The entry's `moves={...}`: every class 1 / 0, and `switches` - THUG2's off switches of the lacked "switch" moves, by
+// move (round CAREERRULES: the engine lets a move's switch go when the player switches the move back on).
 export function movesNs(moves: readonly MoveRecord[]): string {
-    const switches = moves.filter((m) => !m.had && m.switchFlag !== undefined).map((m) => m.switchFlag!);
-    return `moves={${moves.map((m) => `${m.move}=${m.had ? 1 : 0}`).join(" ")}${switches.length ? ` switches=[${switches.join(", ")}]` : ""}}`;
+    const switches = moves.filter((m) => !m.had && m.switchFlag !== undefined);
+    const text = switches.map((m) => `${m.move}=${m.switchFlag!}`).join(" ");
+    return `moves={${moves.map((m) => `${m.move}=${m.had ? 1 : 0}`).join(" ")}${switches.length ? ` switches={${text}}` : ""}}`;
+}
+
+// (round CAREERRULES) The career's rules - its CAREER RULES screen's switches, the engine's game/skate/career_rules.h:
+// one for each move its game lacked that the engine refuses (MOVES order), then THUG2's HUD when the career has a HUD of
+// its own, then THUG2's physics (and stats) when it has physics or stats of its own. Nothing else is switchable.
+export interface RuleRecord {
+    rule: string;
+    text: string;
+}
+export function careerRules(
+    moves: readonly MoveRecord[] | undefined,
+    own: { hud: boolean; physics: boolean },
+): RuleRecord[] {
+    const out: RuleRecord[] = [];
+    for (const m of moves ?? []) {
+        if (m.had || (m.refusal !== "engine" && m.refusal !== "switch")) continue;
+        if (m.rule === undefined)
+            throw new Error(`career_moves: ${m.move} is refused by the engine but has no rule words`);
+        out.push({ rule: m.move, text: m.rule });
+    }
+    if (own.hud) out.push({ rule: "thug2_hud", text: "THUG2 HUD" });
+    if (own.physics) out.push({ rule: "thug2_physics", text: "THUG2 PHYSICS" });
+    return out;
+}
+export function rulesNs(rules: readonly RuleRecord[]): string {
+    return rules.length
+        ? `rules=[${rules.map((r) => `{rule=${r.rule} text=${JSON.stringify(r.text)}}`).join(" ")}]`
+        : "";
 }

@@ -1337,16 +1337,27 @@ async function main(): Promise<number> {
         // (career_menus.ts - a ported career's progress on the new front end's progress screen), and RESET LEVEL GOALS
         // where the career keeps a record of its rewards (round CAREERRESET).
         write(
-            careerMenus.addResetLevelGoals(
-                careerMenus.scopeYourOptions(decompile(prxFile(qbScripts, careerMenus.YOUR_OPTIONS_QB), "gamemenu.qb")),
+            careerMenus.addCareerRules(
+                careerMenus.addResetLevelGoals(
+                    careerMenus.scopeYourOptions(
+                        decompile(prxFile(qbScripts, careerMenus.YOUR_OPTIONS_QB), "gamemenu.qb"),
+                    ),
+                ),
             ),
             careerMenus.YOUR_OPTIONS_QB,
         );
         // Always: the stats screen's tests of where the stats are - the game's StatsInCareer (career_menus.ts, round
         // C4GOALS: a ported career that owns its stats on career rules, THPS4's, gets classic's screen).
         write(
-            careerMenus.scopeStatsMenu(decompile(prxFile(qbScripts, careerMenus.STATS_QB), "gamemenu_stats.qb")),
+            careerMenus.scopeStatsMenu(
+                careerMenus.addStatFloor(decompile(prxFile(qbScripts, careerMenus.STATS_QB), "gamemenu_stats.qb")),
+            ),
             careerMenus.STATS_QB,
+        );
+        // (round CAREERRULES: a reminder at a run's start while stat points the career's rules gave back are unspent)
+        write(
+            careerMenus.addStatsReminder(decompile(prxFile(qbScripts, careerMenus.GAMEFLOW_QB), "gameflow.qb")),
+            careerMenus.GAMEFLOW_QB,
         );
         write(
             careerMenus.addCareerProgress(
@@ -1497,9 +1508,17 @@ async function main(): Promise<number> {
                         ["scripts\\game\\menu\\skateshop.qb", addNewFrontendSkateshop],
                         [
                             careerMenus.YOUR_OPTIONS_QB,
-                            (text: string) => careerMenus.addResetLevelGoals(careerMenus.scopeYourOptions(text), false),
+                            (text: string) =>
+                                careerMenus.addCareerRules(
+                                    careerMenus.addResetLevelGoals(careerMenus.scopeYourOptions(text), false),
+                                    false,
+                                ),
                         ],
-                        [careerMenus.STATS_QB, (text: string) => careerMenus.scopeStatsMenu(text, false)],
+                        [
+                            careerMenus.STATS_QB,
+                            (text: string) => careerMenus.scopeStatsMenu(careerMenus.addStatFloor(text, false), false),
+                        ],
+                        [careerMenus.GAMEFLOW_QB, (text: string) => careerMenus.addStatsReminder(text, false)],
                         [careerMenus.GAME_PROGRESS_QB, careerMenus.addCareerProgress],
                         ...(keyboardEdit ? [[KEYBOARD_QB, keyboardEdit] as const] : []),
                         ...pedEdits,

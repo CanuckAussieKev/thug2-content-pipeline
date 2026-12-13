@@ -198,3 +198,145 @@ export function addResetLevelGoals(text: string, required = true): string {
     const tail = register >= 0 ? register + 1 : text.length;
     return text.slice(0, tail) + RESET_GOALS_SCRIPTS + text.slice(tail);
 }
+
+// --- (round CAREERRULES) CAREER RULES ---------------------------------------------------------------------------------
+// YOUR OPTIONS' CAREER RULES - a ported career whose entry lists rules (Career_Has item=rules; the engine's
+// game/skate/career_rules.h): one switch for each thing the career leaves out to be its game's - each THUG2 move its game
+// lacked that the engine refuses, THUG2's HUD, THUG2's physics and stats (career_moves.ts careerRules). Each row is the
+// rule's words and its state ("THUG2 PHYSICS: OFF"); choosing it flips the rule (PortedCareer_SetRule: applied at once, saved in the career's file). THUG2's HUD
+// switched: the panel made again by the HUD's own scripts (destroy_panel_stuff / create_panel_stuff, as a network game
+// makes it again) and hidden as the pause menu hides it. Stat points given back by THUG2 Physics: a dialog says how many,
+// then the stats screen opens with them to spend (its Done / Back: back to CAREER RULES).
+const RULES_ITEM =
+    "    if Career_Has item=rules {\n" +
+    '        add_roundbar_menu_item text="CAREER RULES" id=menu_ported_career_rules pad_choose_script=ported_career_rules_menu_create \n' +
+    "    } \n";
+export const RULES_SCRIPTS = String.raw`script ported_career_rules_menu_create {
+    hide_current_goal
+    make_new_roundbar_menu title="CAREER RULES" pos=(130.0, 100.0) spacing=6 pad_back_script=generic_menu_pad_back pad_back_params={callback=create_your_options_menu}
+    pause_menu_gradient
+    GoalManager_HideGoalPoints
+    GoalManager_HidePoints
+    unhide_root_window
+    ported_career_active_index
+    if GotParam index {
+        if StructureContains structure=(ported_careers [<index>]) rules {
+            rules = ((ported_careers [<index>]).rules)
+            GetArraySize <rules>
+            i = 0
+            while {
+                row = (<rules> [<i>])
+                rule = (<row>.rule)
+                rule_text = (<row>.text)
+                FormatText ChecksumName=item_id "ported_career_rule_%i" i=<i>
+                if PortedCareer_RuleOn rule=<rule> {
+                    FormatText TextName=item_text "%t: ON" t=<rule_text>
+                } else {
+                    FormatText TextName=item_text "%t: OFF" t=<rule_text>
+                }
+                add_roundbar_menu_item text=<item_text> id=<item_id> pad_choose_script=ported_career_rules_toggle pad_choose_params={rule=<rule> item_id=<item_id>}
+                i = (<i> + 1)
+            } repeat <array_size>
+        }
+    }
+    if GotParam focus_id {
+        roundbar_menu_finish data={child_id=<focus_id>}
+    } else {
+        roundbar_menu_finish
+    }
+}
+script ported_career_rules_toggle {
+    if PortedCareer_SetRule rule=<rule> {
+        if GotParam rebuild_hud {
+            destroy_panel_stuff
+            create_panel_stuff
+            hide_all_hud_items
+        }
+        if (<points_returned> > 0) {
+            ported_career_rules_points_returned points=<points_returned>
+            return
+        }
+    }
+    ported_career_rules_menu_create focus_id=<item_id>
+}
+script ported_career_rules_points_returned {
+    if ObjectExists id=current_menu_anchor {
+        DestroyScreenElement id=current_menu_anchor
+    }
+    if (<points> = 1) {
+        points_text = "1 STAT POINT RETURNED. SET YOUR STATS."
+    } else {
+        FormatText TextName=points_text "%i STAT POINTS RETURNED. SET YOUR STATS." i=<points>
+    }
+    create_snazzy_dialog_box {
+        title="Career Rules"
+        text=<points_text>
+        text_dims=(400.0, 0.0)
+        no_bg
+        pad_back_script=ported_career_rules_set_stats
+        buttons=[{font=small text="OK" pad_choose_script=ported_career_rules_set_stats}
+        ]
+    }
+}
+script ported_career_rules_set_stats {
+    dialog_box_exit
+    create_stats_menu done_button_pad_choose_script=ported_career_rules_menu_create
+}
+`;
+// gamemenu.qb with YOUR OPTIONS' CAREER RULES (after VIEW GAPS: with GAME PROGRESS / RESET LEVEL GOALS, the career's
+// own items) and the screen's scripts. (`required` false: a mod's menu without THUG2's VIEW GAPS - left as it is)
+export function addCareerRules(text: string, required = true): string {
+    const fail = (why: string): string => (required ? exitWith(`gamemenu.qb: ${why}`) : text);
+    const start = text.indexOf("script create_your_options_menu {\n");
+    const end = text.indexOf("\nscript ", start + 1);
+    if (start < 0 || end < 0) return fail("create_your_options_menu not found");
+    const at = text.indexOf(RESET_GOALS_ANCHOR, start);
+    if (at < 0 || at > end || text.indexOf(RESET_GOALS_ANCHOR, at + 1) >= 0)
+        return fail("YOUR OPTIONS' VIEW GAPS not found once");
+    const line = text.indexOf("\n", at) + 1;
+    text = text.slice(0, line) + RULES_ITEM + text.slice(line);
+    const register = text.indexOf("\n__register_checksums__");
+    const tail = register >= 0 ? register + 1 : text.length;
+    return text.slice(0, tail) + RULES_SCRIPTS + text.slice(tail);
+}
+
+// The stats screen's lowering (stats_change_menu_left: down to 0) asks the game for the stat's floor
+// (PortedCareer_StatFloor: 0 - THUG2's - outside a ported career; in one, its game's floor, and the base for a stat its
+// game hadn't, so lowering it makes no points).
+const LOWER_TEST = /(script stats_change_menu_left \{\n[\s\S]*?\n)( +)if \(<value> > 0\) \{/;
+export function addStatFloor(text: string, required = true): string {
+    const at = LOWER_TEST.exec(text);
+    if (at === null)
+        return required ? exitWith("gamemenu_stats.qb: stats_change_menu_left's `<value> > 0` not found") : text;
+    const indent = at[2]!;
+    return text.replace(
+        LOWER_TEST,
+        () => `${at[1]}${indent}PortedCareer_StatFloor name=<name>\n${indent}if (<value> > <stat_floor>) {`,
+    );
+}
+
+// The run's start (gameflow.qb GameFlow_StartRun, every run of every mode) in a ported career: while stat points its
+// THUG2 Physics rule gave back are unspent, a reminder (PortedCareer_StatsToSet).
+export const GAMEFLOW_QB = "scripts\\game\\gameflow.qb";
+const START_RUN_HEAD = "script GameFlow_StartRun {\n";
+const STATS_REMINDER_SCRIPT = String.raw`script ported_career_stats_reminder {
+    if PortedCareer_StatsToSet {
+        if (<points> = 1) {
+            reminder_text = "1 STAT POINT TO SET - PAUSE TO EDIT STATS"
+        } else {
+            FormatText TextName=reminder_text "%i STAT POINTS TO SET - PAUSE TO EDIT STATS" i=<points>
+        }
+        create_panel_message id=ported_career_stats_reminder text=<reminder_text> time=5000
+    }
+}
+`;
+export function addStatsReminder(text: string, required = true): string {
+    const at = text.indexOf(START_RUN_HEAD);
+    if (at < 0 || text.indexOf(START_RUN_HEAD, at + 1) >= 0)
+        return required ? exitWith("gameflow.qb: GameFlow_StartRun not found once") : text;
+    const after = at + START_RUN_HEAD.length;
+    text = `${text.slice(0, after)}    if GameModeEquals is_ported_career {\n        ported_career_stats_reminder\n    }\n${text.slice(after)}`;
+    const register = text.indexOf("\n__register_checksums__");
+    const tail = register >= 0 ? register + 1 : text.length;
+    return text.slice(0, tail) + STATS_REMINDER_SCRIPT + text.slice(tail);
+}

@@ -4,7 +4,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
     addCareerProgress,
+    addCareerRules,
     addResetLevelGoals,
+    addStatFloor,
+    addStatsReminder,
     careerStatRows,
     scopeStatsMenu,
     scopeYourOptions,
@@ -120,4 +123,38 @@ test("careerStatRows: the stats screen's scripts read PortedCareer_StatNames' st
         "script a {\n    PortedCareer_StatNames \n    GetArraySize <stat_list> \n    x=((<stat_list> [0]).string) \n}\n" +
             "script b {\n    other \n}\n",
     );
+});
+
+// (round CAREERRULES)
+test("CAREER RULES: after VIEW GAPS under Career_Has item=rules; the screen's scripts added", () => {
+    const out = addCareerRules(`${OPTIONS}__register_checksums__ a\n`);
+    assert.match(
+        out,
+        /text="VIEW GAPS" [^\n]*\n {4}if Career_Has item=rules \{\n {8}add_roundbar_menu_item text="CAREER RULES"/,
+    );
+    assert.ok(out.indexOf("script ported_career_rules_menu_create {") < out.indexOf("__register_checksums__"));
+    assert.match(out, /PortedCareer_SetRule rule=<rule>/);
+    assert.match(out, /STAT POINTS RETURNED\. SET YOUR STATS\./);
+    assert.equal(addCareerRules("script x {\n} \n", false), "script x {\n} \n");
+});
+
+test("the stats screen lowers a stat to the game's floor, not 0", () => {
+    const text =
+        "script stats_change_menu_left {\n    GetStatValue <name> \n    value = <stat_value> \n    if (<value> > 0) {\n" +
+        "        x \n    } \n} \nscript other {\n    if (<value> > 0) {\n    } \n} \n";
+    const out = addStatFloor(text);
+    assert.match(out, / {4}PortedCareer_StatFloor name=<name>\n {4}if \(<value> > <stat_floor>\) \{/);
+    assert.equal(out.split("if (<value> > 0)").length, 2); // (another script's test untouched)
+    assert.throws(() => addStatFloor("script x {\n} \n"));
+});
+
+test("a run's start reminds of stat points the rules gave back", () => {
+    const out = addStatsReminder(
+        'script GameFlow_StartRun {\n    printf "GameFlow_StartRun" \n} \n__register_checksums__ a\n',
+    );
+    assert.match(
+        out,
+        /^script GameFlow_StartRun \{\n {4}if GameModeEquals is_ported_career \{\n {8}ported_career_stats_reminder/,
+    );
+    assert.ok(out.indexOf("script ported_career_stats_reminder {") < out.indexOf("__register_checksums__"));
 });
