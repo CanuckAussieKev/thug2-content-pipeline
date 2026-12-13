@@ -20,5 +20,12 @@ and geometry by reference: archive entry and CRC-32).
   never the backups or THUGPRO's folders). `make_menu_level.ts` applies the register's switched-on entries to the
   overlay it makes (the applicable ones by default).
 
+- `node tools/pipeline/thug2_levels/nohide.ts [--game <folder>] [--install] [--level BO]` - no proximity hiding in
+  THUG2's own levels (round NOHIDE): the converters' rule (thug2-level-converter-core `level_port/proxim_hide.ts`) on
+  the game's own level scripts - what one side of a proximity node takes away and the other side shows stays shown
+  (Boston's library and subway, Australia's secret area, New Orleans' sewer), the mood they set at the door (fog, the
+  level's lights) kept. Without `--install` the counts only; `make_menu_level.ts` applies it to the overlay it makes
+  after the TP-42 entries (from their files when they changed the level).
+
 Files: `sources.ts` (where each side's files are), `diff.ts` (the comparison and classification), `register.ts`
-(entries), `thugpro_compare.ts`, `thugpro_apply.ts`, `thug2_levels.test.ts`. The register row: `thug2-thugpro-compat/thugpro/README.md` TP-42.
+(entries), `thugpro_compare.ts`, `thugpro_apply.ts`, `thug2_levels.test.ts`; `nohide.ts`, `nohide.test.ts`. The register row: `thug2-thugpro-compat/thugpro/README.md` TP-42.

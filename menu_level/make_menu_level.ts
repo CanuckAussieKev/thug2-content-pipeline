@@ -70,6 +70,7 @@ import { PIPELINE } from "../pipeline.ts";
 import * as propPacks from "../prop_packs/prop_packs.ts"; // (the level editor's prop packs, copied back in)
 import * as thawBmxInstall from "../thaw_bmx/install.ts"; // (THAW's BMX: bike, skeleton, animations - phase 1)
 import * as thps4SkaterInstall from "../thps4_skater/install.ts"; // (THPS4's luge / slalom / cart clips)
+import * as thug2NoHide from "../thug2_levels/nohide.ts"; // (no proximity hiding in THUG2's levels: round NOHIDE)
 import * as thug2Levels from "../thug2_levels/thugpro_apply.ts"; // (THUGPRO's changes to THUG2's levels: TP-42)
 import * as artPicksFile from "./art_picks.ts"; // (the user's decided pictures and the shared placeholder)
 import * as careerComplete from "./career_complete.ts"; // (GAME OPTIONS' CREATE 100% CAS)
@@ -1493,6 +1494,9 @@ async function main(): Promise<number> {
             values.compat === "none" ? "none" : "thugpro",
         ))
             print(line);
+        // No proximity hiding in THUG2's own levels (thug2_levels/nohide.ts - the converters' rule, core proxim_hide.ts):
+        // after TP-42, whose level files it starts from when there are any.
+        for (const line of thug2NoHide.installNoHide(game, out)) print(line);
 
         // The level editor's prop packs and their pictures (prop_packs/prop_packs.ts: <game>\thug2-decomp-props), back
         // in the overlay made again.
