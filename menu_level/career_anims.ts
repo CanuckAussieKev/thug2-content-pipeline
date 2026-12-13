@@ -38,10 +38,12 @@ export const loadScript = (id: string): string => `animload_${id}_tricks`;
 export const animName = (id: string, name: string): string => `${id}_${name}`;
 export const animFolder = (id: string): string => `anims\\${id.toUpperCase()}_Tricks`;
 
-// A clip of the source game's skater set: its name (LoadAnim's descChecksum) and its file (LoadAnim's name=).
+// A clip of the source game's skater set: its name (LoadAnim's descChecksum) and its file (LoadAnim's name=); `as`: the
+// name the career loads it under, when not animName(id, desc) (stateAnims: THUG2's state names it by its own name).
 export interface AnimRow {
     desc: string;
     file: string;
+    as?: string;
 }
 
 const NAME_KEY = qb.checksum("name");
@@ -213,6 +215,43 @@ export function trickAnims(
     return { rows, renamed, missing, thug2Had: rows.filter((r) => thug2Anims.has(qb.checksum(r.desc))).length };
 }
 
+// (round BATCH9; the rule of round WATERKILL's THPS4 stateAnims, which moved here for every career) The clips of
+// THUG2's own skater states the career's scripts send the skater into that THUG2's skater hasn't: a `MakeSkaterGoto` /
+// `Goto` / `GotoPreserveParams <state>` naming a THUG2 script keeps THUG2's state (core script_port's rule), and THUG2's
+// state plays its animations by name - THUG2's FlailingFall (tricks.qb) plays StretchtoFlailingFall / FlailingFall,
+// BailSmack its GetUp clips, clips THUG2 PC never shipped: the skater fell in the bind pose (THPS4 Alcatraz's
+// alc_LongFall, THPS3's restarts over a drop). The source game's skater set has them under the same names: those it
+// loads join the career's clips under their own names (THUG2's state names them so; THUG2's skater has none of them).
+// A state's names are read whole (THUG2's scripts are known by the names they use, not by key): a name it uses that
+// THUG2's skater set hasn't and the source game's set loads is taken as its clip.
+// `code`: the career's levels' converted scripts (each level's .qb and its career .qb, THUG2 code).
+const STATE_GOTOS: ReadonlySet<number> = new Set(["MakeSkaterGoto", "Goto", "GotoPreserveParams"].map(qb.checksum));
+export function stateAnims(
+    code: Iterable<qb.QbFile>,
+    thug2: { scripts: ReadonlySet<number>; bodies: ReadonlyMap<number, Iterable<number>>; anims: ReadonlySet<number> },
+    skaterSet: readonly AnimRow[],
+): { rows: AnimRow[]; states: Set<number> } {
+    const byName = new Map(skaterSet.map((r) => [qb.checksum(r.desc), r]));
+    const states = new Set<number>();
+    for (const f of code)
+        for (const lines of f.scripts.values())
+            for (const line of lines)
+                for (let i = 0; i + 1 < line.length; i++) {
+                    const [t, p] = line[i]!;
+                    const [nt, np] = line[i + 1]!;
+                    if (t !== 0x16 || nt !== 0x16 || !STATE_GOTOS.has(p.readUInt32LE(0))) continue;
+                    const state = np.readUInt32LE(0);
+                    if (thug2.scripts.has(state)) states.add(state);
+                }
+    const rows = new Map<number, AnimRow>();
+    for (const state of states)
+        for (const n of thug2.bodies.get(state) ?? []) {
+            const row = byName.get(n);
+            if (row !== undefined && !thug2.anims.has(n)) rows.set(n, { ...row, as: row.desc });
+        }
+    return { rows: [...rows.values()].sort((a, b) => a.desc.localeCompare(b.desc)), states };
+}
+
 // A source skater rig: its clips read on its skeleton and the retarget onto THUG2's skater; `unreadable` says why a
 // clip can't be read on the skeleton (undefined: it can).
 export interface SkaterRig {
@@ -262,7 +301,7 @@ export function buildAnims(id: string, rows: readonly AnimRow[], rig: SkaterRig)
     const loads = rows
         .map(
             (r) =>
-                `    LoadAnim name="${ourFile(id, r).replaceAll("\\", "\\\\")}" descChecksum=${animName(id, r.desc)}\n`,
+                `    LoadAnim name="${ourFile(id, r).replaceAll("\\", "\\\\")}" descChecksum=${r.as ?? animName(id, r.desc)}\n`,
         )
         .join("");
     const script = `script ${loadScript(id)} {\n    SetReferenceChecksum ${REFERENCE}\n${loads}    SetReferenceChecksum 0\n}\n`;

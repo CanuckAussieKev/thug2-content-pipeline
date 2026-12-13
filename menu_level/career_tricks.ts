@@ -29,6 +29,7 @@ import {
     renameAnims,
     renameScriptAnims,
     type SkaterRig,
+    stateAnims,
     trickAnims,
 } from "./career_anims.ts";
 
@@ -99,7 +100,9 @@ export interface TrickSet {
         // (round CAREERANIMS) the set's animations: the source game's clips it names, those of them THUG2's skater has a
         // clip of the name of (played THUG2's before), the names under animation keys the source game's skater set
         // hasn't, and the clips that can't be read on its skater skeleton (name: why)
-        anims: { own: number; thug2Had: number; missing: string[]; unreadable: string[] } | undefined;
+        // (round BATCH9) and the clips of THUG2's skater states the career's scripts send the skater into, which THUG2's
+        // skater hasn't (career_anims.ts stateAnims): loaded under their own names
+        anims: { own: number; thug2Had: number; missing: string[]; unreadable: string[]; states: string[] } | undefined;
     };
     // (round CAREERANIMS) the source game's clips the set names, loaded as `<id>_<name>` (career_anims.ts)
     anims: { rows: AnimRow[]; rig: SkaterRig } | undefined;
@@ -449,6 +452,7 @@ export function buildTrickSet(
     compileScripts: (scripts: ReadonlyMap<number, Uint8Array>, names: ReadonlyMap<number, string>) => string,
     refused: ReadonlySet<number> = new Set(),
     career?: CareerRig,
+    careerCode: Iterable<qb.QbFile> = [],
 ): TrickSet {
     unread.length = 0;
     const { files, sources } = readSources(folder);
@@ -644,12 +648,19 @@ export function buildTrickSet(
         }
         for (const [k, v] of fields) fields.set(k, renameAnims(v, keys, renamed));
         for (const [k, code] of translatedOut) translatedOut.set(k, renameScriptAnims(code, keys, renamed));
-        anims = { rows, rig: career.rig };
+        // (round BATCH9: the clips of THUG2's skater states the career's levels send the skater into - stateAnims)
+        const states = stateAnims(careerCode, t2, animSetRows(files, career.animSet)).rows.filter((r) => {
+            const why = career.rig.unreadable(r);
+            if (why !== undefined) unreadable.push(`${r.desc}: ${why}`);
+            return why === undefined;
+        });
+        anims = { rows: [...rows, ...states], rig: career.rig };
         animCounts = {
             own: rows.length,
             thug2Had: rows.filter((r) => t2.anims.has(qb.checksum(r.desc))).length,
             missing: found.missing,
             unreadable,
+            states: states.map((r) => r.desc),
         };
     }
     const scriptsNs = translatedOut.size ? compileScripts(translatedOut, names) : "";

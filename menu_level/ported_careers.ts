@@ -362,7 +362,28 @@ export function addMoves(
                 rigOf === undefined || install === undefined
                     ? undefined
                     : { animSet: rigOf.animSet, rig: rigOf.rig(install, game) };
-            set = buildTrickSet(career.id, scripts, game, compileScripts, refusedCommands(scriptNames), rig);
+            // (round BATCH9: the career's levels' converted scripts - each career level's folder's .qb: the level's
+            // own and its career .qb - for the clips of the skater states they send the skater into)
+            const careerCode: qb.QbFile[] = [];
+            for (const dir of new Set(
+                career.levels.flatMap((l) =>
+                    l.career_qb === undefined
+                        ? []
+                        : [path.join(folder, path.dirname(l.career_qb.replaceAll("\\", "/")))],
+                ),
+            ))
+                for (const f of fs.existsSync(dir) ? fs.readdirSync(dir).sort() : [])
+                    if (f.toLowerCase().endsWith(".qb"))
+                        careerCode.push(new qb.QbFile(fs.readFileSync(path.join(dir, f)), f, true));
+            set = buildTrickSet(
+                career.id,
+                scripts,
+                game,
+                compileScripts,
+                refusedCommands(scriptNames),
+                rig,
+                careerCode,
+            );
             careerTricks.set(career, set);
             if (career.skater_profile !== undefined) {
                 const foreign = foreignBindings(career.skater_profile, set.fields);
@@ -390,7 +411,9 @@ export function addMoves(
                           (c.anims.unreadable.length ? `, not readable: ${c.anims.unreadable.join("; ")}` : "") +
                           (c.anims.missing.length
                               ? `, named but not in ${career.game}'s skater set: ${c.anims.missing.join(" ")}`
-                              : "")) +
+                              : "") +
+                          `; THUG2's skater states' clips its scripts reach: ${c.anims.states.length}` +
+                          (c.anims.states.length ? ` (${c.anims.states.join(" ")})` : "")) +
                     (c.scriptsLeftOut.length
                         ? `; left out of its scripts: ${c.scriptsLeftOut.map(([r, n]) => `${r} x${n}`).join(", ")}`
                         : ""),

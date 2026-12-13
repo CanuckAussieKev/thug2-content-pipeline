@@ -11,6 +11,7 @@ import {
     loadScript,
     renameAnims,
     renameScriptAnims,
+    stateAnims,
     trickAnims,
 } from "./career_anims.ts";
 
@@ -147,4 +148,39 @@ test("the set's animations: names under animation keys, the source's own renamed
 test("the names: the career's load script and clips", () => {
     assert.equal(loadScript("thps3"), "animload_thps3_tricks");
     assert.equal(animName("thps4", "KickFlip"), "thps4_KickFlip");
+});
+
+test("stateAnims: the clips of THUG2's skater states a career's scripts send the skater into that THUG2 hasn't (round BATCH9, WATERKILL's rule)", () => {
+    // (alc_LongFall: `MakeSkaterGoto FlailingFall`; THUG2's FlailingFall plays StretchtoFlailingFall / FlailingFall and
+    // calls SwitchOffBoard; a Goto to a script THUG2 hasn't is the career's own state)
+    const career = file(
+        ["alc_LongFall", "MakeSkaterGoto", "FlailingFall", "Goto", "thps4_State"],
+        script("alc_LongFall", [nm("MakeSkaterGoto"), nm("FlailingFall")], [nm("Goto"), nm("thps4_State")]),
+    );
+    const thug2 = {
+        scripts: new Set([checksum("FlailingFall"), checksum("SwitchOffBoard"), checksum("GetUp")]),
+        anims: new Set([checksum("Ollie")]),
+        bodies: new Map([
+            [
+                checksum("FlailingFall"),
+                new Set(["StretchtoFlailingFall", "FlailingFall", "SwitchOffBoard", "Ollie", "GetUp"].map(checksum)),
+            ],
+        ]),
+    };
+    // (GetUp: a goto in THUG2's script, a clip in the source game's set - taken too: an animation namespace of its own;
+    // Ollie: THUG2's skater has it)
+    const set = ["StretchtoFlailingFall", "FlailingFall", "Ollie", "GetUp", "Other"].map((d) => ({
+        desc: d,
+        file: `x\\${d}`,
+    }));
+    const found = stateAnims([career], thug2, set);
+    assert.deepEqual(
+        found.rows.map((r) => [r.desc, r.as]),
+        [
+            ["FlailingFall", "FlailingFall"],
+            ["GetUp", "GetUp"],
+            ["StretchtoFlailingFall", "StretchtoFlailingFall"],
+        ],
+    );
+    assert.deepEqual([...found.states], [checksum("FlailingFall")]);
 });
