@@ -72,7 +72,7 @@ export interface TrickSet {
         scriptsLeftOut: [string, number][];
         unknownTriggers: string[];
         thug2ListTricks: number; // THUG2 list entries reachable before (in the lists the set replaces or empties)
-        ownScripts: string[]; // THUG2's scripts the set uses the source game's own of (they start a lacked move)
+        ownScripts: string[]; // THUG2's scripts the set uses the source game's own of (they start a lacked move, or are a trick's own)
         unread: string[]; // files whose globals couldn't be read (THUG2's and the source game's)
         keyedTriggers: number; // triggers whose repeated buttons were keyed (withKeyedRepeats)
     };
@@ -228,6 +228,57 @@ function renameNames(value: QbValue, renamed: ReadonlyMap<number, number>): QbVa
     return value;
 }
 
+// (round THPS4GOALS3) The scripts the set's tricks name per direction - the trick system runs one of them by the
+// skater's direction and stance (the engine's trick_queue.cpp): a trick's Prefix + each suffix of its Template (THPS4's
+// grinds: Prefix "Trick_Darkslide", Template1's "_BS" "_FS" "_BS_180"...), or the names of its Scripts list (THPS3's:
+// Scripts=DarkSlideArray). `prefixes`: each Prefix trick's prefix and its scripts.
+export function directionScripts(
+    fields: ReadonlyMap<number, QbValue>,
+    globals: ReadonlyMap<number, QbValue>,
+): { scripts: Set<number>; prefixes: Map<number, { prefix: string; scripts: number[] }> } {
+    const scripts = new Set<number>();
+    const prefixes = new Map<number, { prefix: string; scripts: number[] }>();
+    for (const [k, v] of fields) {
+        if (!isStruct(v) || !isTrick(v)) continue;
+        const prefix = v.get("Prefix");
+        const template = v.get("Template");
+        const suffixes =
+            template instanceof Name ? (fields.get(template.value) ?? globals.get(template.value)) : undefined;
+        if (typeof prefix === "string" && Array.isArray(suffixes)) {
+            const its = [
+                ...new Set(
+                    suffixes.filter((x): x is string => typeof x === "string").map((x) => qb.checksum(prefix + x)),
+                ),
+            ];
+            for (const s of its) scripts.add(s);
+            prefixes.set(k, { prefix, scripts: its });
+        }
+        const list = v.get("Scripts");
+        const array = list instanceof Name ? (fields.get(list.value) ?? globals.get(list.value)) : list;
+        if (Array.isArray(array)) for (const x of array) if (x instanceof Name) scripts.add(x.value);
+    }
+    return { scripts, prefixes };
+}
+
+// A trick structure with its Prefix text changed.
+function withPrefix(value: Struct, text: string): Struct {
+    const key = qb.checksum("Prefix");
+    return new Struct(value.entries.map(([k, v]) => [k, k?.value === key ? text : v]));
+}
+
+// A translated script (THUG2's format) with each name in `renamed` replaced: the set's own scripts calling each other
+// (THPS4's Trick_Darkslide_BS_180 `Goto Trick_Darkslide_BS`) call the set's, not THUG2's of the old name.
+export function renameCalls(code: Uint8Array, renamed: ReadonlyMap<number, number>): Buffer {
+    const copy = Buffer.from(code);
+    if (!renamed.size) return copy;
+    for (const [at, t, p] of qb.tokens(copy, true)) {
+        if (t !== 0x16) continue;
+        const to = renamed.get(p.readUInt32LE(0));
+        if (to !== undefined) copy.writeUInt32LE(to, at + 1);
+    }
+    return copy;
+}
+
 // The career `id`'s trick set from its staged source scripts (`folder`) and THUG2's (`game`). `compileScripts` turns
 // translated scripts into NeverScript text (make_menu_level: appendScripts onto an empty file, decompiled by ns).
 export function buildTrickSet(
@@ -318,25 +369,40 @@ export function buildTrickSet(
     }
     for (const n of emptied) fields.set(qb.checksum(n), []);
 
-    // the scripts the set names that THUG2 hasn't, translated in the skater's context - and those THUG2 has whose
-    // THUG2 body starts a move the career's game lacked (`refused`: the start commands of those moves, career_moves.ts
-    // refusedCommands - THUG2's ToggleNollieRegular puts the skater in the pressure stance THPS3 / THPS4 never had):
-    // the source game's own script of that name instead, translated under the set's name for it (<id>_<script>) and
-    // named so by the set's tricks
+    // the scripts the set names that THUG2 hasn't, translated in the skater's context - and two kinds THUG2 has, the
+    // source game's own of them instead, translated under the set's name for it (<id>_set_<script>: not a level's
+    // name - a ported level brings tricks of its own under <id>_<name>, thps4_goal_tricks) and named so by the set's tricks:
+    //   - those whose THUG2 body starts a move the career's game lacked (`refused`: the start commands of those moves,
+    //     career_moves.ts refusedCommands - THUG2's ToggleNollieRegular puts the skater in the pressure stance THPS3 /
+    //     THPS4 never had);
+    //   - (round THPS4GOALS3) a trick's own scripts - the ones it names per direction (directionScripts): the trick IS
+    //     its script there (THPS4's Trick_Darkslide_BS: `grind {name score anims type IsSpecial ...}`). THUG2 reuses
+    //     some of those names for other tricks - its Trick_Darkslide_BS is a grind tap (IsATap: DoBalanceTrick starts
+    //     no balance, src/game/rider/balance_trick.cpp), so the career's special grind had no balance and never fell.
+    //     A script a trick names with Scr= runs the trick's Params (FlipTrick, GrabTrick): THUG2's of that name stays.
     const t2 = new scriptPort.Thug2(game);
     // (its body, or a THUG2 script its body runs - one level: deeper is the skater's state flow, Goto OnGroundAi...)
     const startsRefused = (script: number, depth = 0): boolean =>
         [...(t2.bodies.get(script) ?? [])].some(
             (n) => refused.has(n) || (depth === 0 && t2.scripts.has(n) && startsRefused(n, 1)),
         );
-    const own = [...roots].filter((s) => t2.scripts.has(s) && startsRefused(s));
+    const direction = directionScripts(fields, globals);
+    const own = [...roots].filter((s) => t2.scripts.has(s) && (startsRefused(s) || direction.scripts.has(s)));
+    // (a trick naming its scripts by Prefix + Template: all of them under the set's prefix once one is the source's)
+    const prefixed = new Map<number, string>();
+    for (const [trick, { prefix, scripts: its }] of direction.prefixes) {
+        if (!its.some((s) => own.includes(s))) continue;
+        prefixed.set(trick, `${id}_set_${prefix}`);
+        for (const s of its) if (scripts.has(s) && !own.includes(s)) own.push(s);
+    }
     const renamed = new Map<number, number>();
     for (const s of own) {
-        const name = `${id}_${nameText(s, names)}`;
+        const name = `${id}_set_${nameText(s, names)}`;
         names.set(qb.checksum(name), name);
         renamed.set(s, qb.checksum(name));
     }
     if (renamed.size) for (const [k, v] of fields) fields.set(k, renameNames(v, renamed));
+    for (const [k, text] of prefixed) fields.set(k, withPrefix(fields.get(k) as Struct, text));
     const missing = [...roots].filter((s) => !t2.scripts.has(s) || renamed.has(s));
     // (THUG2 seen without those scripts, so the translator brings the source game's)
     const view: scriptPort.Thug2 = renamed.size
@@ -372,9 +438,9 @@ export function buildTrickSet(
         const out = new Map(
             [...translated].map(([k, v]): [number, Buffer] => {
                 const to = renamed.get(k);
-                if (to === undefined) return [k, v];
+                if (to === undefined) return [k, renameCalls(v, renamed)];
                 // (the script's name: its bytes start 0x23, then the name token 0x16 and its checksum)
-                const copy = Buffer.from(v);
+                const copy = renameCalls(v, renamed);
                 if (copy[0] !== 0x23 || copy[1] !== 0x16)
                     throw new Error(`career tricks: ${nameText(k, names)} isn't a script`);
                 copy.writeUInt32LE(to, 2);
