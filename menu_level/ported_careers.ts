@@ -18,6 +18,7 @@ import * as path from "node:path";
 import * as portedLevels from "thug2-level-converter-core/level_port/ported_levels.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { exitWith } from "thug2-level-converter-core/lib/cli.ts";
+import { type BuiltAnims, buildAnims, loadScript, SKATER_RIGS, writeAnims } from "./career_anims.ts";
 import {
     auditStarts,
     careerMoves,
@@ -29,7 +30,7 @@ import {
 } from "./career_moves.ts";
 import { addCompetitionEnd, pauseEntryText } from "./career_pause.ts";
 import { careerPhysics, type PhysicsProfile, statIndexOf } from "./career_physics.ts";
-import { buildTrickSet, type TrickSet } from "./career_tricks.ts";
+import { buildTrickSet, type CareerRig, type TrickSet } from "./career_tricks.ts";
 import { countOf, replaceFirst } from "./level_select.ts";
 import { type HudProfile, hudEntry, hudScripts, picturesFolder } from "./ported_career_hud.ts";
 
@@ -311,11 +312,14 @@ const careerMoveRecords = new WeakMap<Career, MoveRecord[]>();
 // (round CAREERMOVES) The careers' trick sets (career_tricks.ts, from their staged source scripts) and moves
 // (career_moves.ts, from their game's physics.qb and trick set) - `thug2Physics` THUG2's physics.qb, `game` the THUG2
 // folder, `compileScripts` translated scripts as NeverScript. Returns report lines.
+// (round CAREERANIMS) `installs`: the source games' install folders (resolved; loading_art_games.ts findInstalls) - a
+// career whose game has a skater rig (career_anims.ts SKATER_RIGS) and is installed gets its tricks' own animations.
 export function addMoves(
     careers: readonly Career[],
     thug2Physics: Uint8Array,
     game: string,
     compileScripts: (scripts: ReadonlyMap<number, Uint8Array>, names: ReadonlyMap<number, string>) => string,
+    installs: Readonly<Partial<Record<string, string>>> = {},
 ): string[] {
     const report: string[] = [];
     const thug2 = namesSet(new qb.QbFile(thug2Physics, "physics.qb"));
@@ -339,7 +343,13 @@ export function addMoves(
             const scripts = path.join(folder, career.trick_set.scripts);
             if (!fs.existsSync(scripts)) exitWith(`career ${career.id}: ${scripts} not found`);
             scriptNames = sourceScriptNames(scripts);
-            set = buildTrickSet(career.id, scripts, game, compileScripts, refusedCommands(scriptNames));
+            const rigOf = SKATER_RIGS[career.game.toUpperCase()];
+            const install = rigOf === undefined ? undefined : installs[rigOf.install];
+            const rig: CareerRig | undefined =
+                rigOf === undefined || install === undefined
+                    ? undefined
+                    : { animSet: rigOf.animSet, rig: rigOf.rig(install, game) };
+            set = buildTrickSet(career.id, scripts, game, compileScripts, refusedCommands(scriptNames), rig);
             careerTricks.set(career, set);
             const c = set.counts;
             report.push(
@@ -350,6 +360,14 @@ export function addMoves(
                         ? `; its own of THUG2's ${c.ownScripts.join(" ")} (they start a lacked move)`
                         : "") +
                     (c.unknownTriggers.length ? `; triggers THUG2 doesn't know: ${c.unknownTriggers.join(" ")}` : "") +
+                    (c.anims === undefined
+                        ? `; its tricks' animations: THUG2's (no ${career.game} install / skater rig)`
+                        : `; its tricks' animations: ${c.anims.own} of ${career.game}'s own (${c.anims.thug2Had} of them ` +
+                          `played THUG2's clip of the name before, the rest none)` +
+                          (c.anims.unreadable.length ? `, not readable: ${c.anims.unreadable.join("; ")}` : "") +
+                          (c.anims.missing.length
+                              ? `, named but not in ${career.game}'s skater set: ${c.anims.missing.join(" ")}`
+                              : "")) +
                     (c.scriptsLeftOut.length
                         ? `; left out of its scripts: ${c.scriptsLeftOut.map(([r, n]) => `${r} x${n}`).join(", ")}`
                         : ""),
@@ -617,7 +635,10 @@ export function careersGlobal(careers: readonly Career[]): string {
         const moveRecords = careerMoveRecords.get(career);
         const moves = moveRecords === undefined ? "" : ` ${movesNs(moveRecords)}`;
         const set = careerTricks.get(career);
-        const tricks = set === undefined ? "" : ` trick_set=${set.global}`;
+        const tricks =
+            set === undefined
+                ? ""
+                : ` trick_set=${set.global}${set.anims?.rows.length ? ` trick_anims=${loadScript(career.id)}` : ""}`;
         const skaterProfile = skaterProfileText(career.skater_profile);
         // (round THPS3PAUSE: the pause menu's lists - the source game's items, career_pause.ts)
         const pauseLists = pauseEntryText(career.game);
@@ -738,6 +759,13 @@ script ported_career_level_qb {
     ported_career_level load_script=<load_script>
     if ! GotParam level_info {
         return
+    }
+    if StructureContains structure=(ported_careers [<career>]) trick_anims {
+        trick_anims = (ported_careers [<career>].trick_anims)
+        if ScriptExists <trick_anims> {
+            printf "ported career: its tricks' animations"
+            <trick_anims>
+        }
     }
     LoadQB "${COMPETITION_QB}" LevelSpecific
     if StructureContains structure=<level_info> career_qb {
@@ -1434,8 +1462,36 @@ export function addToLevels(text: string, careers: readonly Career[]): string {
     text = text.slice(0, qbAt[0]!.index) + QB_DISPATCH + text.slice(qbAt[0]!.index);
     text = replaceFirst(text, GOALS_ANCHOR, GOALS_DISPATCH + GOALS_ANCHOR);
     // (round CAREERMOVES: each career's trick set and its scripts)
-    const sets = careers.map((c) => careerTricks.get(c)?.ns ?? "").join("\n");
+    const sets = careers.map((c) => careerTricks.get(c)?.ns ?? "").join("\n") + careerAnimsScripts(careers);
     return beforeRegister(text, careersGlobal(careers) + sets + LEVEL_SCRIPTS + careersHudScripts(careers));
+}
+
+// (round CAREERANIMS) Each career's tricks' clips (career_anims.ts) - built once, by writeCareerAnims or for Levels.qb.
+const careerAnims = new WeakMap<Career, BuiltAnims>();
+function builtAnims(career: Career): BuiltAnims | undefined {
+    const set = careerTricks.get(career);
+    if (set?.anims === undefined || !set.anims.rows.length) return undefined;
+    let built = careerAnims.get(career);
+    if (built === undefined) {
+        built = buildAnims(career.id, set.anims.rows, set.anims.rig);
+        careerAnims.set(career, built);
+    }
+    return built;
+}
+function careerAnimsScripts(careers: readonly Career[]): string {
+    return careers.map((c) => builtAnims(c)?.script ?? "").join("");
+}
+// The careers' tricks' clips into the overlay (anims\<ID>_Tricks\...). Returns report lines.
+export function writeCareerAnims(careers: readonly Career[], overlay: string): string[] {
+    const report: string[] = [];
+    for (const career of careers) {
+        const built = builtAnims(career);
+        if (built === undefined) continue;
+        report.push(
+            `career ${career.id}: ${writeAnims(built, overlay)} trick animation files - ${built.report.join("; ")}`,
+        );
+    }
+    return report;
 }
 
 // (round CAREERHUD) The HUD profiles' scripts, once per profile.

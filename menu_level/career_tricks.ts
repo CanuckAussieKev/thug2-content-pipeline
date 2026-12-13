@@ -20,6 +20,16 @@ import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Local, Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
+import {
+    type AnimRow,
+    animationKeys,
+    animName,
+    animSetRows,
+    renameAnims,
+    renameScriptAnims,
+    type SkaterRig,
+    trickAnims,
+} from "./career_anims.ts";
 
 // The global THUG2's Edit Tricks lists (the engine's GetConfigurableTricksFromType reads it by this name,
 // src/game/commands/trick_cfuncs.cpp kEditableTrickList).
@@ -55,6 +65,9 @@ export const THUG2_TRIGGERS: readonly string[] = [
     "HoldThree",
     "ReleaseAndTap",
     "ExtraGrabTrickLogic",
+    // (round CAREERANIMS) NOT ORIGINAL: THPS3's and THPS4's TapOnceRelease (their JumpTricks0's No Comply), added to
+    // THUG2's trigger check for the ported careers' trick sets (src/game/rider/trick_component.cpp kTapOnceRelease)
+    "TapOnceRelease",
 ];
 
 export interface TrickSet {
@@ -75,7 +88,20 @@ export interface TrickSet {
         ownScripts: string[]; // THUG2's scripts the set uses the source game's own of (they start a lacked move)
         unread: string[]; // files whose globals couldn't be read (THUG2's and the source game's)
         keyedTriggers: number; // triggers whose repeated buttons were keyed (withKeyedRepeats)
+        inlineTriggers: number; // (round CAREERANIMS) translated scripts' triggers with a repeated button (none)
+        // (round CAREERANIMS) the set's animations: the source game's clips it names, those of them THUG2's skater has a
+        // clip of the name of (played THUG2's before), the names under animation keys the source game's skater set
+        // hasn't, and the clips that can't be read on its skater skeleton (name: why)
+        anims: { own: number; thug2Had: number; missing: string[]; unreadable: string[] } | undefined;
     };
+    // (round CAREERANIMS) the source game's clips the set names, loaded as `<id>_<name>` (career_anims.ts)
+    anims: { rows: AnimRow[]; rig: SkaterRig } | undefined;
+}
+
+// (round CAREERANIMS) A career's source skater: its game's skater set (the animload script its skaters run) and its rig.
+export interface CareerRig {
+    animSet: string;
+    rig: SkaterRig;
 }
 
 const isStruct = (v: QbValue | undefined): v is Struct => v instanceof Struct;
@@ -138,18 +164,24 @@ function readSources(folder: string): { files: qb.QbFile[]; sources: scriptPort.
 }
 
 // THUG2's scripts' globals (Data\pre\qb_scripts.prx).
-function thug2Globals(game: string): { globals: Map<number, QbValue>; names: Map<number, string> } {
+function thug2Globals(game: string): {
+    globals: Map<number, QbValue>;
+    names: Map<number, string>;
+    files: qb.QbFile[];
+} {
     const globals = new Map<number, QbValue>();
     const names = new Map<number, string>();
+    const files: qb.QbFile[] = [];
     for (const [n, data] of prx.entries(path.join(game, "Data", "pre", "qb_scripts.prx"), (n) =>
         n.toLowerCase().endsWith(".qb"),
     )) {
         const file = parsed(data, n, true); // (THUG2's random jumps carry weights)
         if (file === undefined) continue;
+        files.push(file);
         for (const [k, v] of file.names) names.set(k, v);
         for (const [k, v] of file.globals) globals.set(k.value, v);
     }
-    return { globals, names };
+    return { globals, names, files };
 }
 
 const nameText = (v: number, names: ReadonlyMap<number, string>): string =>
@@ -197,6 +229,43 @@ export function withKeyedRepeats(value: QbValue): [QbValue, number] {
 // (the trigger keys by checksum - the set's names are those of the source files, so the keys are matched by checksum)
 const namesOfKeys = new Map(["Trigger", "Alt_Trigger", "Xbox_Trigger", "NGC_Trigger"].map((n) => [qb.checksum(n), n]));
 
+// (round CAREERANIMS) Triggers written in script code - a structure under one of the keys above in a statement, or
+// any structure whose first entry is an unnamed trigger kind - with a repeated unnamed button (the engine would keep
+// one: the same loss as in the set's data). Returns how many. THPS3's and THPS4's scripts write none (their triggers are
+// all trick-list data; the kinds' names appear in scripts only as other things - casmenu.qb's <press>, gamemenu.qb's
+// InOrder); buildTrickSet refuses a translated script with one, so a game whose scripts do would be seen.
+export function inlineRepeatedTriggers(code: Uint8Array, kinds: ReadonlySet<number>): number {
+    const toks = [...qb.tokens(Buffer.concat([Buffer.from(code), Buffer.from([0])]), true)].map(([, t, p]) => ({
+        t,
+        v: t === 0x16 ? p.readUInt32LE(0) : -1,
+    }));
+    const eol = (t: number): boolean => t === 0x01 || t === 0x02;
+    let found = 0;
+    for (let i = 0; i < toks.length; i++) {
+        if (toks[i]!.t !== 0x03) continue;
+        let j = i + 1;
+        while (j < toks.length && eol(toks[j]!.t)) j++;
+        const underKey =
+            i >= 2 &&
+            toks[i - 1]!.t === 0x07 &&
+            (namesOfKeys.get(toks[i - 2]!.v) ?? "").toLowerCase().endsWith("trigger");
+        const kindFirst = toks[j]?.t === 0x16 && kinds.has(toks[j]!.v) && toks[j + 1]?.t !== 0x07;
+        if (!underKey && !kindFirst) continue;
+        const counts = new Map<number, number>();
+        let depth = 0;
+        for (let k = i; k < toks.length; k++) {
+            const t = toks[k]!.t;
+            if (t === 0x03 || t === 0x05) depth++;
+            else if (t === 0x04 || t === 0x06) depth--;
+            if (depth === 0) break;
+            if (depth === 1 && t === 0x16 && toks[k + 1]?.t !== 0x07 && toks[k - 1]?.t !== 0x07)
+                counts.set(toks[k]!.v, (counts.get(toks[k]!.v) ?? 0) + 1);
+        }
+        if ([...counts.values()].some((c) => c > 1)) found++;
+    }
+    return found;
+}
+
 // A value as NeverScript, its local strings (the tricks' names, 0x1C) in NeverScript's %"..." form - core's toNs
 // writes the others.
 const hasLocal = (v: QbValue): boolean =>
@@ -236,6 +305,7 @@ export function buildTrickSet(
     game: string,
     compileScripts: (scripts: ReadonlyMap<number, Uint8Array>, names: ReadonlyMap<number, string>) => string,
     refused: ReadonlySet<number> = new Set(),
+    career?: CareerRig,
 ): TrickSet {
     unread.length = 0;
     const { files, sources } = readSources(folder);
@@ -344,7 +414,7 @@ export function buildTrickSet(
               scripts: new Set([...t2.scripts].filter((s) => !renamed.has(s))),
           })
         : t2;
-    let scriptsNs = "";
+    let translatedOut = new Map<number, Buffer>();
     let brought = 0;
     let leftOut: [string, number][] = [];
     if (missing.length) {
@@ -383,8 +453,47 @@ export function buildTrickSet(
         );
         brought = out.size;
         leftOut = [...tr.leftOut].sort((a, b) => b[1] - a[1]);
-        scriptsNs = out.size ? compileScripts(out, names) : "";
+        translatedOut = out;
     }
+
+    // (round CAREERANIMS) triggers written in the translated scripts with a repeated button: none may be
+    const kindsKnown = new Set(THUG2_TRIGGERS.map(qb.checksum));
+    let inlineTriggers = 0;
+    for (const [k, code] of translatedOut) {
+        const n = inlineRepeatedTriggers(code, kindsKnown);
+        if (n) throw new Error(`career tricks: ${nameText(k, names)} writes a trigger with a repeated button (${n})`);
+        inlineTriggers += n;
+    }
+
+    // (round CAREERANIMS) the set's animations: the source game's own (career_anims.ts), renamed `<id>_<name>`
+    let anims: TrickSet["anims"];
+    let animCounts: TrickSet["counts"]["anims"];
+    if (career !== undefined) {
+        const keys = animationKeys([...files, ...thug2.files]);
+        const found = trickAnims(id, fields, translatedOut, keys, animSetRows(files, career.animSet), t2.anims, names);
+        const unreadable: string[] = [];
+        const rows = found.rows.filter((r) => {
+            const why = career.rig.unreadable(r);
+            if (why !== undefined) unreadable.push(`${r.desc}: ${why}`);
+            return why === undefined;
+        });
+        const renamed = new Map<number, number>();
+        for (const r of rows) {
+            const to = animName(id, r.desc);
+            names.set(qb.checksum(to), to);
+            renamed.set(qb.checksum(r.desc), qb.checksum(to));
+        }
+        for (const [k, v] of fields) fields.set(k, renameAnims(v, keys, renamed));
+        for (const [k, code] of translatedOut) translatedOut.set(k, renameScriptAnims(code, keys, renamed));
+        anims = { rows, rig: career.rig };
+        animCounts = {
+            own: rows.length,
+            thug2Had: rows.filter((r) => t2.anims.has(qb.checksum(r.desc))).length,
+            missing: found.missing,
+            unreadable,
+        };
+    }
+    const scriptsNs = translatedOut.size ? compileScripts(translatedOut, names) : "";
 
     const unknown = new Set<number>();
     for (const v of fields.values()) triggerKinds(v, unknown);
@@ -411,6 +520,9 @@ export function buildTrickSet(
             ownScripts: own.map((k) => nameText(k, names)),
             unread: [...unread],
             keyedTriggers,
+            inlineTriggers,
+            anims: animCounts,
         },
+        anims,
     };
 }

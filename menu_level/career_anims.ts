@@ -1,0 +1,287 @@
+// NOT ORIGINAL - (round CAREERANIMS) a ported career's tricks play their own game's animations.
+//
+// The career's trick set (career_tricks.ts) names its animations the way its game did - `Anim=KickFlip`,
+// `OutAnim=MuteInvert_Out`, `Idle=Indy_Idle`, a translated script's `PlayAnim Anim=XSpin_Init` - and THUG2's skater
+// has animations of many of those names (its own KickFlip...) and lacks the rest. So before this round a career trick
+// played THUG2's clip of the name, or none. The rule: every animation the set names is the source game's own -
+//   - which names are animations: the names under an animation key. The animation keys come from the games' own
+//     scripts: a key whose value a script hands to an animation (`Anim=<OutAnim>`: PlayAnim's and the other animation
+//     commands' parameter), closed over the keys handed on to such a key (`OutAnim=<OllieOutAnim>`) - in the source
+//     game's scripts and THUG2's (the set's tricks run THUG2's scripts of the names THUG2 has). A name elsewhere -
+//     a trick's Scr, an exception, a flag - is not an animation even where an animation has its name (THPS3's
+//     NoComply is a script and a clip);
+//   - of those, the ones the source game's skater set loads (its animload script, followed through the sets it calls:
+//     the rig's ANIM_SET) are retargeted onto THUG2's skater skeleton from the user's install (the rigs:
+//     retarget/thps3_skater.ts, thps4_skater/convert.ts) and loaded under the career's name for them, `<id>_<name>`
+//     (none of THUG2's names - THUG2's own of the same name stays THUG2's tricks'), and the set names them so - in its
+//     data and in its translated scripts;
+//   - a name under an animation key that the source game's skater set doesn't load is reported (`missing`: the source
+//     game played nothing for it either - THPS3's Maul / Darth tricks name clips its PC data hasn't).
+// The clips load with the career's level: its entry's `trick_anims` (ported_careers.ts) names the load script, which
+// ported_career_level_qb runs in load_level (outside network games, as THUG2's level animations).
+
+import * as fs from "node:fs";
+import * as path from "node:path";
+import * as qb from "thug2-level-converter-core/level_port/qb.ts";
+import { Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
+import { type Track, writeAnim } from "thug2-level-converter-core/level_port/thug2_skeleton.ts";
+import { decodeLatin1 } from "thug2-level-converter-core/lib/text.ts";
+import type { Clip, Retarget } from "../retarget/retarget.ts";
+import * as thps3Skater from "../retarget/thps3_skater.ts";
+import * as thps4Skater from "../thps4_skater/convert.ts";
+
+// The key a script hands an animation by (PlayAnim Anim=..., the trick scripts' Anim=<OutAnim>).
+export const ANIMATION_KEY = "Anim";
+export const REFERENCE = "THPS6_human"; // THUG2's skater's animation set (the clips are loaded under it)
+
+export const loadScript = (id: string): string => `animload_${id}_tricks`;
+export const animName = (id: string, name: string): string => `${id}_${name}`;
+export const animFolder = (id: string): string => `anims\\${id.toUpperCase()}_Tricks`;
+
+// A clip of the source game's skater set: its name (LoadAnim's descChecksum) and its file (LoadAnim's name=).
+export interface AnimRow {
+    desc: string;
+    file: string;
+}
+
+const NAME_KEY = qb.checksum("name");
+const DESC_KEY = qb.checksum("descChecksum");
+
+// The LoadAnim rows of the animload script `root` and of the animload scripts it runs (a statement of one name that
+// is an animload script), in order - later files' scripts of a name winning, as the game loads them.
+export function animSetRows(files: readonly qb.QbFile[], root: string): AnimRow[] {
+    const scripts = new Map<number, { lines: qb.Statement[]; names: ReadonlyMap<number, string> }>();
+    for (const f of files) for (const [k, lines] of f.scripts) scripts.set(k, { lines, names: f.names });
+    const rows: AnimRow[] = [];
+    const seen = new Set<number>();
+    const visit = (script: number): void => {
+        if (seen.has(script)) return;
+        seen.add(script);
+        const s = scripts.get(script);
+        if (s === undefined) return;
+        for (const line of s.lines) {
+            const first = line[0];
+            if (first?.[0] === 0x16 && line.length === 1) {
+                const called = first[1].readUInt32LE(0);
+                if (/^animload_/i.test(s.names.get(called) ?? "")) visit(called);
+                continue;
+            }
+            let file = "";
+            let desc = "";
+            for (let i = 0; i + 2 < line.length; i++) {
+                const [t, p] = line[i]!;
+                if (t !== 0x16 || line[i + 1]![0] !== 0x07) continue;
+                const [vt, vp] = line[i + 2]!;
+                const key = p.readUInt32LE(0);
+                if (key === NAME_KEY && vt === 0x1b) file = decodeLatin1(qb.rstripNul(vp));
+                if (key === DESC_KEY && vt === 0x16) desc = s.names.get(vp.readUInt32LE(0)) ?? "";
+            }
+            if (file && desc) rows.push({ desc, file });
+        }
+    };
+    visit(qb.checksum(root));
+    return rows;
+}
+
+// The animation keys of these scripts: `Anim`, and every key K of a call `<command> <key>=<K>` (a local handed on to
+// a command - a C function, member function or script; not an assignment `x = ...`) where <key> is one - to a fixed
+// point.
+export function animationKeys(files: Iterable<qb.QbFile>): Set<number> {
+    const handed = new Map<number, Set<number>>(); // key -> the keys whose values are handed to it
+    for (const f of files) {
+        for (const lines of f.scripts.values()) {
+            for (const line of lines) {
+                const head = line.findIndex(([t]) => t !== 0x01 && t !== 0x02);
+                if (head < 0 || line[head]![0] !== 0x16 || line[head + 1]?.[0] === 0x07) continue;
+                for (let i = head + 1; i + 3 < line.length; i++) {
+                    const [t, p] = line[i]!;
+                    if (t !== 0x16 || line[i + 1]![0] !== 0x07 || line[i + 2]![0] !== 0x2d) continue;
+                    if (line[i + 3]![0] !== 0x16) continue;
+                    const key = p.readUInt32LE(0);
+                    const from = line[i + 3]![1].readUInt32LE(0);
+                    const set = handed.get(key) ?? new Set<number>();
+                    handed.set(key, set);
+                    set.add(from);
+                }
+            }
+        }
+    }
+    const keys = new Set([qb.checksum(ANIMATION_KEY)]);
+    const todo = [...keys];
+    while (todo.length) {
+        const k = todo.pop()!;
+        for (const from of handed.get(k) ?? []) {
+            if (keys.has(from)) continue;
+            keys.add(from);
+            todo.push(from);
+        }
+    }
+    return keys;
+}
+
+// Every name under an animation key in a value (an array under the key: each of its names).
+function namesUnderKeys(v: QbValue, keys: ReadonlySet<number>, under: boolean, out: Set<number>): void {
+    if (v instanceof Name) {
+        if (under) out.add(v.value);
+    } else if (v instanceof Struct) {
+        for (const [k, x] of v.entries) namesUnderKeys(x, keys, k !== null && keys.has(k.value), out);
+    } else if (Array.isArray(v)) for (const x of v) namesUnderKeys(x, keys, under, out);
+}
+
+// A value with the names under animation keys renamed (`renamed`).
+export function renameAnims(
+    v: QbValue,
+    keys: ReadonlySet<number>,
+    renamed: ReadonlyMap<number, number>,
+    under = false,
+): QbValue {
+    if (v instanceof Name) {
+        const to = under ? renamed.get(v.value) : undefined;
+        return to === undefined ? v : new Name(to);
+    }
+    if (v instanceof Struct)
+        return new Struct(
+            v.entries.map(([k, x]) => [k, renameAnims(x, keys, renamed, k !== null && keys.has(k.value))]),
+        );
+    if (Array.isArray(v)) return v.map((x) => renameAnims(x, keys, renamed, under));
+    return v;
+}
+
+// The (offset of the name's checksum, the name) of each `<animation key>=<name>` in THUG2-format script code.
+function scriptAnimRefs(code: Uint8Array, keys: ReadonlySet<number>): [number, number][] {
+    const toks = [...qb.tokens(Buffer.concat([Buffer.from(code), Buffer.from([0])]), true)];
+    const out: [number, number][] = [];
+    for (let i = 0; i + 2 < toks.length; i++) {
+        const [, t, p] = toks[i]!;
+        if (t !== 0x16 || toks[i + 1]![1] !== 0x07 || toks[i + 2]![1] !== 0x16) continue;
+        if (!keys.has(p.readUInt32LE(0))) continue;
+        const [at, , vp] = toks[i + 2]!;
+        out.push([at + 1, vp.readUInt32LE(0)]);
+    }
+    return out;
+}
+
+// Script code with its `<animation key>=<name>` names renamed (same length: the checksum replaced in place).
+export function renameScriptAnims(
+    code: Uint8Array,
+    keys: ReadonlySet<number>,
+    renamed: ReadonlyMap<number, number>,
+): Buffer {
+    const out = Buffer.from(code);
+    for (const [at, name] of scriptAnimRefs(code, keys)) {
+        const to = renamed.get(name);
+        if (to !== undefined) out.writeUInt32LE(to, at);
+    }
+    return out;
+}
+
+export interface TrickAnims {
+    rows: AnimRow[]; // the source game's clips the set names (each loaded as animName(id, desc))
+    renamed: Map<number, number>; // the source name's checksum -> the career's
+    missing: string[]; // names under animation keys the source game's skater set doesn't load
+    thug2Had: number; // of `rows`, those THUG2's skater has a clip of the name of (it played THUG2's before)
+}
+
+// The set's animations (`fields`, the translated `scripts`) against the source game's skater set (`rows`).
+export function trickAnims(
+    id: string,
+    fields: ReadonlyMap<number, QbValue>,
+    scripts: ReadonlyMap<number, Uint8Array>,
+    keys: ReadonlySet<number>,
+    skaterSet: readonly AnimRow[],
+    thug2Anims: ReadonlySet<number>,
+    names: ReadonlyMap<number, string>,
+): TrickAnims {
+    const used = new Set<number>();
+    for (const v of fields.values()) namesUnderKeys(v, keys, false, used);
+    for (const code of scripts.values()) for (const [, n] of scriptAnimRefs(code, keys)) used.add(n);
+    const byName = new Map(skaterSet.map((r) => [qb.checksum(r.desc), r]));
+    const rows: AnimRow[] = [];
+    const renamed = new Map<number, number>();
+    const missing: string[] = [];
+    for (const n of [...used].sort((a, b) => a - b)) {
+        const row = byName.get(n);
+        if (row === undefined) {
+            missing.push(names.get(n) ?? `#"${n.toString(16).padStart(8, "0")}"`);
+            continue;
+        }
+        rows.push(row);
+        renamed.set(n, qb.checksum(animName(id, row.desc)));
+    }
+    rows.sort((a, b) => a.desc.localeCompare(b.desc));
+    missing.sort();
+    return { rows, renamed, missing, thug2Had: rows.filter((r) => thug2Anims.has(qb.checksum(r.desc))).length };
+}
+
+// A source skater rig: its clips read on its skeleton and the retarget onto THUG2's skater; `unreadable` says why a
+// clip can't be read on the skeleton (undefined: it can).
+export interface SkaterRig {
+    unreadable(row: AnimRow): string | undefined;
+    build(rows: readonly AnimRow[]): { clips: Clip[]; retarget: Retarget };
+}
+
+// The source games' skater rigs (facts of each game: the skater set its skaters load, and its skater skeleton -
+// retarget/thps3_skater.ts, thps4_skater/convert.ts), by the careers' game ("THPS3"), with the install folder they read.
+export const SKATER_RIGS: Readonly<
+    Record<string, { install: "thps3" | "thps4"; animSet: string; rig: (install: string, thug2: string) => SkaterRig }>
+> = {
+    THPS3: { install: "thps3", animSet: thps3Skater.ANIM_SET, rig: thps3Skater.rig },
+    THPS4: { install: "thps4", animSet: thps4Skater.SKATER_SET, rig: thps4Skater.rig },
+};
+
+// A retargeted clip as THUG2's file (frames -> seconds).
+export function toAnim(clip: Clip, name: string): Buffer {
+    const tracks: Track[] = clip.rotations.map((keys, b) => ({
+        rotations: keys.map((k) => ({ time: k.time / 60, q: k.q })),
+        translations: clip.translations[b]!.map((k) => ({ time: k.time / 60, t: k.t })),
+    }));
+    return writeAnim(clip.duration, tracks, name);
+}
+
+export interface BuiltAnims {
+    files: Map<string, Buffer>; // overlay path (with /) -> bytes
+    script: string; // the load script, NeverScript
+    report: string[];
+}
+
+const ourFile = (id: string, row: AnimRow): string => `${animFolder(id)}\\${row.desc}.ska`;
+
+// The career's clips retargeted (`rig`) and their load script.
+export function buildAnims(id: string, rows: readonly AnimRow[], rig: SkaterRig): BuiltAnims {
+    const { clips, retarget } = rig.build(rows);
+    const files = new Map<string, Buffer>();
+    let worst = 0;
+    let mean = 0;
+    for (const [n, row] of rows.entries()) {
+        const out = retarget.clip(clips[n]!);
+        const e = retarget.poseError(clips[n]!, out);
+        worst = Math.max(worst, e.worst);
+        mean += e.mean;
+        files.set(`${ourFile(id, row).replaceAll("\\", "/")}.xbx`, toAnim(out, row.desc));
+    }
+    const loads = rows
+        .map(
+            (r) =>
+                `    LoadAnim name="${ourFile(id, r).replaceAll("\\", "\\\\")}" descChecksum=${animName(id, r.desc)}\n`,
+        )
+        .join("");
+    const script = `script ${loadScript(id)} {\n    SetReferenceChecksum ${REFERENCE}\n${loads}    SetReferenceChecksum 0\n}\n`;
+    const bytes = [...files.values()].reduce((a, b) => a + b.length, 0);
+    return {
+        files,
+        script,
+        report: [
+            `${rows.length} clips retargeted onto THPS6_Human (${(bytes / 1048576).toFixed(1)} MB); pose error (bone ` +
+                `directions vs the source's): mean ${(mean / Math.max(1, rows.length)).toFixed(2)} degrees, worst ${worst.toFixed(2)}`,
+        ],
+    };
+}
+
+export function writeAnims(built: BuiltAnims, overlay: string): number {
+    for (const [rel, bytes] of built.files) {
+        const to = path.join(overlay, ...rel.split("/"));
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        fs.writeFileSync(to, bytes);
+    }
+    return built.files.size;
+}
