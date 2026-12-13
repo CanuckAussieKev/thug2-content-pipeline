@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
     addCareerPauseMenu,
     addCompetitionEnd,
+    addEditTricksMidRun,
     PAUSE_LISTS,
     PAUSE_MISSING,
     pauseArray,
@@ -19,7 +20,7 @@ test("THPS3's lists are its menu scripts' items in their order", () => {
             "ported_pause_reset_level_goals ported_pause_sound_options ported_pause_your_options ported_pause_end_run " +
             "ported_pause_end_competition] end_run_pause=[ported_pause_retry ported_pause_view_goal_movies " +
             "ported_pause_change_level ported_pause_edit_stats ported_pause_edit_tricks ported_pause_your_options " +
-            "ported_pause_quit]",
+            "ported_pause_quit] tricks_mid_run=1",
     );
     // (THPS4 has one menu; a game without a list keeps THUG2's)
     assert.match(pauseEntryText("THPS4"), /^ pause=\[ported_pause_continue ported_pause_career_goal_items /);
@@ -52,12 +53,12 @@ test("create_pause_menu hands a ported career with a list to the builder", () =>
     assert.equal(addCareerPauseMenu("script x {\n}\n", false), "script x {\n}\n");
 });
 
-test("an ended competition goes to its final results (EndCompetition)", () => {
+test("an ended competition goes to the standings, skipping the judges", () => {
     const text =
         "script goal_comp_expire2 {\n    wait 1 frame \n    PauseSkaters \n    if RoundIs 3 {\n        EndCompetitionRun \n    } \n}\n";
     assert.match(
         addCompetitionEnd(text),
-        /ending = 0\n {4}if RoundIs 3 \{\n {8}ending = 1\n {4}\}\n {4}if \(ported_career_comp_ending = 1\) \{[\s\S]*if \(<ending> = 1\) \{\n/,
+        /ending = 0\n {4}if RoundIs 3 \{\n {8}ending = 1\n {4}\}\n {4}if CompetitionEnded \{\n {8}ending = 1\n {4}\}\n {4}if \(<ending> = 1\) \{\n {8}if CompetitionEnded[\s\S]*id=comp_root_anchor[\s\S]*EndCompetitionRun[\s\S]*FireEvent type=goal_comp_scores_done/,
     );
 });
 
@@ -82,7 +83,23 @@ test("a career's entry carries its game's lists; a competition level says so", (
         ],
     };
     const text = careersGlobal([career]);
-    assert.match(text, /\]\s* pause=\[ported_pause_continue .*\] end_run_pause=\[ported_pause_retry .*\]\}/);
+    assert.match(
+        text,
+        /\]\s* pause=\[ported_pause_continue .*\] end_run_pause=\[ported_pause_retry .*\] tricks_mid_run=1\}/,
+    );
     assert.match(text, / competition=1\}/);
     assert.match(text, /^ported_career_level_competition = 0$/m);
+});
+
+test("EDIT TRICKS mid-run: THPS3's item edits, asked of the career", () => {
+    assert.match(pauseEntryText("THPS3"), / tricks_mid_run=1$/);
+    assert.doesNotMatch(pauseEntryText("THPS4"), /tricks_mid_run/);
+    const text =
+        "script edit_tricks_menu_can_edit {\n    if GameModeEquals is_classic {\n        if ! LevelIs load_mainmenu {\n" +
+        "            if ! root_window:GetSingleTag no_exit_pause_menu {\n                tricks_editable = 0 \n            } \n" +
+        "        }\n    }\n}\n__register_checksums__ a\n";
+    const out = addEditTricksMidRun(text);
+    assert.match(out, /ported_career_edits_mid_run\n {16}if \(<edits> = 0\) \{\n {20}tricks_editable = 0/);
+    assert.ok(out.indexOf("script ported_career_edits_mid_run") < out.indexOf("__register_checksums__"));
+    assert.equal(addEditTricksMidRun("script x {\n}\n", false), "script x {\n}\n");
 });

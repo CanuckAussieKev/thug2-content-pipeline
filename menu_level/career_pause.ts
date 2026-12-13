@@ -126,6 +126,9 @@ export interface PauseLists {
     pause: readonly string[];
     // the menu at the end of a run, where the game has one (classic flow: THPS3's Refresh_EndofRunMenu)
     end_run?: readonly string[];
+    // the game's EDIT TRICKS item, when it has one in the menu mid-run, edits there (THPS3's AddLine "Edit Tricks" is the
+    // trick editor, whatever the run): THUG2's classic mode only views the tricks mid-run (edit_tricks_menu_can_edit)
+    edit_tricks_mid_run?: boolean;
 }
 
 // THPS3 (game.qb): RefreshGameMenu - Continue, Retry, Edit Tricks, View Goals List and Reset Level Goals (a career level
@@ -136,6 +139,7 @@ export interface PauseLists {
 // View Goals, Change Level, Save Game, Instant Replay, Options, View Gaps (its Set / Goto Custom Restart are in YOUR OPTIONS).
 export const PAUSE_LISTS: Readonly<Record<string, PauseLists>> = {
     THPS3: {
+        edit_tricks_mid_run: true,
         pause: [
             "continue",
             "retry",
@@ -198,7 +202,8 @@ export function pauseEntryText(game: string): string {
     const lists = pauseListsOf(game);
     if (lists === undefined) return "";
     const end = lists.end_run !== undefined ? ` end_run_pause=[${pauseArray(lists.end_run)}]` : "";
-    return ` pause=[${pauseArray(lists.pause)}]${end}`;
+    const edits = lists.edit_tricks_mid_run ? " tricks_mid_run=1" : "";
+    return ` pause=[${pauseArray(lists.pause)}]${end}${edits}`;
 }
 
 // The scripts: the builder, every item, End Competition.
@@ -235,8 +240,8 @@ export function pauseScripts(): string {
         items +
         `script ${END_COMPETITION_SCRIPT} {
     if GoalManager_IsInCompetition {
-        change ${COMP_ENDING_GLOBAL}=1
-        printf "ported career: END COMPETITION - the heat is judged, then the final results"
+        printf "ported career: END COMPETITION - the heat in progress scores nothing, then the final results"
+        EndCompetition
         ported_career_comp_end_heat goal_id=<goal_id>
     }
 }
@@ -267,20 +272,58 @@ export function addCareerPauseMenu(text: string, required = true): string {
     return withHook.slice(0, shifted) + scripts + withHook.slice(shifted);
 }
 
-// A competition ended by the pause menu's END COMPETITION: the heat in progress is judged as END RUN judges it, then the
-// competition goes to its final results as after the third heat - `ported_career_comp_ending` (set by the item, taken by
-// goal_comp_expire2's final branch, which then clears it) joins `RoundIs 3` there. (THPS3's EndCompetition judged
-// nothing: the heat in progress is not scored there; THUG2's competition has no judging-free ending - the engine's
-// EndCompetition makes EndCompetitionRun a no-op and the judges' screens, which the flow waits for, never come.)
-// THUG2's own flow never ends a competition early: unchanged there.
-const EXPIRE2_FINAL = /^(script goal_comp_expire2 \{[\s\S]*?\n {4})if RoundIs 3 \{/m;
-export const COMP_ENDING_GLOBAL = "ported_career_comp_ending";
+// A competition ended by the pause menu's END COMPETITION goes to its final results with the heats finished so far, the
+// heat in progress not scored - as THPS3's: EndCompetition, the run ends, EndCompetitionRun adds nothing (the engine's
+// ended competition ignores the score), then the standings (leader_screen_gameflow; no judges' screen). THUG2's
+// goal_comp_expire2 only knows the third heat as the last: `CompetitionEnded` joins `RoundIs 3` there, and the judges'
+// screens, which the leaderboard waits for (goal_comp_scores_done), are skipped by firing that event.
+// THUG2's own flow never ends a competition early (CompetitionEnded is false till the goal deactivates): unchanged there.
+// The screen the leaderboard is drawn on: the judges' script (goal_comp_show_run_scores, spawned as a heat is judged) makes
+// comp_root_anchor and the "press to continue" box, and the leaderboard script returns without them.
+const ENDED_SCREEN = `            SetScreenElementLock id=root_window off
+            CreateScreenElement type=ContainerElement parent=root_window id=comp_root_anchor dims=(640.0, 480.0) pos=(340.0, 250.0)
+            create_speech_box text="Press \\m0 to continue" pos=(320.0, 400.0) pad_choose_script=goal_comp_continue
+`;
+const EXPIRE2_FINAL = /^(script goal_comp_expire2 \{[\s\S]*?\n {4})if RoundIs 3 \{\n( {8}EndCompetitionRun *\n)/m;
 export function addCompetitionEnd(text: string): string {
     if (!text.includes("script goal_comp_expire2 {")) return text; // (a file without it: nothing to change)
     if (!EXPIRE2_FINAL.test(text)) exitWith("goal_competition.qb: goal_comp_expire2's `if RoundIs 3` not found");
     return text.replace(
         EXPIRE2_FINAL,
-        (_all: string, head: string) =>
-            `${head}ending = 0\n    if RoundIs 3 {\n        ending = 1\n    }\n    if (${COMP_ENDING_GLOBAL} = 1) {\n        ending = 1\n        change ${COMP_ENDING_GLOBAL}=0\n    }\n    if (<ending> = 1) {`,
+        (_all: string, head: string, run: string) =>
+            `${head}ending = 0\n    if RoundIs 3 {\n        ending = 1\n    }\n    if CompetitionEnded {\n        ending = 1\n    }\n` +
+            `    if (<ending> = 1) {\n        if CompetitionEnded {\n${ENDED_SCREEN}        }\n${run}        if CompetitionEnded {\n` +
+            `            wait 1 gameframe\n            FireEvent type=goal_comp_scores_done\n        }\n`,
     );
+}
+
+// EDIT TRICKS mid-run in a career whose source menu edits there (the entry's `tricks_mid_run`): THUG2's rule for classic
+// mid-run (view only) is not the career's. The one test of edit_tricks_menu_can_edit asks the career.
+export const EDIT_TRICKS_QB = "scripts\\game\\menu\\edit_tricks_menu.qb";
+const CAN_EDIT_MID_RUN =
+    /^( {12})if ! root_window:GetSingleTag no_exit_pause_menu \{ *\n {16}tricks_editable = 0 *\n {12}\} *\n/m;
+const EDITS_MID_RUN_SCRIPT = `script ported_career_edits_mid_run {
+    if GameModeEquals is_ported_career {
+        ported_career_active_index
+        if GotParam index {
+            if StructureContains structure=(ported_careers [<index>]) tricks_mid_run {
+                return edits=1
+            }
+        }
+    }
+    return edits=0
+}
+`;
+export function addEditTricksMidRun(text: string, required = true): string {
+    const at = CAN_EDIT_MID_RUN.exec(text);
+    if (at === null)
+        return required ? exitWith("edit_tricks_menu.qb: edit_tricks_menu_can_edit's classic test not found") : text;
+    const i = at[1]!;
+    const replaced =
+        `${i}if ! root_window:GetSingleTag no_exit_pause_menu {\n${i}    ported_career_edits_mid_run\n` +
+        `${i}    if (<edits> = 0) {\n${i}        tricks_editable = 0\n${i}    }\n${i}}\n`;
+    const out = text.replace(CAN_EDIT_MID_RUN, () => replaced);
+    const register = out.indexOf("\n__register_checksums__");
+    const end = register >= 0 ? register + 1 : out.length;
+    return out.slice(0, end) + EDITS_MID_RUN_SCRIPT + out.slice(end);
 }
