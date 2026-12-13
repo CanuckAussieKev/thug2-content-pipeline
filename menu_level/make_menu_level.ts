@@ -56,6 +56,7 @@ import * as zlib from "node:zlib";
 import { textOutput } from "thug2-level-converter-core/level_port/common.ts";
 import * as pedModels from "thug2-level-converter-core/level_port/ped_models.ts"; // (the ported levels' own people: their profiles and CAS parts)
 import * as portedLevels from "thug2-level-converter-core/level_port/ported_levels.ts"; // (the converted levels: added when <game>\thug2-decomp-<game> exist)
+import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts"; // (round CAREERMOVES: a career trick set's scripts)
 import { exitWith, isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { DECOMP } from "thug2-level-converter-core/lib/decomp.ts";
 import type { UnitLookup } from "thug2-level-converter-core/lib/edits.ts";
@@ -1025,6 +1026,15 @@ async function main(): Promise<number> {
         const careers = portedCareers.loadCareers(game);
         // (round CAREERPHYSICS) each career's game's physics and its stats' indexes (career_physics.ts)
         for (const line of portedCareers.addPhysics(careers, prxFile(qbScripts, PHYSICS_QB))) print(line);
+        // (round CAREERMOVES) each career's game's tricks and moves (career_tricks.ts, career_moves.ts); the scripts its
+        // tricks need that THUG2 hasn't, as NeverScript (the file's checksum names dropped: the text names them)
+        const scriptsAsNs = (scripts: ReadonlyMap<number, Uint8Array>, names: ReadonlyMap<number, string>): string => {
+            const text = decompile(scriptPort.appendScripts(Buffer.from([0]), scripts, names), "career_tricks.qb");
+            const register = text.indexOf("\n__register_checksums__");
+            return `${register >= 0 ? text.slice(0, register) : text}\n`;
+        };
+        for (const line of portedCareers.addMoves(careers, prxFile(qbScripts, PHYSICS_QB), game, scriptsAsNs))
+            print(line);
 
         // The ported levels' own games' loading pictures (loading_art.ts): images\loadscrn_<game>_<level>.img.xbx, named
         // in their loading_screen (so also in levels.json's art).

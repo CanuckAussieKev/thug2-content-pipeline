@@ -18,7 +18,9 @@ import * as path from "node:path";
 import * as portedLevels from "thug2-level-converter-core/level_port/ported_levels.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { exitWith } from "thug2-level-converter-core/lib/cli.ts";
+import { careerMoves, type MoveRecord, movesNs, namesSet } from "./career_moves.ts";
 import { careerPhysics, type PhysicsProfile, statIndexOf } from "./career_physics.ts";
+import { buildTrickSet, type TrickSet } from "./career_tricks.ts";
 import { countOf, replaceFirst } from "./level_select.ts";
 import { picturesFolder } from "./ported_career_hud.ts";
 
@@ -104,10 +106,11 @@ export interface Career {
     // ported_career::open_goal_tiers); a tier that isn't `spendable` gives its goals' points to the won count only (the
     // total goal points), not to the points that buy levels. A career without them has only main goals.
     goal_tiers?: GoalTier[];
-    // (round GOALTRICKS 2) the tricks the career brings that its goals ask the player to have mapped and THUG2 has no
-    // version of (their structures' names, e.g. thps4_Trick_JudoMadonna): while the career runs, Edit Tricks lists each
-    // one loaded with its level in the list of its kind (the engine's GetConfigurableTricksFromType).
-    tricks?: string[];
+    // (round CAREERMOVES) the source game's tricks: the converter stages its scripts (careers/<scripts>/*.qb), and
+    // career_tricks.ts makes the career's trick set from them - its tricks, trick lists, key maps and Edit Tricks list
+    // (one global, `<id>_trick_set`, in Levels.qb with ported_careers). The engine puts the set's fields in THUG2's globals' place while the career runs
+    // (src/game/skate/career_moves.h). The set's trick lists also decide the career's list-made moves (career_moves.ts).
+    trick_set?: CareerTrickSet;
     levels: CareerLevel[];
     left_out: { what: string; reason: string; source: string }[];
 }
@@ -148,6 +151,11 @@ export interface CareerStatName {
 
 export interface CareerPhysics {
     qb: string;
+    source?: string;
+}
+
+export interface CareerTrickSet {
+    scripts: string; // the careers folder's folder of the source game's scripts (its .qb files as the game has them)
     source?: string;
 }
 
@@ -214,7 +222,11 @@ function checkCareer(career: Career, file: string): void {
                 bad(`music: ${song.path} has no title`);
         }
     }
-    for (const trick of career.tricks ?? []) if (!NAME.test(trick)) bad(`tricks: "${trick}" isn't a trick's name`);
+    if (career.trick_set !== undefined) {
+        const set = career.trick_set;
+        if (!/^[A-Za-z0-9_]+$/.test(set.scripts))
+            bad(`trick_set.scripts "${set.scripts}" isn't a folder in the careers folder`);
+    }
     for (const tier of career.goal_tiers ?? []) {
         if (!NAME.test(tier.flag)) bad(`goal_tiers: "${tier.flag}" isn't a goal flag`);
         if (typeof tier.title !== "string" || !tier.title) bad(`goal_tiers: ${tier.flag} has no title`);
@@ -253,6 +265,57 @@ const careerFolder = new WeakMap<Career, string>();
 // (round CAREERPHYSICS) each career's physics profile and its stats' indexes (addPhysics).
 const careerProfile = new WeakMap<Career, PhysicsProfile>();
 const careerStatIndex = new WeakMap<Career, Map<string, number>>();
+// (round CAREERMOVES) each career's trick set and moves (addMoves)
+const careerTricks = new WeakMap<Career, TrickSet>();
+const careerMoveRecords = new WeakMap<Career, MoveRecord[]>();
+
+// (round CAREERMOVES) The careers' trick sets (career_tricks.ts, from their staged source scripts) and moves
+// (career_moves.ts, from their game's physics.qb and trick set) - `thug2Physics` THUG2's physics.qb, `game` the THUG2
+// folder, `compileScripts` translated scripts as NeverScript. Returns report lines.
+export function addMoves(
+    careers: readonly Career[],
+    thug2Physics: Uint8Array,
+    game: string,
+    compileScripts: (scripts: ReadonlyMap<number, Uint8Array>, names: ReadonlyMap<number, string>) => string,
+): string[] {
+    const report: string[] = [];
+    const thug2 = namesSet(new qb.QbFile(thug2Physics, "physics.qb"));
+    for (const career of careers) {
+        const folder = careerFolder.get(career) ?? "";
+        let set: TrickSet | undefined;
+        if (career.trick_set !== undefined) {
+            const scripts = path.join(folder, career.trick_set.scripts);
+            if (!fs.existsSync(scripts)) exitWith(`career ${career.id}: ${scripts} not found`);
+            set = buildTrickSet(career.id, scripts, game, compileScripts);
+            careerTricks.set(career, set);
+            const c = set.counts;
+            report.push(
+                `career ${career.id}: its game's tricks - ${c.tricks} tricks, ${c.lists} trick lists, ${c.keyMaps} key maps, ` +
+                    `${c.data} other trick data, ${c.scripts} scripts THUG2 hasn't; ` +
+                    `THUG2's lists emptied: ${c.emptied.join(" ") || "none"}` +
+                    (c.unknownTriggers.length ? `; triggers THUG2 doesn't know: ${c.unknownTriggers.join(" ")}` : "") +
+                    (c.scriptsLeftOut.length
+                        ? `; left out of its scripts: ${c.scriptsLeftOut.map(([r, n]) => `${r} x${n}`).join(", ")}`
+                        : ""),
+            );
+        }
+        const physicsFile = career.physics === undefined ? undefined : path.join(folder, career.physics.qb);
+        const physics =
+            physicsFile !== undefined && fs.existsSync(physicsFile)
+                ? namesSet(new qb.QbFile(fs.readFileSync(physicsFile), "physics.qb"))
+                : undefined;
+        const moves = careerMoves(physics, set?.fields, thug2, career.game);
+        careerMoveRecords.set(career, moves);
+        const lacked = moves.filter((m) => !m.had).map((m) => m.move);
+        report.push(
+            `career ${career.id}: its game lacked ${lacked.length} of THUG2's moves: ${lacked.join(" ") || "none"}`,
+        );
+    }
+    return report;
+}
+// (round CAREERMOVES) a career's moves (addMoves; the record's table)
+export const movesOf = (career: Career): readonly MoveRecord[] | undefined => careerMoveRecords.get(career);
+export const trickSetOf = (career: Career): TrickSet | undefined => careerTricks.get(career);
 
 // (round CAREERPHYSICS) The careers' physics (career_physics.ts) from their staged physics.qb and THUG2's
 // (scripts\game\skater\physics.qb), and each one's stats' indexes - its game's STATS_<x>, or THUG2's for a career
@@ -339,20 +402,6 @@ export function unlockText(unlock: Unlock): string {
     return partText(unlock);
 }
 
-// (round C4SPINE) The source games without walking: THPS2, THPS3 and THPS4's skaters never got off the board (walking
-// came with THUG1). A fact of each game, not a choice per career: a career of one of them is played without THUG2's
-// walking (`walking=0` in its entry - the engine turns THUG2's own no-walking switch on while it runs,
-// src/game/skate/ported_career.h); THUG2's modes and the ported levels outside the careers keep it.
-export const GAMES_WITHOUT_WALKING: ReadonlySet<string> = new Set(["THPS2", "THPS3", "THPS4"]);
-export const walks = (career: Career): boolean => !GAMES_WITHOUT_WALKING.has(career.game.toUpperCase());
-
-// (round GOALFLOW) The source games without the sticker slap: THPS2, THPS3 and THPS4 had no air or vert wallplant that
-// slaps a sticker (no "sticker" in their scripts or executables; THPS4's Wallplant is a wallride trick - it came with
-// THUG1). A career of one of them says so in its entry (`sticker_slap=0`): the engine refuses the skater's wallplants
-// while it runs (src/game/skate/ported_career.h sticker_slap_allowed).
-export const GAMES_WITHOUT_STICKER_SLAP: ReadonlySet<string> = new Set(["THPS2", "THPS3", "THPS4"]);
-export const slapsStickers = (career: Career): boolean => !GAMES_WITHOUT_STICKER_SLAP.has(career.game.toUpperCase());
-
 // (round MUSICPAUSE) The source games whose pause menu let the music play on as it was left, whatever had paused it
 // before: THPS3's ways out of the pause menu (scripts/game.qb do_backend_continue, Paused_menu_backevent,
 // front_end_set_inactive) all run UnPauseMusicAndStreams; THPS4's exit_pause_menu (scripts/gamemenu.qb) runs PauseMusic 0
@@ -416,16 +465,18 @@ export function careersGlobal(careers: readonly Career[]): string {
                   .map((t) => `{flag=${t.flag} title=${quoted(t.title)} spendable=${t.spendable ? 1 : 0}}`)
                   .join(" ")}]`
             : "";
-        // (round GOALTRICKS 2: tricks - the career's brought tricks Edit Tricks lists while it runs)
-        const tricks = career.tricks?.length ? ` tricks=[${career.tricks.join(" ")}]` : "";
-        const walking = walks(career) ? "" : " walking=0";
-        const stickerSlap = slapsStickers(career) ? "" : " sticker_slap=0";
+        // (round CAREERMOVES: moves - which of THUG2's moves its game had, career_moves.ts; trick_set - the global of
+        // its game's tricks, career_tricks.ts)
+        const moveRecords = careerMoveRecords.get(career);
+        const moves = moveRecords === undefined ? "" : ` ${movesNs(moveRecords)}`;
+        const set = careerTricks.get(career);
+        const tricks = set === undefined ? "" : ` trick_set=${set.global}`;
         const pauseMusic = pauseResumesMusic(career) ? " pause_resumes_music=1" : "";
         // (round GOALTRICKS 2: pictures - the career's own screen pictures' folder under images\, ported_career_hud.ts)
         const pictureFolder = picturesFolder(career.game);
         const pictures = pictureFolder === undefined ? "" : ` pictures=${quoted(pictureFolder)}`;
         lines.push(
-            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${music}${tiers}${walking}${stickerSlap}${pauseMusic}${pictures}${tricks} levels=[`,
+            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${music}${tiers}${moves}${pauseMusic}${pictures}${tricks} levels=[`,
         );
         for (const level of career.levels) {
             const extra = [
@@ -1221,7 +1272,9 @@ export function addToLevels(text: string, careers: readonly Career[]): string {
     if (qbAt.length !== 1) exitWith("Levels.qb: load_level's `preselect_random_parts` not found once");
     text = text.slice(0, qbAt[0]!.index) + QB_DISPATCH + text.slice(qbAt[0]!.index);
     text = replaceFirst(text, GOALS_ANCHOR, GOALS_DISPATCH + GOALS_ANCHOR);
-    return beforeRegister(text, careersGlobal(careers) + LEVEL_SCRIPTS);
+    // (round CAREERMOVES: each career's trick set and its scripts)
+    const sets = careers.map((c) => careerTricks.get(c)?.ns ?? "").join("\n");
+    return beforeRegister(text, careersGlobal(careers) + sets + LEVEL_SCRIPTS);
 }
 
 // One mode's rules (gamemode.qb's mode_<from>, the body as NeverScript writes it) as a ported career's: its name the
