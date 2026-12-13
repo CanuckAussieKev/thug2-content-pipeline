@@ -79,6 +79,9 @@ const TRIGGER_VALUES_BY_CHECKSUM = new Map([...TRIGGER_VALUES].map(([k, v]) => [
 
 export interface TrickSet {
     global: string;
+    // (round CAREERTRICKS) the global listing THUG2's trick structures the set has none of, and their names
+    lacksGlobal: string;
+    lacks: string[];
     // the set's fields by checksum (career_moves.ts reads its lists)
     fields: Map<number, QbValue>;
     ns: string; // `<global> = {...}` and the scripts, NeverScript
@@ -87,7 +90,9 @@ export interface TrickSet {
         lists: number;
         keyMaps: number;
         data: number;
-        emptied: string[]; // THUG2's trick lists the source game had none of
+        emptied: string[]; // THUG2's move tables the source game had none of (isMoveTable)
+        thug2TableEntries: number; // (round CAREERTRICKS) their entries: THUG2's table moves reachable before
+        lacks: number; // (round CAREERTRICKS) THUG2's trick structures absent while the career runs
         scripts: number;
         scriptsLeftOut: [string, number][];
         unknownTriggers: string[];
@@ -125,6 +130,48 @@ export const isTrick = (v: QbValue): boolean =>
     v.entries.some(([k]) => k !== null && RUNS.includes(k.value));
 export const isTrickList = (v: QbValue): boolean =>
     Array.isArray(v) && v.length > 0 && v.every((e) => isStruct(e) && e.get(TRIGGER) !== undefined);
+
+// (round CAREERTRICKS) The pad's buttons as THUG2's own trick lists name them: each unnamed name of a list entry's
+// Trigger after its kind that isn't a global (GRINDTAP_TIME and the like are times named by a constant).
+export function padButtons(globals: ReadonlyMap<number, QbValue>): Set<number> {
+    const out = new Set<number>();
+    for (const v of globals.values()) {
+        if (!isTrickList(v)) continue;
+        for (const e of v as Struct[]) {
+            const t = e.get(TRIGGER);
+            if (!isStruct(t)) continue;
+            t.entries.forEach(([k, x], i) => {
+                if (i > 0 && k === null && x instanceof Name && !globals.has(x.value)) out.add(x.value);
+            });
+        }
+    }
+    return out;
+}
+
+// (round CAREERTRICKS) A move table: a global array whose every entry is a structure naming a pad button - in itself, in
+// a value under it, or in a global structure it takes in by an unnamed name (THUG2's `{Trigger_Extra_Flip Params=...}`).
+// That is every table the engine or a script reads to start a move from the pad: the trick lists (Trigger=...), the
+// trigger tables (Wallplant_Trick, [{Press X 280}]) and the flips and rolls (AerialFlips, {button1=Up button2=Up
+// angleX=360}: the engine's check_flip_spin, src/game/rider/core_physics_moves.cpp). No table is named: the shape is
+// the rule, the buttons are THUG2's own (padButtons).
+export function isMoveTable(v: QbValue, globals: ReadonlyMap<number, QbValue>, buttons: ReadonlySet<number>): boolean {
+    const holds = (x: QbValue, seen: Set<number>): boolean => {
+        if (x instanceof Name) {
+            if (buttons.has(x.value)) return true;
+            const inc = globals.get(x.value);
+            if (!isStruct(inc) || seen.has(x.value)) return false;
+            seen.add(x.value);
+            return holds(inc, seen);
+        }
+        if (isStruct(x))
+            return x.entries.some(([k, y]) =>
+                k === null || !(y instanceof Name) ? holds(y, seen) : buttons.has(y.value),
+            );
+        if (Array.isArray(x)) return x.some((y) => holds(y, seen));
+        return false;
+    };
+    return Array.isArray(v) && v.length > 0 && v.every((e) => isStruct(e) && holds(e, new Set()));
+}
 
 // Every name a value holds (keys not counted).
 function namesIn(v: QbValue, out: Set<number>): void {
@@ -467,6 +514,7 @@ export function buildTrickSet(
     const thug2 = thug2Globals(game);
     for (const [k, v] of thug2.names) if (!names.has(k)) names.set(k, v);
     for (const n of REPEAT_KEYS) names.set(qb.checksum(n), n);
+    const buttons = padButtons(thug2.globals);
 
     // the skaters' key maps: any global array of structures with a default_trick_mapping (the skater profiles)
     const keyMaps = new Set<number>();
@@ -486,7 +534,7 @@ export function buildTrickSet(
         if (isTrick(v)) {
             chosen.add(k);
             tricks++;
-        } else if (isTrickList(v)) {
+        } else if (isMoveTable(v, globals, buttons)) {
             chosen.add(k);
             lists++;
         }
@@ -516,15 +564,28 @@ export function buildTrickSet(
         }
     }
 
-    // THUG2's trick lists the source game had none of: empty
+    // (round CAREERTRICKS) the career's trick namespace is closed - only what its game defines starts a move:
+    //   - THUG2's move tables (isMoveTable: trick lists, trigger tables, the flips and rolls) the source game had none
+    //     of: empty;
+    //   - THUG2's trick structures the set has no field of: absent while the career runs (`lacks` - the engine takes
+    //     THUG2's global of the name out of the table, src/game/skate/career_moves.h).
     const emptied: string[] = [];
     let thug2ListTricks = 0;
+    let thug2TableEntries = 0;
     for (const [k, v] of thug2.globals) {
-        if (!isTrickList(v)) continue;
+        if (!isMoveTable(v, thug2.globals, buttons)) continue;
         thug2ListTricks += (v as QbValue[]).length;
-        if (!chosen.has(k)) emptied.push(nameText(k, names));
+        if (!chosen.has(k)) {
+            emptied.push(nameText(k, names));
+            thug2TableEntries += (v as QbValue[]).length;
+        }
     }
     emptied.sort();
+    const lacksKeys = [...thug2.globals]
+        .filter(([k, v]) => isTrick(v) && !chosen.has(k))
+        .map(([k]) => k)
+        .sort((a, b) => a - b);
+    const lacks = lacksKeys.map((k) => nameText(k, names)).sort();
 
     const fields = new Map<number, QbValue>();
     let keyedTriggers = 0;
@@ -677,9 +738,17 @@ export function buildTrickSet(
 
     const global = `${id}_trick_set`;
     const struct = new Struct([...fields].map(([k, v]) => [new Name(k), v]));
-    const ns = `${global} = ${valueNs(struct, names, 0)}\n${scriptsNs}`;
+    const lacksGlobal = `${global}_lacks`;
+    const lacksNs = `${lacksGlobal} = ${valueNs(
+        lacksKeys.map((k) => new Name(k)),
+        names,
+        0,
+    )}\n`;
+    const ns = `${global} = ${valueNs(struct, names, 0)}\n${lacksNs}${scriptsNs}`;
     return {
         global,
+        lacksGlobal,
+        lacks,
         fields,
         ns,
         counts: {
@@ -688,6 +757,8 @@ export function buildTrickSet(
             keyMaps: keyMaps.size,
             data: chosen.size - tricks - lists,
             emptied,
+            thug2TableEntries,
+            lacks: lacks.length,
             scripts: brought,
             scriptsLeftOut: leftOut,
             unknownTriggers,

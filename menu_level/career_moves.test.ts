@@ -2,35 +2,28 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checksum, Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
-import { careerMoves, careerRules, MOVES, movesNs, NOT_MOVES, rulesNs } from "./career_moves.ts";
+import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
+import {
+    careerMoves,
+    careerRules,
+    MOVES,
+    movesNs,
+    NOT_MOVES,
+    rulesNs,
+    TRICK_NAMESPACE_STARTS,
+} from "./career_moves.ts";
 
 const set = (...names: string[]): Set<number> => new Set(names.map(checksum));
 const thug2 = new Set(MOVES.flatMap((m) => m.physics ?? []).map(checksum));
-const entry = (...flags: string[]): Struct =>
-    new Struct([
-        [new Name(checksum("Trigger")), new Struct([])],
-        ...flags.map((f): [null, QbValue] => [null, new Name(checksum(f))]),
-    ]);
-
-test("a move is the game's when its physics.qb has the move's own tuning, or its trick set the move's list", () => {
-    const tricks = new Map<number, QbValue>([
-        [checksum("Reverts"), [entry()]],
-        [checksum("ManualTricks"), []],
-        [
-            checksum("GroundTricks"),
-            [
-                entry(),
-                new Struct([
-                    [new Name(checksum("Params")), new Struct([[null, new Name(checksum("PowerSlide"))]])],
-                    [new Name(checksum("Trigger")), new Struct([])],
-                ]),
-            ],
-        ],
-    ]);
+test("a move is the game's when its physics.qb has the move's own tuning, or its scripts the move's command", () => {
     const moves = careerMoves(
-        set("Spine_Max_Width", "Skitch_Max_Distance", "Wall_Ride_Gravity", "Physics_Brake_Acceleration"),
-        new Map([...tricks, [checksum("GrindTricks"), [entry()]]]),
+        set(
+            "Spine_Max_Width",
+            "Skitch_Max_Distance",
+            "Wall_Ride_Gravity",
+            "Physics_Brake_Acceleration",
+            "Rail_Max_Snap",
+        ),
         set("Carplant", "PressureOn"),
         thug2,
         "G",
@@ -42,10 +35,13 @@ test("a move is the game's when its physics.qb has the move's own tuning, or its
     assert.equal(had("wallplant"), false);
     assert.equal(had("walking"), false);
     assert.equal(had("focus"), false);
-    assert.equal(had("revert"), true);
-    assert.equal(had("manual"), false); // (an empty list)
-    assert.equal(had("lip"), false); // (no list)
-    assert.equal(had("powerslide"), true);
+    // (round CAREERTRICKS) no list-made classes: the closed trick namespace decides those moves
+    for (const m of ["ground", "air", "revert", "manual", "lip", "flatland", "powerslide"])
+        assert.equal(
+            moves.find((r) => r.move === m),
+            undefined,
+            m,
+        );
     assert.equal(had("pressure"), true); // (its scripts use PressureOn)
     assert.equal(had("freak_out"), false);
     assert.equal(had("created_trick"), false);
@@ -83,17 +79,17 @@ test("every move the engine refuses has words for its rule", () => {
 });
 
 test("a career without physics or tricks of its own has THUG2's moves", () => {
-    const moves = careerMoves(undefined, undefined, undefined, thug2, "G");
+    const moves = careerMoves(undefined, undefined, thug2, "G");
     for (const r of moves) assert.equal(r.had, true, r.move);
     assert.doesNotMatch(movesNs(moves), /switches/);
 });
 
 test("every physics name the table uses is THUG2's (a typo would decide nothing)", () => {
-    assert.throws(() => careerMoves(set(), undefined, undefined, set(), "G"), /isn't in THUG2's physics.qb/);
+    assert.throws(() => careerMoves(set(), undefined, set(), "G"), /isn't in THUG2's physics.qb/);
 });
 
 test("a lacked move the engine has no way to refuse is an error, not a move left in", () => {
-    assert.throws(() => careerMoves(set(), undefined, undefined, thug2, "G"), /lacked push_brake .* no way to refuse/);
+    assert.throws(() => careerMoves(set(), undefined, thug2, "G"), /lacked push_brake .* no way to refuse/);
 });
 
 test("every start point is claimed once, and each switch / engine move says how it is refused", () => {
@@ -109,4 +105,8 @@ test("every start point is claimed once, and each switch / engine move says how 
         assert.equal(m.refusal === "switch", m.switchFlag !== undefined, m.move);
     }
     for (const s of NOT_MOVES.keys()) assert.equal(seen.get(s), undefined, s);
+    for (const s of TRICK_NAMESPACE_STARTS.keys()) {
+        assert.equal(seen.get(s), undefined, s);
+        assert.equal(NOT_MOVES.get(s), undefined, s);
+    }
 });
