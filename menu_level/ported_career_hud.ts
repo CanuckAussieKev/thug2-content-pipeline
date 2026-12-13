@@ -1319,6 +1319,43 @@ export function writeHud(overlay: string, profile: HudProfile): number {
     return profile.pictures.size + profile.fonts.size;
 }
 
+// (round T3COMP) THPS3's fonts for its messages: every font of its Data\Fonts (title, large, small, trick, font2,
+// score) into the overlay as fonts\thps3_font_<name>.fnt.xbx - the names the THPS3 converter's messages load and draw
+// with (thps3_career_scripts.ts fontName: its PANEL_MESSAGE script loads the font before the message), in career and
+// free skate alike. Before, its messages were drawn in THUG2's fonts (title / large -> testtitle, whose L reads as a
+// Z: "GOZD"). The count written (0: no install, or no fonts in it).
+export const MESSAGE_FONT_PREFIX = "thps3_font_";
+export function writeMessageFonts(overlay: string, thps3Install: string | undefined): number {
+    if (thps3Install === undefined) return 0;
+    const folder = findCaseless(thps3Install, "data", "fonts");
+    if (folder === null) return 0;
+    const files = fs
+        .readdirSync(folder)
+        .filter((f) => /\.fnt$/i.test(f))
+        .sort();
+    if (!files.length) return 0;
+    const out = path.join(overlay, "fonts");
+    fs.mkdirSync(out, { recursive: true });
+    for (const file of files) {
+        const name = `${MESSAGE_FONT_PREFIX}${file.replace(/\.fnt$/i, "").toLowerCase()}`;
+        fs.writeFileSync(path.join(out, `${name}.fnt.xbx`), nativeFont(fs.readFileSync(path.join(folder, file))));
+    }
+    return files.length;
+}
+
+// (round T3COMP) A font's glyphs: character -> its glyph (its index in the font's rectangles, times 65536, plus its
+// baseline), as THPS3 / THPS4's .fnt has them (`native` false) or THUG2's .fnt.xbx (true: nativeFont's output) - with
+// the bytes after the map (page, texels, palette, rectangles): the font audit compares a converted font with its source.
+export function fontGlyphs(data: Buffer, native: boolean): { glyphs: Map<number, number>; rest: Buffer } {
+    const glyphs = new Map<number, number>();
+    const count = data.readUInt32LE(native ? 8 : 4);
+    const at = native ? 0x14 : 16;
+    const size = native ? 6 : 4;
+    for (let i = 0; i < count; i++)
+        glyphs.set(data.readInt16LE(at + i * size + 2), i * 65536 + data.readUInt16LE(at + i * size));
+    return { glyphs, rest: data.subarray(at + count * size) };
+}
+
 // The profile's scripts as NeverScript: ported_career_hud_<game>_<THUG2 script> for each.
 export function hudScripts(profile: HudProfile): string {
     return [...profile.scripts]

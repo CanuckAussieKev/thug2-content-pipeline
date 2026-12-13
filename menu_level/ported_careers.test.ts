@@ -87,7 +87,10 @@ const GAME_MODES = [
     "",
 ].join("\n");
 
-const CLASSIC = `script classic_mode_menu_add_pause_options {
+const CLASSIC = `script classic_mode_view_goals {
+    CheckNeedCompletionMessages 
+} 
+script classic_mode_menu_add_pause_options {
     add_roundbar_menu_item text="RETRY LEVEL" id=menu_classic_retry pad_choose_script=classic_mode_retry 
     if root_window:GetSingleTag no_exit_pause_menu {
         add_roundbar_menu_item text="VIEW GOAL CAMERAS" id=menu_classic_goals pad_choose_script=classic_mode_view_goal_cameras 
@@ -507,6 +510,8 @@ test("a competition goal's own steps run where THUG2's competition reaches them 
     assert.ok(
         first.indexOf("heat_start") < first.indexOf("ResetSkaters node_name=<restart_node>\n    EnablePlayerInput"),
     );
+    // (round T3COMP: the run clock started after the heat's wait - GameFlow_StartRun's UnpauseClock)
+    assert.ok(first.includes("    EnablePlayerInput\n    UnPauseClock\n"));
     // the judges before each EndCompetitionRun unless the competition was ended; the standings closed after each run's
     // comp_continue (not the results')
     const expire2 = script("goal_comp_expire2");
@@ -520,7 +525,7 @@ test("a competition goal's own steps run where THUG2's competition reaches them 
     );
     // the next heat's start after its StartCompetitionRun, the skater reset again
     assert.ok(
-        /StartCompetitionRun \n {8}if GotParam comp_steps \{\n {12}kill_start_key_binding\n[\s\S]*structure=<comp_steps> heat_start[\s\S]*ResetSkaters node_name=<restart_node>\n {12}EnablePlayerInput\n/.test(
+        /StartCompetitionRun \n {8}if GotParam comp_steps \{\n {12}kill_start_key_binding\n[\s\S]*structure=<comp_steps> heat_start[\s\S]*ResetSkaters node_name=<restart_node>\n {12}EnablePlayerInput\n {12}UnPauseClock\n/.test(
             expire2,
         ),
     );
@@ -534,7 +539,7 @@ test("a competition goal's own steps run where THUG2's competition reaches them 
         script("ported_career_comp_first_heat").includes("change ported_career_comp_leaders=(<comp_steps>.leaders)"),
     );
     // left: the input back, the steps stopped
-    assert.ok(script("goal_comp_deactivate").includes("        Skater:EnablePlayerInput\n"));
+    assert.ok(script("goal_comp_deactivate").includes("        Skater:EnablePlayerInput\n        UnPauseClock\n"));
     // the final results: the goal's end_<place> step in place of the speech box
     const levels = addToLevels(LEVELS, [CAREER]);
     const results = levels.slice(levels.indexOf("script ported_career_comp_results {"));
@@ -867,4 +872,55 @@ test("addHud: a career of a game with a HUD profile gets its hud entry, its scri
         "script create_panel_stuff {\n    if PortedCareer_HudScript name=create_panel_stuff {\n        <hud_script> <...>\n        return\n    }\n    CreateScreenElement {\n    }\n}\n",
     );
     assert.throws(() => addToPanelStuff("script other {\n}\n", [career]));
+});
+
+// (round T3COMP) The text of one NeverScript script of `text`.
+const scriptText = (text: string, name: string): string => {
+    const at = text.indexOf(`script ${name} {\n`);
+    assert.ok(at >= 0, `script ${name}`);
+    return text.slice(at, text.indexOf("\n}\n", at) + 2);
+};
+
+test("a competition's end: the medal, the messages gone, the levels it opened announced, the run over (T3COMP)", () => {
+    const text = addToLevels(LEVELS, [CAREER]);
+    // (the results' script runs in goal_comp_expire2, which the goal's deactivate kills - KillSpawnedScript: it wins
+    // nothing itself, the spawned finish does; nothing in it follows the win)
+    const done = scriptText(text, "ported_career_comp_results_done");
+    assert.doesNotMatch(done, /GoalManager_(WinGoal|DeactivateGoal)/);
+    assert.match(done, /SpawnScript ported_career_comp_finish params=\{goal_id=<goal_id> place=<place>\}\n\}/);
+    const finish = scriptText(text, "ported_career_comp_finish");
+    const order = [
+        "GoalManager_WinGoal",
+        "kill_panel_messages",
+        "PauseSkaters clock",
+        "ported_career_show_unlocks",
+        "UnPauseSkaters clock",
+        "ported_career_comp_end_run",
+    ].map((s) => finish.indexOf(s));
+    assert.ok(order.every((n) => n > 0));
+    assert.deepEqual(
+        order,
+        [...order].sort((a, b) => a - b),
+    );
+});
+
+test("a career's unlock script announces the levels its goals opened at the run's end, not mid-run (T3COMP)", () => {
+    const career: Career = { ...CAREER, unlock_script: "UnlockNormalLvl" };
+    const global = careersGlobal([career]);
+    assert.match(global, / unlock_script=UnlockNormalLvl /);
+    assert.match(global, /flag=ported_career_open_sf2 announce_flag=ported_career_announce_sf2 unlock=points/);
+    // (without one: no announce flags - the level says "<title> UNLOCKED!" when it opens)
+    assert.doesNotMatch(careersGlobal([CAREER]), /announce_flag|unlock_script/);
+    const text = addToLevels(LEVELS, [career]);
+    const open = scriptText(text, "ported_career_open_by_goals");
+    assert.match(open, /if \(<announced> = 1\) \{\n {12}PortedCareer_SetFlag flag=<announce_flag>\n {8}\} else \{/);
+    const show = scriptText(text, "ported_career_show_unlocks");
+    assert.match(show, /PortedCareer_UnSetFlag flag=\(<level_info>\.announce_flag\)/);
+    assert.match(show, /<unlock_script> S_Name=\(<level_info>\.title\)/);
+    // (the run's end: classic's end-of-run goals screen runs it first)
+    const classic = addToClassicMenu(CLASSIC, [career]);
+    assert.match(
+        classic,
+        /script classic_mode_view_goals \{\n {4}if GotParam end_run \{\n {8}if GameModeEquals is_ported_career \{\n {12}ported_career_show_unlocks\n/,
+    );
 });

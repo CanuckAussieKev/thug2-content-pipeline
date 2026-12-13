@@ -1076,6 +1076,21 @@ async function main(): Promise<number> {
                 print(`career HUD: ${profile.game}'s - ${files} pictures and fonts`);
             }
         }
+        // (round T3COMP) THPS3's fonts for its messages (ported_career_hud.ts writeMessageFonts): wherever THPS3's levels
+        // are - career or free skate - their messages load them; without them a message would have no font.
+        {
+            const thps3Levels =
+                ported?.levels.filter((e) => e.staging?.toLowerCase() === "thug2-decomp-thps3").length ?? 0;
+            const written = portedCareerHud.writeMessageFonts(
+                out,
+                loadingArtGames.findInstalls(loadingArtOverrides).thps3,
+            );
+            if (written) print(`message fonts: ${written} of THPS3's (fonts\\${portedCareerHud.MESSAGE_FONT_PREFIX}*)`);
+            else if (thps3Levels)
+                exitWith(
+                    `${thps3Levels} THPS3 level(s) staged but no THPS3 install found: their messages' fonts can't be written (--thps3)`,
+                );
+        }
         // (round GOALTRICKS 2) Each career's own screen pictures (ported_career_hud.ts writeCareerPictures): the source
         // game's, for the career's PortedCareer_LoadTexture.
         for (const game of new Set(careers.map((c) => c.game.toUpperCase()))) {

@@ -17,7 +17,9 @@
 //               and KillMessages - the intro's "Competition Rules" title is held until taken away),
 //               the competition's clock stopped meanwhile, the pause menu closed off (THPS3's
 //               DisablePause) and the skater's input given back after the reset (THPS3's skater reset, 0x0049BEE0,
-//               enables it: 0x0049BA30(1, 1) - no script of THPS3's does)
+//               enables it: 0x0049BA30(1, 1) - no script of THPS3's does) and the run clock started again (the rest of
+//               GameFlow_StartRun: ResetClock, UnpauseClock - the heat's wait script, FreezeSkaterTemp, and the judges'
+//               SkaterJudgedAnims_Idle stop it with PauseClock; round T3COMP: without it heats 2 and 3 never counted down)
 //   judged      the judges' fly-by while the run's scores are given (New_Judge_screen_gameflow's task): before
 //               EndCompetitionRun, unless the competition was ended (END COMPETITION - THPS3's CompetitionEnded branch
 //               shows the standings alone)
@@ -71,6 +73,7 @@ ${stepRun("intro", "        ")}    }
     kill_panel_messages
 ${stepRun("heat_start", "    ")}    ResetSkaters node_name=<restart_node>
     EnablePlayerInput
+    UnPauseClock
     restore_start_key_binding
     GoalManager_UnPauseCompetition name=<goal_id>
     RunStarted
@@ -150,7 +153,7 @@ export function addCompSteps(text: string): string {
             (m) =>
                 `${m[0]}${m[1]}if GotParam comp_steps {\n${m[1]}    kill_start_key_binding\n${m[1]}    KillSkaterCamAnim all\n${m[1]}    kill_panel_messages\n` +
                 `${indented(stepRun("heat_start", "    "), m[1]!)}` +
-                `${m[1]}    ResetSkaters node_name=<restart_node>\n${m[1]}    EnablePlayerInput\n` +
+                `${m[1]}    ResetSkaters node_name=<restart_node>\n${m[1]}    EnablePlayerInput\n${m[1]}    UnPauseClock\n` +
                 `${m[1]}    restore_start_key_binding\n${m[1]}}\n`,
             "goal_comp_expire2's StartCompetitionRun",
         );
@@ -167,7 +170,8 @@ export function addCompSteps(text: string): string {
         ),
     );
     // a competition left (won, lost, retried): the skater's input back - its sequences freeze him (THPS3's skater
-    // reset gives it back), the step scripts stopped
+    // reset gives it back) -, the run clock going again (they pause it: THPS3's next run's start unpaused it), the step
+    // scripts stopped
     text = inScript(text, "goal_comp_deactivate", (body) =>
         replaceIn(
             body,
@@ -175,7 +179,7 @@ export function addCompSteps(text: string): string {
             1,
             (m) =>
                 `${m[0]}${m[1]}if GotParam comp_steps {\n${m[1]}    KillSpawnedScript name=${FIRST_HEAT_SCRIPT}\n` +
-                `${m[1]}    KillSpawnedScript name=${STEP_SCRIPT}\n${m[1]}    Skater:EnablePlayerInput\n${m[1]}}\n`,
+                `${m[1]}    KillSpawnedScript name=${STEP_SCRIPT}\n${m[1]}    Skater:EnablePlayerInput\n${m[1]}    UnPauseClock\n${m[1]}}\n`,
             "goal_comp_deactivate's MakeSkaterGoto HandBrake",
         ),
     );

@@ -110,6 +110,11 @@ export interface Career {
     // some goal scripts by name (the race's next waypoint, the horse's next spot, the ped arrow...) - while the career
     // runs it starts the prefixed one where the career has it.
     script_prefix?: string;
+    // (round T3COMP) the source game's script that announces a level opened - THPS3's UnlockNormalLvl, run with
+    // S_Name=<the level's title> (the converter puts it in the career's .qb files): the levels a career's goals open
+    // are announced by it where the source game did, at the run's end and after a competition's medal
+    // (ported_career_show_unlocks), never mid-run. A career without one says "<title> UNLOCKED!" when the level opens.
+    unlock_script?: string;
     // (round C4MUSIC) the career's soundtrack - the source game's songs, its playlist: played in place of THUG2's while
     // the career runs (shuffled or in order as the player's sound options say). `path` names the song as THUG2's
     // playlist_tracks does ("music\thps4_acdc": its file is Data\streams\music\<checksum of thps4_acdc>.bik - the
@@ -688,6 +693,7 @@ export function careersGlobal(careers: readonly Career[]): string {
                       .map(([goal, amount]) => `${goal}=${amount}`)
                       .join(" ")}}`;
         const prefix = career.script_prefix === undefined ? "" : ` script_prefix=${quoted(career.script_prefix)}`;
+        const unlockScript = career.unlock_script === undefined ? "" : ` unlock_script=${career.unlock_script}`;
         // (round C4MUSIC: music - the career's playlist, as THUG2's playlist_tracks; genre -1: none of THUG2's three,
         // the source games had none)
         const music = career.music?.length
@@ -736,7 +742,7 @@ export function careersGlobal(careers: readonly Career[]): string {
         );
         const rules = ruleText ? ` ${ruleText}` : "";
         lines.push(
-            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${music}${tiers}${moves}${pauseMusic}${pictures}${tricks}${skaterProfile}${hud}${rules} levels=[`,
+            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${unlockScript}${music}${tiers}${moves}${pauseMusic}${pictures}${tricks}${skaterProfile}${hud}${rules} levels=[`,
         );
         for (const level of career.levels) {
             const extra = [
@@ -748,6 +754,11 @@ export function careersGlobal(careers: readonly Career[]): string {
             lines.push(
                 `        {level=${quoted(level.level)} load_script=${level.load_script} title=${quoted(level.title)} ` +
                     `goals_script=${level.goals_script} flag=ported_career_open_${level.level.toLowerCase()} ` +
+                    // (round T3COMP: a career whose unlock script announces its levels - the flag of one opened, not
+                    // yet announced: ported_career_open_by_goals / ported_career_show_unlocks)
+                    (career.unlock_script === undefined
+                        ? ""
+                        : `announce_flag=ported_career_announce_${level.level.toLowerCase()} `) +
                     `${unlockText(level.unlock)} goals=[${level.goals.join(" ")}]${extra}}`,
             );
         }
@@ -783,6 +794,11 @@ export function careersGlobal(careers: readonly Career[]): string {
 // "<title> UNLOCKED!", as a level opened by goals says. THUG2's own point for every won goal
 // (Objective::get_prize_struct 0x00555DF0 -> GoalManager::show_goal_points 0x00557E40) is not given in a ported career
 // (the engine, round CAREER3e), so these are all it gets - then the levels it opens.
+// (round T3COMP) A level opened by goals in a career with an unlock script (Career.unlock_script - THPS3's
+// UnlockNormalLvl) is not announced then: its announce flag is set and ported_career_show_unlocks runs the career's
+// script for it at the run's end (classic_mode_view_goals end_run) or after a competition's medal
+// (ported_career_comp_finish) - THPS3 checked its unlocks there only (EndRun_CheckForLevelsOpen, from EndGame and
+// CompEndSequence_*). Without one, the red "<title> UNLOCKED!" at once, as before.
 // The career's level list (newfe_ported_career_menu career=<id> [back=<script>]: open levels to play, locked ones with
 // their price; Back runs `back`, the front end's CAREER menu unless given) is here too, not with the front end's
 // scripts: the pause menus open it in a level (ported_career_change_level_menu - addToLevelSelect).
@@ -797,6 +813,15 @@ export function careersGlobal(careers: readonly Career[]): string {
 // and in a classic career (THPS3) the run ended as classic's END RUN does (classic_mode_choose_end_run: the timed run's
 // expiry, then the run's end screens) - the competition is the run: the timed run waits while it is under way (the
 // engine - TimedScoreRunGoal). In a career-rules career (THPS4's London, College, Zoo comps) the skater skates on.
+// (round T3COMP) ported_career_comp_results_done hands all that to a script of its own, ported_career_comp_finish: with
+// comp_steps the results run inside goal_comp_expire2, and the goal's win deactivates it - goal_comp_deactivate's
+// KillSpawnedScript name=goal_comp_expire2 kills every script running it, the caller too -, so nothing after the win
+// ran: the run's end never came, the skater was given back with the clock at 2:00 and the messages up. The finish
+// runs THPS3's order (comp_scripts.qb CompEndSequence_*, after its X: SetGoal, EndRun_CheckForLevelsOpen - KillMessages,
+// then the levels opened -, then gameflow.qb's end of the run): the medal, the messages gone, the levels the medal
+// opened announced (ported_career_show_unlocks), the run over. The announcements come with the skater and the run
+// clock paused (PauseSkaters clock), as after THPS3's run had ended: the goal's end gives the skater back
+// (goal_comp_deactivate's ResetSkaters) and the run's clock restarts - he skated and its time ran under them.
 // (round C4PROPTS) ported_career_cash_icon: THPS4's cash icons (cash_icons.qb init_cash_icon / got_cash_icon), a career node of
 // the level with its flag, the level's flags and its amount in its params - it turns and hovers; the skater touching it
 // takes it once, the career's money raised (PortedCareer_AddCash: the HUD's CASH follows) and its flag kept in the career
@@ -935,14 +960,22 @@ script ported_career_comp_results_done {
     }
     restore_start_key_binding
     unpause_trick_text
-    UnPauseSkaters
+    SpawnScript ported_career_comp_finish params={goal_id=<goal_id> place=<place>}
+}
+script ported_career_comp_finish {
     if (<place> > 0) {
         GoalManager_WinGoal name=<goal_id>
     } else {
         GoalManager_DeactivateGoal name=<goal_id>
     }
     if GameModeEquals is_classic {
-        SpawnScript ported_career_comp_end_run
+        kill_panel_messages
+        PauseSkaters clock
+        ported_career_show_unlocks
+        UnPauseSkaters clock
+        ported_career_comp_end_run
+    } else {
+        UnPauseSkaters
     }
 }
 script ported_career_comp_end_heat {
@@ -1109,14 +1142,18 @@ script ported_career_goal_won {
     levels = (ported_careers [<index>].levels)
     GetArraySize <levels>
     num_levels = <array_size>
+    announced = 0
+    if StructureContains structure=(ported_careers [<index>]) unlock_script {
+        announced = 1
+    }
     l = 0
     while {
         level_info = (<levels> [<l>])
         if ((<level_info>.unlock) = goals) {
-            ported_career_open_by_goals levels=<levels> <level_info>
+            ported_career_open_by_goals levels=<levels> announced=<announced> <level_info>
         }
         if ((<level_info>.unlock) = all) {
-            ported_career_open_by_goals levels=<levels> <level_info>
+            ported_career_open_by_goals levels=<levels> announced=<announced> <level_info>
         }
         l = (<l> + 1)
     } repeat <num_levels>
@@ -1135,9 +1172,40 @@ script ported_career_open_by_goals {
     ported_career_rule_holds levels=<levels> <...>
     if (<holds> = 1) {
         PortedCareer_SetFlag flag=<flag>
-        FormatText TextName=unlocked_text "%t UNLOCKED!" t=<title>
-        create_panel_message id=ported_career_unlocked text=<unlocked_text> time=3000
+        if (<announced> = 1) {
+            PortedCareer_SetFlag flag=<announce_flag>
+        } else {
+            FormatText TextName=unlocked_text "%t UNLOCKED!" t=<title>
+            create_panel_message id=ported_career_unlocked text=<unlocked_text> time=3000
+        }
     }
+}
+script ported_career_show_unlocks {
+    ported_career_active_index
+    if ! GotParam index {
+        return
+    }
+    if ! StructureContains structure=(ported_careers [<index>]) unlock_script {
+        return
+    }
+    unlock_script = (ported_careers [<index>].unlock_script)
+    if ! ScriptExists <unlock_script> {
+        printf "ported career: the career's unlock script isn't loaded - the levels opened stay unannounced"
+        return
+    }
+    levels = (ported_careers [<index>].levels)
+    GetArraySize <levels>
+    num_levels = <array_size>
+    l = 0
+    while {
+        level_info = (<levels> [<l>])
+        if PortedCareer_GetFlag flag=(<level_info>.announce_flag) {
+            PortedCareer_UnSetFlag flag=(<level_info>.announce_flag)
+            printf "ported career: a level opened - announced"
+            <unlock_script> S_Name=(<level_info>.title)
+        }
+        l = (<l> + 1)
+    } repeat <num_levels>
 }
 script newfe_ported_career_menu {
     if ! GotParam back {
@@ -1767,6 +1835,13 @@ const PAUSE_STATS_ITEM = (indent: string): string =>
 // so far. So in a competition the pause menu's END RUN expires the competition goal - what the clock's end does
 // (goal_comp_expire: the judging, the standings, the next heat or the final results) - and the timed run is left alone.
 const CHOOSE_END_RUN_ANCHOR = "script classic_mode_choose_end_run {\n";
+// (round T3COMP) The run's end announces the levels the run opened (ported_career_show_unlocks - THPS3's EndGame runs
+// EndRun_CheckForLevelsOpen after the goals' cameras, before its end-of-run menu): classic's end-of-run goals screen
+// (classic_mode_view_goals end_run, after the goals' cameras) runs it first.
+const VIEW_GOALS_ANCHOR = "script classic_mode_view_goals {\n";
+const VIEW_GOALS_UNLOCKS =
+    "    if GotParam end_run {\n        if GameModeEquals is_ported_career {\n            ported_career_show_unlocks\n" +
+    "        }\n    }\n";
 const CHOOSE_END_RUN_GATE =
     "    if GameModeEquals is_ported_career {\n        if GoalManager_IsInCompetition {\n" +
     "            ported_career_comp_end_heat goal_id=<goal_id>\n            return\n        }\n    }\n";
@@ -1815,6 +1890,9 @@ export function addToClassicMenu(text: string, careers: readonly Career[]): stri
     if (countOf(text, CHOOSE_END_RUN_ANCHOR) !== 1)
         exitWith("classic_mode_menu.qb: classic_mode_choose_end_run not found once");
     text = replaceFirst(text, CHOOSE_END_RUN_ANCHOR, CHOOSE_END_RUN_ANCHOR + CHOOSE_END_RUN_GATE);
+    if (countOf(text, VIEW_GOALS_ANCHOR) !== 1)
+        exitWith("classic_mode_menu.qb: classic_mode_view_goals not found once");
+    text = replaceFirst(text, VIEW_GOALS_ANCHOR, VIEW_GOALS_ANCHOR + VIEW_GOALS_UNLOCKS);
     const retryAt = [...text.matchAll(RETRY_ANCHOR)];
     if (retryAt.length !== 1) exitWith("classic_mode_menu.qb: classic_mode_retry's retry not found once");
     text = text.slice(0, retryAt[0]!.index) + RETRY_HOOK + text.slice(retryAt[0]!.index);
