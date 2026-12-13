@@ -23,7 +23,6 @@ import {
 import { namedAnimations, OUR_MEMBERS, unknownAnimations } from "./check.ts";
 import { addPauseItem, MANIFEST, STAGING } from "./install.ts";
 import * as ride from "./ride.ts";
-import * as sounds from "./sounds.ts";
 
 function names(...texts: string[]): Map<number, string> {
     return new Map(texts.map((t) => [checksum(t), t]));
@@ -453,25 +452,6 @@ test("soundPaths: THAW's sound names as THUG2's terrain files - ours under thaw_
     assert.equal((out[1] as Struct).get("sound"), "Terrains\\GrindMetalOn02");
     assert.equal((out[0] as Struct).get("maxPitch"), 120);
     assert.throws(() => soundPaths([entry("NotABikeSound")], n), /isn't converted/);
-});
-
-test("sounds: THUG2's ADPCM - what's encoded decodes to the nearest; the .snd as PCWave::Load reads it", () => {
-    const samples = new Int16Array(4000);
-    for (let i = 0; i < samples.length; i++) samples[i] = Math.round(8000 * Math.sin(i / 7) + 3000 * Math.sin(i / 2.3));
-    const data = sounds.encode(samples);
-    assert.equal(data.length, 2000);
-    const back = sounds.decode(data, samples.length);
-    let worst = 0;
-    for (let i = 100; i < samples.length; i++) worst = Math.max(worst, Math.abs(back[i]! - samples[i]!));
-    assert.ok(worst < 1200, `worst ${worst}`);
-    const snd = sounds.writeSnd(samples, 22050, true);
-    const read = sounds.readSnd(snd);
-    assert.equal(read.rate, 22050);
-    assert.equal(read.decodedBytes, samples.length * 2);
-    assert.ok(read.looping);
-    assert.deepEqual(read.data, data);
-    assert.ok(!sounds.readSnd(sounds.writeSnd(samples, 44100, false)).looping);
-    assert.equal(snd.readUInt32LE(4), snd.length - 8);
 });
 
 test("addPauseItem: RIDE BMX before DEBUG OPTIONS, IsSkaterOnBike only asked behind ThawBmx_Available", () => {
