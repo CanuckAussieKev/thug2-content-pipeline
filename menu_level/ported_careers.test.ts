@@ -335,7 +335,7 @@ test("front end: the careers after the EXTRAS divider, in the source games' rele
     assert.doesNotMatch(text, /script newfe_ported_career_menu \{/);
 });
 
-// (round CAREERRESET) a career with progress saved: RESUME CAREER / NEW CAREER (THUG2's warning first); none: it begins.
+// (round CAREERRESET) a career with progress saved: NEW CAREER (THUG2's warning first) / RESUME CAREER; none: it begins.
 test("front end: a saved career offers RESUME CAREER and NEW CAREER, NEW after a warning", () => {
     const text = addToFrontEnd(FRONT_END, [CAREER]);
     assert.match(
@@ -348,6 +348,9 @@ test("front end: a saved career offers RESUME CAREER and NEW CAREER, NEW after a
         /text="RESUME CAREER" [^\n]*pad_choose_script=newfe_ported_career_begin pad_choose_params=\{career=<career>\}/,
     );
     assert.match(text, /text="NEW CAREER" [^\n]*pad_choose_script=newfe_ported_career_new_warning /);
+    // (round FEFIX) NEW CAREER listed first, the focus on RESUME CAREER
+    assert.ok(text.indexOf('text="NEW CAREER"') < text.indexOf('text="RESUME CAREER"'));
+    assert.match(text, /roundbar_menu_finish build_pause_parts=0 data=\{child_id=menu_newfe_resume_career\}/);
     const warning = text.slice(text.indexOf("script newfe_ported_career_new_warning {"));
     assert.match(warning, /"Warning !\\\\nAll progress in your current %m will be lost\.\\\\nContinue \?"/);
     assert.match(warning, /pad_choose_script=newfe_ported_career_new pad_choose_params=\{career=<career>\}/);
