@@ -415,7 +415,16 @@ const COMPETITION_TEXT =
     "script goal_comp_animate_scores {\n    DoMorph time=0 scale=1.0 alpha=0 pos=(305.0, 0.0) \n} \n" +
     "script goal_comp_add_leader_board {\n    WaitForEvent type=goal_comp_scores_done \n" +
     "    SpawnScript TemporarilyDisableInput params={time=1500} \n    wait 20 frame \n} \n" +
-    "script goal_comp_animate_leaderboard {\n    wait 20 frame \n    PlaySound BailSlap01 \n} \n";
+    "script goal_comp_animate_leaderboard {\n    wait 20 frame \n    PlaySound BailSlap01 \n} \n" +
+    // (goal_comp_activate / _expire2 / _deactivate, cut to the lines the competition's steps go by - round COMPS)
+    "script goal_comp_activate {\n    StartCompetitionRun \n    Skater:RunStarted \n    wait 0.1 seconds \n} \n" +
+    "script goal_comp_expire2 {\n    PauseSkaters \n    if RoundIs 3 {\n        EndCompetitionRun \n" +
+    "        WaitForEvent type=comp_continue \n        goal_comp_show_results goal_id=<goal_id> \n" +
+    "        WaitForEvent type=comp_continue \n    } else {\n        EndCompetitionRun \n        ResetScore \n" +
+    "        WaitForEvent type=comp_continue \n        ResetSkaters node_name=<restart_node> \n" +
+    "        StartCompetitionRun \n        GoalManager_UnPauseCompetition name=<goal_id> \n    } \n} \n" +
+    "script goal_comp_deactivate {\n    EndCompetition \n    ResetSkaters node_name=<restart_node> \n" +
+    "    MakeSkaterGoto HandBrake \n} \n";
 
 test("a competition's end in a ported career is the career's final results, then the run's end (C3COMP)", () => {
     // (goal_competition.qb goal_comp_show_results, as the game's file decompiles)
@@ -443,6 +452,74 @@ test("a heat's judges' screen continues on one press, THPS4's sounds (C4COMP)", 
     assert.ok(text.includes("    PlaySound hitbody03\n"));
     assert.ok(!text.includes("BailSlap01"));
     assert.ok(text.includes("script goal_comp_animate_scores {\n    PlaySound AnimateIn\n    DoMorph"));
+});
+
+test("a competition goal's own steps run where THUG2's competition reaches them (COMPS)", () => {
+    const text = addToCompetition(COMPETITION_TEXT, [CAREER]);
+    const script = (name: string): string => {
+        const start = text.indexOf(`script ${name} {`);
+        assert.ok(start >= 0, name);
+        const next = text.indexOf("\nscript ", start + 1);
+        return text.slice(start, next < 0 ? text.length : next);
+    };
+    // the first heat: a skater script after the activate's run start (the intro once a level load, the heat's start)
+    assert.ok(
+        script("goal_comp_activate").includes(
+            "    Skater:RunStarted \n    if GotParam comp_steps {\n        SpawnSkaterScript ported_career_comp_first_heat params=<...>\n    }\n",
+        ),
+    );
+    const first = script("ported_career_comp_first_heat");
+    assert.ok(first.indexOf("intro") < first.indexOf("heat_start"));
+    assert.ok(
+        first.includes("    if (ported_career_comp_intro_due = 1) {\n        change ported_career_comp_intro_due=0\n"),
+    );
+    assert.ok(
+        first.indexOf("heat_start") < first.indexOf("ResetSkaters node_name=<restart_node>\n    EnablePlayerInput"),
+    );
+    // the judges before each EndCompetitionRun unless the competition was ended; the standings closed after each run's
+    // comp_continue (not the results')
+    const expire2 = script("goal_comp_expire2");
+    assert.equal(expire2.split("if ! CompetitionEnded {").length, 3);
+    assert.equal(expire2.split("structure=<comp_steps> judged").length, 3);
+    assert.equal(expire2.split("structure=<comp_steps> leaders_done").length, 3);
+    assert.ok(
+        expire2.includes(
+            "        goal_comp_show_results goal_id=<goal_id> \n        WaitForEvent type=comp_continue \n    } else {",
+        ),
+    );
+    // the next heat's start after its StartCompetitionRun, the skater reset again
+    assert.ok(
+        /StartCompetitionRun \n {8}if GotParam comp_steps \{\n {12}kill_start_key_binding\n[\s\S]*structure=<comp_steps> heat_start[\s\S]*ResetSkaters node_name=<restart_node>\n {12}EnablePlayerInput\n/.test(
+            expire2,
+        ),
+    );
+    // the standings: the step kept in a global (the engine's script has no goal parameters)
+    assert.ok(
+        script("goal_comp_add_leader_board").includes(
+            "    } else {\n        SpawnSkaterScript ported_career_comp_step params={step_script=ported_career_comp_leaders}\n",
+        ),
+    );
+    assert.ok(
+        script("ported_career_comp_first_heat").includes("change ported_career_comp_leaders=(<comp_steps>.leaders)"),
+    );
+    // left: the input back, the steps stopped
+    assert.ok(script("goal_comp_deactivate").includes("        Skater:EnablePlayerInput\n"));
+    // the final results: the goal's end_<place> step in place of the speech box
+    const levels = addToLevels(LEVELS, [CAREER]);
+    const results = levels.slice(levels.indexOf("script ported_career_comp_results {"));
+    assert.ok(results.indexOf("end_step = (<comp_steps>.end_lose)") < results.indexOf("create_speech_box"));
+    assert.ok(
+        results.includes(
+            "        ported_career_comp_step step_script=<end_step>\n        KillSkaterCamAnim all\n" +
+                "        ported_career_comp_results_done goal_id=<goal_id> place=<place>\n        return\n",
+        ),
+    );
+    // the intro due on each load of a competition level
+    assert.ok(
+        levels.includes(
+            "        change ported_career_level_competition=1\n        change ported_career_comp_intro_due=1\n",
+        ),
+    );
 });
 
 test("a ported career's level loads the competition scripts THUG2 leaves out (C3COMP)", () => {

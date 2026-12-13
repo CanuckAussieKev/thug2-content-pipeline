@@ -30,6 +30,7 @@ import {
 import { addCompetitionEnd, pauseEntryText } from "./career_pause.ts";
 import { careerPhysics, type PhysicsProfile, statIndexOf } from "./career_physics.ts";
 import { buildTrickSet, type TrickSet } from "./career_tricks.ts";
+import * as compSteps from "./comp_steps.ts";
 import { countOf, replaceFirst } from "./level_select.ts";
 import { type HudProfile, hudEntry, hudScripts, picturesFolder } from "./ported_career_hud.ts";
 
@@ -651,6 +652,10 @@ export function careersGlobal(careers: readonly Career[]): string {
     lines.push("ported_career_level_start_goal = none");
     lines.push("ported_career_level_competition = 0");
     lines.push("ported_career_comp_ending = 0");
+    // (round COMPS: a competition's own intro due - the level loaded since it last ran - and its standings' step,
+    // comp_steps.ts)
+    lines.push(`${compSteps.INTRO_DUE_GLOBAL} = 0`);
+    lines.push(`${compSteps.LEADERS_GLOBAL} = none`);
     return `${lines.join("\n")}\n`;
 }
 
@@ -677,6 +682,8 @@ export function careersGlobal(careers: readonly Career[]): string {
 // scripts: the pause menus open it in a level (ported_career_change_level_menu - addToLevelSelect).
 // ported_career_level_allowed: whether a level may be loaded in the active career (one of its levels, or the main menu).
 // ported_career_comp_results (round C3COMP; goal_competition.qb's goal_comp_show_results in a ported career -
+// a goal with its own final results - comp_steps' end_<place>, round COMPS - runs them in place of all this, then the
+// same actions -
 // addToCompetition): a competition's end as THPS3's CompEndSequence - the final results (the place and its medal,
 // comp_final_anchor up: the new front end draws them; its speech box - the X that goes on - made once the standings'
 // one is gone: goal_comp_continue takes speech_box_anchor away after firing the event that brings this; and not in
@@ -768,6 +775,7 @@ script ported_career_level_goals {
     }
     if StructureContains structure=<level_info> competition {
         change ported_career_level_competition=1
+        change ${compSteps.INTRO_DUE_GLOBAL}=1
     }
 }
 script ported_career_retry {
@@ -794,7 +802,7 @@ script ported_career_comp_results {
             }
         }
     }
-    printf "ported career: the competition's final results"
+${compSteps.RESULTS_STEP}    printf "ported career: the competition's final results"
     if ObjectExists id=comp_final_anchor {
         DestroyScreenElement id=comp_final_anchor
     }
@@ -1890,6 +1898,8 @@ export function addToCompetition(text: string, careers: readonly Career[]): stri
         "the judges' speech box",
     );
     text = replaceOnceOf(text, COMP_STANDINGS_LOCK, "", "the standings' input lock");
+    // (round COMPS: a competition's own sequences, where its goal has them - comp_steps.ts)
+    text = compSteps.addCompSteps(text);
     text = replaceOnceOf(text, COMP_STANDINGS_SOUND, "$1PlaySound hitbody03\n", "the standings' sound");
     return replaceOnceOf(text, COMP_SCORES_ANIMATE, "$1    PlaySound AnimateIn\n", "goal_comp_animate_scores");
 }
