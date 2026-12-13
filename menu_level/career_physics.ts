@@ -32,6 +32,45 @@ const NEUTRAL_FACTORS: ReadonlySet<number> = new Set([qb.checksum("Skater_Flip_S
 
 const STATS_PREFIX = "stats_";
 
+// (round PHYSDIFF) The ways a source game's engine code differed from THUG2's that the engine can play (src/game/rider/
+// career_physics.h EngineDifference, its names in that order): a career's `physics.engine` names some, its converter
+// stating each with the source executable's address; they become the profile's `engine` flags.
+export const ENGINE_DIFFERENCES: readonly string[] = [
+    "wobble_from_manual_params",
+    "no_robot_rail",
+    "speed_cap_whole_velocity",
+    "air_jump_only_in_vert_air",
+    "air_lean_in_vert_air",
+    "upright_at_any_tilt",
+    "bash_counts_every_press",
+    "no_brake_while_turning",
+    "wallride_no_top_landing",
+    "air_spin_before_lean",
+    "break_vert_keeps_up_speed",
+    "vert_wall_no_lowering",
+    "vert_wall_any_normal",
+    "air_step_up_when_rising",
+    "no_air_side_collision",
+    "ceiling_onto_hit",
+    "ceiling_unit_off_hit",
+    "bonk_backs_off_wall",
+    "no_air_ledge_snap",
+    "wallride_while_tricking",
+    "wall_lean_push_right_time",
+    "side_feelers_every_side",
+    "wall_ahead_onto_hit",
+    "wall_bounce_always_flails",
+    "no_rail_corner_transfer",
+    "rail_leaves_at_any_face",
+    "no_rail_feeler_going_on",
+    "rail_overshoot_always_carried",
+    "regrind_any_alignment",
+    "no_rail_end_distance_check",
+    "lip_facing_up_by_allow_angle",
+    "rail_velocity_not_levelled",
+    "rail_snap_straight_down_unaligned",
+];
+
 const isNumber = (v: qb.QbValue): boolean => typeof v === "number" || v instanceof Float;
 const isPair = (v: qb.QbValue): v is qb.Vector => v instanceof qb.Vector && v.kind === "pair";
 // A stat range: a structure with an unnamed pair (the range).
@@ -93,12 +132,18 @@ function rangeAt(range: qb.Struct, stat: number): number {
     return Math.fround(Math.fround(high - low) * stat * Math.fround(0.1) + low);
 }
 
+// The profile's `engine` structure: each difference a bare flag.
+function engineFlags(engine: readonly string[]): qb.Struct {
+    return new qb.Struct(engine.map((n) => [null, new qb.Name(qb.checksum(n))] as qb.Entry));
+}
+
 // The career's physics from its game's physics.qb (`source`) and THUG2's (`thug2`), for its stats (`stats`: names).
 export function careerPhysics(
     source: Uint8Array,
     thug2: Uint8Array,
     stats: readonly string[],
     label: string,
+    engine: readonly string[] = [],
 ): PhysicsProfile {
     const g = readGlobals(source, label);
     const t = readGlobals(thug2, "THUG2 physics.qb");
@@ -150,7 +195,16 @@ export function careerPhysics(
         entries.push([new qb.Name(name), fixedRange]);
         fixed.push(t.file.names.get(name) ?? qb.nameText(name, t.file.names));
     }
-    const names = new Map([...t.file.names, ...g.file.names]);
+    // (round PHYSDIFF) the source engine's code differences: engine={<flag> ...}
+    for (const flag of engine) {
+        if (!ENGINE_DIFFERENCES.includes(flag)) throw new Error(`${label}: "${flag}" isn't an engine difference`);
+    }
+    if (engine.length) entries.push([new qb.Name(qb.checksum("engine")), engineFlags(engine)]);
+    const names = new Map([
+        ...t.file.names,
+        ...g.file.names,
+        ...[...engine, "engine"].map((n) => [qb.checksum(n), n] as const),
+    ]);
     const ns = qb.toNs(new qb.Struct(entries), names, 2).trimStart();
     return { ns, values: entries.length, statIndex, fixed };
 }

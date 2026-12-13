@@ -121,3 +121,11 @@ test("careerPhysics: a stat the career has at THUG2's index keeps THUG2's range 
     const p = careerPhysics(source, THUG2, ["flip_speed"], "test");
     assert.ok(!p.fixed.includes("Skater_Flip_Speed_Stat"));
 });
+
+test("careerPhysics: the source engine's differences become the profile's engine flags", () => {
+    const source = qbFile([["Physics_Air_Gravity", -1350]]);
+    const p = careerPhysics(source, THUG2, [], "test", ["no_robot_rail", "bash_counts_every_press"]);
+    assert.match(p.ns, /engine=\{\s*no_robot_rail\s+bash_counts_every_press\s*\}/);
+    assert.throws(() => careerPhysics(source, THUG2, [], "test", ["not_a_difference"]), /isn't an engine difference/);
+    assert.ok(!careerPhysics(source, THUG2, [], "test").ns.includes("engine"));
+});
