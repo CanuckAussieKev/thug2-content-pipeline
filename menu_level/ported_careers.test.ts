@@ -510,6 +510,8 @@ test("a competition goal's own steps run where THUG2's competition reaches them 
     assert.ok(
         first.indexOf("heat_start") < first.indexOf("ResetSkaters node_name=<restart_node>\n    EnablePlayerInput"),
     );
+    // (round T3COMP: the run clock started after the heat's wait - GameFlow_StartRun's UnpauseClock)
+    assert.ok(first.includes("    EnablePlayerInput\n    UnPauseClock\n"));
     // the judges before each EndCompetitionRun unless the competition was ended; the standings closed after each run's
     // comp_continue (not the results')
     const expire2 = script("goal_comp_expire2");
@@ -523,7 +525,7 @@ test("a competition goal's own steps run where THUG2's competition reaches them 
     );
     // the next heat's start after its StartCompetitionRun, the skater reset again
     assert.ok(
-        /StartCompetitionRun \n {8}if GotParam comp_steps \{\n {12}kill_start_key_binding\n[\s\S]*structure=<comp_steps> heat_start[\s\S]*ResetSkaters node_name=<restart_node>\n {12}EnablePlayerInput\n/.test(
+        /StartCompetitionRun \n {8}if GotParam comp_steps \{\n {12}kill_start_key_binding\n[\s\S]*structure=<comp_steps> heat_start[\s\S]*ResetSkaters node_name=<restart_node>\n {12}EnablePlayerInput\n {12}UnPauseClock\n/.test(
             expire2,
         ),
     );
@@ -537,7 +539,7 @@ test("a competition goal's own steps run where THUG2's competition reaches them 
         script("ported_career_comp_first_heat").includes("change ported_career_comp_leaders=(<comp_steps>.leaders)"),
     );
     // left: the input back, the steps stopped
-    assert.ok(script("goal_comp_deactivate").includes("        Skater:EnablePlayerInput\n"));
+    assert.ok(script("goal_comp_deactivate").includes("        Skater:EnablePlayerInput\n        UnPauseClock\n"));
     // the final results: the goal's end_<place> step in place of the speech box
     const levels = addToLevels(LEVELS, [CAREER]);
     const results = levels.slice(levels.indexOf("script ported_career_comp_results {"));
