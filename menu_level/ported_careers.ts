@@ -17,6 +17,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as portedLevels from "thug2-level-converter-core/level_port/ported_levels.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
+import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import { exitWith } from "thug2-level-converter-core/lib/cli.ts";
 import { type BuiltAnims, buildAnims, loadScript, SKATER_RIGS, writeAnims } from "./career_anims.ts";
 import {
@@ -412,6 +413,19 @@ function checkCareer(career: Career, file: string): void {
 
 // The careers folder each career was read from (its physics.qb is there).
 const careerFolder = new WeakMap<Career, string>();
+
+// (round CAREERSKATER) The scripts a game's converted levels (its staging folder's levels\<level>\*.qb) define.
+function levelScriptNames(levels: string): Set<number> {
+    const out = new Set<number>();
+    if (!fs.existsSync(levels)) return out;
+    for (const level of fs.readdirSync(levels, { withFileTypes: true }))
+        if (level.isDirectory())
+            for (const f of fs.readdirSync(path.join(levels, level.name)))
+                if (f.toLowerCase().endsWith(".qb"))
+                    for (const k of scriptPort.scriptsDefinedIn(fs.readFileSync(path.join(levels, level.name, f))))
+                        out.add(k);
+    return out;
+}
 // (round CAREERPHYSICS) each career's physics profile and its stats' indexes (addPhysics).
 const careerProfile = new WeakMap<Career, PhysicsProfile>();
 const careerStatIndex = new WeakMap<Career, Map<string, number>>();
@@ -483,6 +497,7 @@ export function addMoves(
                 refusedCommands(scriptNames),
                 rig,
                 careerCode,
+                levelScriptNames(path.join(path.dirname(folder), "levels")),
             );
             careerTricks.set(career, set);
             if (career.skater_profile !== undefined) {
@@ -497,7 +512,12 @@ export function addMoves(
                 `career ${career.id}: its game's tricks - ${c.tricks} tricks, ${c.lists} trick lists, ${c.keyMaps} key maps, ` +
                     `${c.data} other trick data, ${c.scripts} scripts THUG2 hasn't; ` +
                     `THUG2's move tables emptied (${c.thug2TableEntries} entries): ${c.emptied.join(" ") || "none"}; ` +
-                    `THUG2's trick structures absent: ${c.lacks}` +
+                    `THUG2's trick structures absent: ${c.lacks}; ` +
+                    `its skater layer (round CAREERSKATER): ${c.layer.scripts} scripts, ${c.layer.installed} installed over THUG2's, ` +
+                    `${c.layer.ownOnly} only its game has` +
+                    (c.layer.notBrought.length
+                        ? `, not brought (THUG2's still answers): ${c.layer.notBrought.join(" ")}`
+                        : "") +
                     (c.ownScripts.length
                         ? `; its own of THUG2's ${c.ownScripts.length} scripts ${c.ownScripts.join(" ")} (a trick's own, or they start a lacked move)`
                         : "") +
@@ -811,7 +831,7 @@ export function careersGlobal(careers: readonly Career[]): string {
         const tricks =
             set === undefined
                 ? ""
-                : ` trick_set=${set.global} trick_set_lacks=${set.lacksGlobal}${set.anims?.rows.length ? ` trick_anims=${loadScript(career.id)}` : ""}`;
+                : ` trick_set=${set.global} trick_set_lacks=${set.lacksGlobal} skater_layer=${set.layerGlobal}${set.anims?.rows.length ? ` trick_anims=${loadScript(career.id)}` : ""}`;
         const skaterProfile = skaterProfileText(career.skater_profile);
         const saveImport = saveImportText(career.save_import); // (round SAVEIMPORT)
         // (round THPS3PAUSE: the pause menu's lists - the source game's items, career_pause.ts)

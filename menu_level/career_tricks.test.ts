@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checksum, Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
+import { checksum, Name, QbFile, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import {
     directionScripts,
     engineEntries,
@@ -10,9 +10,11 @@ import {
     isMoveTable,
     isTrick,
     isTrickList,
+    killScripts,
     padButtons,
     renameCalls,
     shortTriggers,
+    skaterLayerScripts,
     THUG2_TRIGGERS,
     triggerGlobals,
     withKeyedRepeats,
@@ -225,4 +227,43 @@ test("renameCalls: a translated script's names of renamed scripts replaced (a _1
     assert.equal(out.readUInt32LE(13), checksum("thps4_Trick_Darkslide_BS") >>> 0);
     assert.equal(out.readUInt32LE(8), checksum("Goto") >>> 0);
     assert.equal(code.readUInt32LE(13), checksum("Trick_Darkslide_BS") >>> 0); // (the input untouched)
+});
+
+// A .qb of scripts, each a list of statements of names (0x23 script, 0x16 name, 0x01 line end, 0x24 end, 0x00).
+function qbOf(file: string, scripts: Record<string, string[][]>): QbFile {
+    const name = (t: string): number[] => {
+        const b = Buffer.alloc(4);
+        b.writeUInt32LE(checksum(t));
+        return [0x16, ...b];
+    };
+    const bytes: number[] = [];
+    for (const [s, lines] of Object.entries(scripts)) {
+        bytes.push(0x23, ...name(s), 0x01);
+        for (const line of lines) bytes.push(...line.flatMap(name), 0x01);
+        bytes.push(0x24, 0x01);
+    }
+    bytes.push(0x00);
+    return new QbFile(Buffer.from(bytes), file);
+}
+
+test("the skater layer: every script of the skater files and the shared files' kills, found by Killskater (round CAREERSKATER)", () => {
+    const files = [
+        qbOf("tricks.qb", { Ollie: [["Jump"]], Manual: [["DoBalanceTrick"]] }),
+        qbOf("bails.qb", { Nutter: [["PlayAnim"]] }),
+        qbOf("sk3_scripts.qb", {
+            Kill_Water: [["PlaySound"], ["Kill_Finish"]],
+            Kill_Finish: [["MakeSkaterGoto", "Kill_Bail"], ["Killskater"]],
+            Kill_Bail: [["PlayAnim"]],
+            Car_Generic: [["Obj_MoveToNode"]],
+        }),
+        qbOf("levels.qb", { Killer: [["Killskater"]] }), // (not a shared level file)
+        qbOf("skater_particlesys.qb", { InitSkaterParticles: [["CreateParticleSystem"]] }), // (THPS4's: not yet)
+    ];
+    const names = (s: Set<number>): number[] => [...s].sort((a, b) => a - b);
+    const ids = (...t: string[]): number[] => t.map(checksum).sort((a, b) => a - b);
+    assert.deepEqual(names(killScripts(files)), ids("Kill_Water", "Kill_Finish", "Kill_Bail"));
+    assert.deepEqual(
+        names(skaterLayerScripts(files)),
+        ids("Ollie", "Manual", "Nutter", "Kill_Water", "Kill_Finish", "Kill_Bail"),
+    );
 });
