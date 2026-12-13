@@ -86,7 +86,7 @@ test("a career's entry carries its game's lists; a competition level says so", (
     const text = careersGlobal([career]);
     assert.match(
         text,
-        /\]\s* pause=\[ported_pause_continue .*\] end_run_pause=\[ported_pause_retry .*\] tricks_mid_run=1 movies="thps3"\}/,
+        /\]\s* pause=\[ported_pause_continue .*\] end_run_pause=\[ported_pause_retry .*\] tricks_mid_run=1 movies="thps3" skin="thps3"\}/,
     );
     assert.match(text, / competition=1\}/);
     assert.match(text, /^ported_career_level_competition = 0$/m);
