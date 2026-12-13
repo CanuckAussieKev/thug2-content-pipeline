@@ -75,6 +75,7 @@ import * as artPicksFile from "./art_picks.ts"; // (the user's decided pictures 
 import * as careerComplete from "./career_complete.ts"; // (GAME OPTIONS' CREATE 100% CAS)
 import { reEscape } from "./career_complete.ts";
 import * as careerMenus from "./career_menus.ts"; // (YOUR OPTIONS scoped to the active career)
+import { addCareerPauseMenu } from "./career_pause.ts";
 import { addDemoMenu } from "./demo_menu.ts"; // (the pause menu's DEMOS: the game's src/devtools/demo.h)
 import * as frontendArt from "./frontend_art.ts"; // (the new front end's text-free versions of them)
 import * as frontendLevels from "./frontend_levels.ts"; // (the game's new front end: frontend\levels.json)
@@ -1290,7 +1291,11 @@ async function main(): Promise<number> {
                         addPhotoMenu(
                             addDemoMenu(
                                 addLevelEditor(
-                                    portedCareers.addCareerPauseExitMusic(portedCareers.addCareerPauseItems(pause)),
+                                    portedCareers.addCareerPauseExitMusic(
+                                        careers.length
+                                            ? addCareerPauseMenu(portedCareers.addCareerPauseItems(pause))
+                                            : portedCareers.addCareerPauseItems(pause),
+                                    ),
                                 ),
                             ),
                         ),

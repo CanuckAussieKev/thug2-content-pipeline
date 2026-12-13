@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+    addCareerPauseMenu,
+    addCompetitionEnd,
+    PAUSE_LISTS,
+    PAUSE_MISSING,
+    pauseArray,
+    pauseEntryText,
+    pauseScripts,
+} from "./career_pause.ts";
+import { type Career, careersGlobal } from "./ported_careers.ts";
+
+// (round THPS3PAUSE) a ported career's pause menu is its source game's list
+test("THPS3's lists are its menu scripts' items in their order", () => {
+    assert.equal(
+        pauseEntryText("thps3"),
+        " pause=[ported_pause_continue ported_pause_retry ported_pause_edit_tricks ported_pause_view_goals_list " +
+            "ported_pause_reset_level_goals ported_pause_sound_options ported_pause_your_options ported_pause_end_run " +
+            "ported_pause_end_competition] end_run_pause=[ported_pause_retry ported_pause_view_goal_movies " +
+            "ported_pause_change_level ported_pause_edit_stats ported_pause_edit_tricks ported_pause_your_options " +
+            "ported_pause_quit]",
+    );
+    // (THPS4 has one menu; a game without a list keeps THUG2's)
+    assert.match(pauseEntryText("THPS4"), /^ pause=\[ported_pause_continue ported_pause_career_goal_items /);
+    assert.doesNotMatch(pauseEntryText("THPS4"), /end_run_pause/);
+    assert.equal(pauseEntryText("THUG1"), "");
+});
+
+test("every item of every list has a script or is named as missing", () => {
+    for (const lists of Object.values(PAUSE_LISTS)) {
+        for (const list of [lists.pause, ...(lists.end_run ? [lists.end_run] : [])]) {
+            pauseArray(list); // (exits on an unknown item)
+            for (const item of list) if (item in PAUSE_MISSING) assert.ok(!pauseArray(list).includes(item), item);
+        }
+    }
+    const scripts = pauseScripts();
+    for (const name of pauseArray(PAUSE_LISTS.THPS3!.pause).split(" "))
+        assert.match(scripts, new RegExp(`^script ${name} \\{`, "m"));
+});
+
+test("create_pause_menu hands a ported career with a list to the builder", () => {
+    const pause =
+        "script create_pause_menu {\n    add_music_track_text pos=(575.0, 320.0) \n    if GameModeEquals is_singlesession {\n    } \n}\n__register_checksums__ a b\n";
+    const out = addCareerPauseMenu(pause);
+    assert.match(
+        out,
+        /add_music_track_text pos=\(575\.0, 320\.0\) \n {4}if GameModeEquals is_ported_career \{\n {8}ported_career_pause_menu\n/,
+    );
+    assert.match(out, /roundbar_menu_finish show_deck=show_deck\n {12}return/);
+    assert.ok(out.indexOf("script ported_career_pause_menu {") < out.indexOf("__register_checksums__"));
+    assert.equal(addCareerPauseMenu("script x {\n}\n", false), "script x {\n}\n");
+});
+
+test("an ended competition goes to its final results (EndCompetition)", () => {
+    const text =
+        "script goal_comp_expire2 {\n    wait 1 frame \n    PauseSkaters \n    if RoundIs 3 {\n        EndCompetitionRun \n    } \n}\n";
+    assert.match(addCompetitionEnd(text), /\n {4}if \(\(RoundIs 3\) or CompetitionEnded\) \{\n/);
+});
+
+test("a career's entry carries its game's lists; a competition level says so", () => {
+    const career: Career = {
+        format: 1,
+        id: "thps3",
+        title: "THPS3 CAREER",
+        game: "THPS3",
+        points: { kind: "none" },
+        levels: [
+            {
+                level: "sf",
+                load_script: "Load_sf",
+                title: "SF",
+                goals_script: "sf_career_goals",
+                goals: [],
+                unlock: { kind: "start" },
+                competition: true,
+            },
+        ],
+    };
+    const text = careersGlobal([career]);
+    assert.match(text, /\]\s* pause=\[ported_pause_continue .*\] end_run_pause=\[ported_pause_retry .*\]\}/);
+    assert.match(text, / competition=1\}/);
+    assert.match(text, /^ported_career_level_competition = 0$/m);
+});
