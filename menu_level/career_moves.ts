@@ -10,21 +10,27 @@
 // isn't, so a move THUG2 has can't be missed. The engine's own start points (C++ pad reads) are in `starts` as
 // engine:<function> - the list in career_moves.h.
 //
+// What is NOT here (round CAREERTRICKS): every move a table or a trick structure starts - flips, grabs, the flips and
+// rolls, reverts, manuals, lip tricks, flatland, powerslides, the extra tricks, skate-to-walk. The career's trick
+// namespace is closed (career_tricks.ts: only its game's move tables and tricks; THUG2's tables it had none of empty,
+// THUG2's tricks absent), so those need no class: their start points are TRICK_NAMESPACE_STARTS. The classes below are
+// the start points outside that namespace - THUG2's C++ and THUG2's own skater scripts, which still run in a career -
+// each with the fact of THUG2's that makes the move (its tuning value in physics.qb, its command), looked for in the
+// source game's own data.
+//
 // The rule: a source game had a move if its own data has what the move is made of - THUG2's tuning values of the move
-// in its physics.qb (an acid drop's Physics_Acid_Drop_*, a skitch's Skitch_*...), THUG2's commands that make it in
-// the source game's own scripts (the freak out's GetSpazzFactor...), or for the moves started from a trick list, an
-// entry in the career's own trick list. Nothing is decided per game or level: THPS3's and THPS4's careers get theirs
-// from their own files - the converter stages them.
+// in its physics.qb (an acid drop's Physics_Acid_Drop_*, a skitch's Skitch_*...) or THUG2's commands that make it in
+// the source game's own scripts (the freak out's GetSpazzFactor...). Nothing is decided per game or level: THPS3's and
+// THPS4's careers get theirs from their own files - the converter stages them.
 //
 // `refusal` is how the engine refuses a lacked move: "engine" - career_moves.h's Move (move_allowed at the start
 // point), "switch" - THUG2's own off switch for it (a global flag constant, `switchFlag`), read as on while the career
-// runs, "list" - it starts only from a trick list, which the career's trick set already has as its game had it,
-// "none" - every source game has it; careerMoves fails if one lacks it (a move with no refusal can't go unrefused).
+// runs, "none" - every source game has it; careerMoves fails if one lacks it (a move with no refusal can't go unrefused).
 
 import * as path from "node:path";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
-import { Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
+import { type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 
 export interface MoveClass {
     move: string; // the name the engine reads (career_moves.cpp kMoveNames, for refusal "engine")
@@ -33,7 +39,7 @@ export interface MoveClass {
     // game lacked it - every move the engine refuses (refusal "engine" / "switch") has one; a move made only from a trick
     // list has none: the career's trick lists aren't switchable (its goals name their tricks)
     rule?: string;
-    refusal: "engine" | "switch" | "list" | "none";
+    refusal: "engine" | "switch" | "none";
     // THUG2's global flag constant that turns the move off (refusal "switch")
     switchFlag?: string;
     // what makes the move - the first of these the class has decides:
@@ -41,12 +47,8 @@ export interface MoveClass {
     physics?: readonly string[];
     // THUG2's commands / scripts that make the move (any one named in the source game's scripts: it had it)
     scripts?: readonly string[];
-    // a trick list of the career's trick set with at least one entry
-    list?: string;
-    // an entry of a trick list whose Params have this flag (THUG2's GroundTricks' ToggleSwitchRegular PowerSlide)
-    listFlag?: { list: string; flag: string };
     // THUG2's start points of the move: ex:<exception>, script:<script reading the pad>, member:<command>,
-    // list:<trick list>, engine:<C++ function>
+    // list:<move table> (the closed trick namespace empties it too), engine:<C++ function>
     starts: readonly string[];
 }
 
@@ -203,42 +205,11 @@ export const MOVES: readonly MoveClass[] = [
         ],
     },
     {
-        move: "ground",
-        title: "ollie and ground tricks (nollie / switch toggles, no comply, boneless...)",
-        refusal: "list",
-        list: "GroundTricks",
-        starts: ["ex:Ollied", "script:ToggleSwitchRegular", "list:GroundTricks", "list:JumpTricks"],
-    },
-    {
-        move: "air",
-        title: "air tricks (flips, grabs) and air turns",
-        refusal: "list",
-        list: "AirTricks",
-        starts: ["script:GrabTrick", "script:HoldAbleFlipTrick", "script:Airborne", "list:AirTricks"],
-    },
-    {
         move: "grind",
         title: "grinds and slides",
         refusal: "none",
-        list: "GrindTricks",
+        physics: ["Rail_Max_Snap"],
         starts: ["ex:OffRail", "ex:SkaterEnterRail", "script:SkateInOrBail", "engine:try_grind"],
-    },
-    { move: "revert", title: "revert", refusal: "list", list: "Reverts", starts: ["list:Reverts"] },
-    { move: "manual", title: "manual", refusal: "list", list: "ManualTricks", starts: ["list:ManualTricks"] },
-    { move: "lip", title: "lip tricks", refusal: "list", list: "LipTricks", starts: ["list:LipTricks"] },
-    {
-        move: "flatland",
-        title: "flatland (manual branches)",
-        refusal: "list",
-        list: "FlatlandBranches",
-        starts: ["list:FlatlandBranches"],
-    },
-    {
-        move: "powerslide",
-        title: "powerslide",
-        refusal: "list",
-        listFlag: { list: "GroundTricks", flag: "PowerSlide" },
-        starts: ["list:GroundTricks"],
     },
     {
         move: "wallride",
@@ -295,6 +266,21 @@ export const NOT_MOVES: ReadonlyMap<string, string> = new Map([
         "vehicle_manual2",
     ].map((s): [string, string] => [`script:${s}`, VEHICLE]),
 ]);
+
+// (round CAREERTRICKS) THUG2's start points that start only what a move table or trick structure holds: the career's
+// closed trick namespace decides them (career_tricks.ts - its game's tables and tricks, THUG2's empty or absent), so no
+// move class selects them. (These replaced round CAREERMOVES's list-made classes - ground, air, revert, manual, lip,
+// flatland, powerslide - which only recorded what the career's own lists already decided.)
+const TABLES = "starts only what the career's move tables / trick structures hold - its game's (career_tricks.ts)";
+export const TRICK_NAMESPACE_STARTS: ReadonlyMap<string, string> = new Map(
+    [
+        "ex:Ollied", // (Ollie: JumpTricks / GroundTricks)
+        "script:ToggleSwitchRegular", // (a GroundTricks entry's script)
+        "script:GrabTrick", // (an AirTricks entry's script)
+        "script:HoldAbleFlipTrick", // (FlipTrick's held flips: the trick structure's Params)
+        "script:Airborne", // (SetSkaterAirTricks: AirTricks, the specials, the extra tricks)
+    ].map((s): [string, string] => [s, TABLES]),
+);
 
 // The pad-reading commands a script uses to start a move itself.
 const PAD_READS = [
@@ -355,7 +341,9 @@ export function auditStarts(files: Iterable<readonly [string, Uint8Array]>): Sta
         const at = start.indexOf(":");
         return `${start.slice(0, at)}:${qb.checksum(start.slice(at + 1))}`;
     };
-    const claimed = new Set([...MOVES.flatMap((m) => m.starts), ...NOT_MOVES.keys()].map(keyOf));
+    const claimed = new Set(
+        [...MOVES.flatMap((m) => m.starts), ...NOT_MOVES.keys(), ...TRICK_NAMESPACE_STARTS.keys()].map(keyOf),
+    );
     const starts = new Map<string, string[]>();
     const unclaimed: string[] = [];
     for (const [k, where] of found) {
@@ -393,18 +381,6 @@ export function namesSet(file: qb.QbFile): Set<number> {
     return out;
 }
 
-// Whether a value names `flag` anywhere (an unnamed name item: a flag).
-function hasFlag(v: QbValue, flag: number): boolean {
-    if (v instanceof Name) return v.value === flag;
-    if (v instanceof Struct)
-        return (
-            v.entries.some(([k, x]) => k === null && hasFlag(x, flag)) ||
-            v.entries.some(([k, x]) => k !== null && (x instanceof Struct || Array.isArray(x)) && hasFlag(x, flag))
-        );
-    if (Array.isArray(v)) return v.some((x) => hasFlag(x, flag));
-    return false;
-}
-
 export interface MoveRecord {
     move: string;
     title: string;
@@ -416,12 +392,11 @@ export interface MoveRecord {
 }
 
 // The career's moves: `own` the names its game's physics.qb sets (namesSet; none: every physics-made move counted as
-// THUG2's - had), `tricks` its trick set's fields by checksum (none: every list-made move had), `scripts` every name
+// THUG2's - had), `scripts` every name
 // its game's scripts use (none: every script-made move had), `thug2` THUG2's physics.qb names (each physics name
 // MOVES uses must be THUG2's - a typo would decide nothing).
 export function careerMoves(
     own: ReadonlySet<number> | undefined,
-    tricks: ReadonlyMap<number, QbValue> | undefined,
     scripts: ReadonlySet<number> | undefined,
     thug2: ReadonlySet<number>,
     label: string,
@@ -450,22 +425,7 @@ export function careerMoves(
                     : found !== undefined
                       ? `${label} scripts use ${found}`
                       : `${label} scripts: none of ${m.scripts.join(", ")}`;
-        } else {
-            const list = m.list ?? m.listFlag!.list;
-            const value = tricks?.get(qb.checksum(list));
-            const entries = Array.isArray(value) ? value : [];
-            had =
-                tricks === undefined ||
-                (m.listFlag === undefined
-                    ? entries.length > 0
-                    : entries.some((e) => hasFlag(e, qb.checksum(m.listFlag!.flag))));
-            evidence =
-                tricks === undefined
-                    ? "no trick set of its own: THUG2's"
-                    : had
-                      ? `${label} trick set ${list}${m.listFlag ? ` (an entry with ${m.listFlag.flag})` : ""}`
-                      : `${label} trick set: ${list} ${value === undefined ? "none" : m.listFlag ? `has no ${m.listFlag.flag} entry` : "empty"}`;
-        }
+        } else throw new Error(`career_moves: ${m.move} says nothing it is made of`);
         if (!had && m.refusal === "none")
             throw new Error(
                 `career_moves: ${label} lacked ${m.move} (${evidence}), which the engine has no way to refuse`,

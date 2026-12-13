@@ -125,7 +125,8 @@ export interface Career {
     // (round CAREERMOVES) the source game's tricks: the converter stages its scripts (careers/<scripts>/*.qb), and
     // career_tricks.ts makes the career's trick set from them - its tricks, trick lists, key maps and Edit Tricks list
     // (one global, `<id>_trick_set`, in Levels.qb with ported_careers). The engine puts the set's fields in THUG2's globals' place while the career runs
-    // (src/game/skate/career_moves.h). The set's trick lists also decide the career's list-made moves (career_moves.ts).
+    // (src/game/skate/career_moves.h). The set closes the career's trick namespace: THUG2's move tables it lacks are empty,
+    // THUG2's trick structures it lacks absent (round CAREERTRICKS).
     trick_set?: CareerTrickSet;
     // (round CAREERPROFILE) the career's own skater profile's defaults: a career's skater profile is its own (the
     // engine's src/game/skate/career_profile.h - every skater's looks and info, the skater chosen, the custom graphic),
@@ -399,7 +400,8 @@ export function addMoves(
             report.push(
                 `career ${career.id}: its game's tricks - ${c.tricks} tricks, ${c.lists} trick lists, ${c.keyMaps} key maps, ` +
                     `${c.data} other trick data, ${c.scripts} scripts THUG2 hasn't; ` +
-                    `THUG2's lists emptied: ${c.emptied.join(" ") || "none"}` +
+                    `THUG2's move tables emptied (${c.thug2TableEntries} entries): ${c.emptied.join(" ") || "none"}; ` +
+                    `THUG2's trick structures absent: ${c.lacks}` +
                     (c.ownScripts.length
                         ? `; its own of THUG2's ${c.ownScripts.length} scripts ${c.ownScripts.join(" ")} (a trick's own, or they start a lacked move)`
                         : "") +
@@ -427,7 +429,7 @@ export function addMoves(
             physicsFile !== undefined && fs.existsSync(physicsFile)
                 ? namesSet(new qb.QbFile(fs.readFileSync(physicsFile), "physics.qb"))
                 : undefined;
-        const moves = careerMoves(physics, set?.fields, scriptNames, thug2, career.game);
+        const moves = careerMoves(physics, scriptNames, thug2, career.game);
         careerMoveRecords.set(career, moves);
         const lacked = moves.filter((m) => !m.had).map((m) => `${m.move} (${m.refusal})`);
         report.push(
@@ -712,7 +714,7 @@ export function careersGlobal(careers: readonly Career[]): string {
         const tricks =
             set === undefined
                 ? ""
-                : ` trick_set=${set.global}${set.anims?.rows.length ? ` trick_anims=${loadScript(career.id)}` : ""}`;
+                : ` trick_set=${set.global} trick_set_lacks=${set.lacksGlobal}${set.anims?.rows.length ? ` trick_anims=${loadScript(career.id)}` : ""}`;
         const skaterProfile = skaterProfileText(career.skater_profile);
         // (round THPS3PAUSE: the pause menu's lists - the source game's items, career_pause.ts)
         const pauseLists = pauseEntryText(career.game);

@@ -7,8 +7,10 @@ import {
     directionScripts,
     engineEntries,
     inlineRepeatedTriggers,
+    isMoveTable,
     isTrick,
     isTrickList,
+    padButtons,
     renameCalls,
     shortTriggers,
     THUG2_TRIGGERS,
@@ -33,6 +35,25 @@ test("a trick list: an array of structures each with a Trigger", () => {
     assert.ok(!isTrickList([])); // (an empty array: not known to be one)
     assert.ok(!isTrickList([entry, struct(["Name", "x"])]));
     assert.ok(!isTrickList([n("Trick_Kickflip")]));
+});
+
+test("a move table: every entry names a pad button - a trick list, a trigger table, the flips and rolls (round CAREERTRICKS)", () => {
+    const trigger = struct([null, n("Press")], [null, n("Square")], [null, n("GRINDTAP_TIME")]);
+    const globals = new Map<number, QbValue>([
+        [checksum("AirTricks"), [struct(["Trigger", trigger], ["TrickSlot", n("Air_SquareU")])]],
+        [checksum("GRINDTAP_TIME"), 300],
+        [checksum("Trigger_Extra_Flip"), struct(["Trigger", trigger], ["Scr", n("FlipTrick")])],
+    ]);
+    const buttons = padButtons(globals);
+    assert.deepEqual([...buttons], [checksum("Square")]); // (the kind and a named time aren't buttons)
+    const table = (v: QbValue): boolean => isMoveTable(v, globals, buttons);
+    assert.ok(table(globals.get(checksum("AirTricks"))!));
+    assert.ok(table([struct([null, n("Press")], [null, n("Square")], [null, 280])])); // (a trigger table)
+    assert.ok(table([struct(["button1", n("Square")], ["angleX", 360])])); // (the flips and rolls' shape)
+    assert.ok(table([struct([null, n("Trigger_Extra_Flip")], ["Params", struct(["Name", "x"])])])); // (taken in by name)
+    assert.ok(!table([struct(["Anim", n("Kickflip")])]));
+    assert.ok(!table([]));
+    assert.ok(!table([struct(["button1", n("Square")]), struct(["Anim", n("Kickflip")])]));
 });
 
 test("THUG2's trigger kinds are names", () => {
