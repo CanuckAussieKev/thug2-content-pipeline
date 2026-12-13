@@ -5,7 +5,11 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import * as zlib from "node:zlib";
+import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
+import { Float } from "thug2-level-converter-core/lib/numbers.ts";
+import { writeImg32 } from "../thaw_bmx/meter.ts";
 
 export const CASH_PANEL_NAME = "thps4_cash_goal";
 
@@ -72,4 +76,1118 @@ export function writeCareerPictures(overlay: string, game: string, install: stri
         fs.writeFileSync(path.join(out, `${name}.img.xbx`), nativeCashPanel(fs.readFileSync(file)));
     }
     return files.length;
+}
+
+// --- (round CAREERHUD) Each ported career's HUD in its source game's look ----------------------------------------------
+//
+// While a ported career runs, the HUD is its source game's: the score, the trick string and its points, the special
+// meter, the timer, the stance icon and the balance / manual meter - their layout, pictures, fonts and colours - read from
+// the user's install of that game. THUG2's HUD is made by its panelstuff.qb scripts (create_panel_stuff and the trick
+// text / balance meter scripts the engine starts) as screen elements the engine then drives by id (the_score,
+// the_trick_text, the_score_pot_text, the_special_bar_sprite, the_balance_meter and its arrow, the_boardstance_sprite,
+// the_time...). A HUD profile keeps those ids - every script and the engine go on working - and gives them the source
+// game's look:
+//   - `scripts`: the profile's own versions of THUG2's HUD scripts (ported_career_hud_<game>_<script>), run in their
+//     place while the career runs (addToPanelStuff: a head on each THUG2 script that hands over to the profile's);
+//   - `pictures` / `fonts`: the source game's sprites and fonts as THUG2 files with the game's prefix
+//     (images\PanelSprites\<game>_<name>.img.xbx, fonts\<game>_<name>.fnt.xbx) - THUG2 has its own of most names;
+//   - `entry`: the career entry's `hud` structure, the engine's part (src/game/skate/career_hud.h): the balance meter's
+//     positions and arrow track, the special meter's colours (THPS4) or segments (THPS3), the stance icons, THPS3's
+//     end-circle meter.
+// An element THUG2 has and the source game hadn't (the sponsor logo, the watch of THUG2's run timer, THPS3's goal text)
+// is made under ported_career_hud_hidden - a container of alpha 0 - so the scripts that touch it still find it, and it is
+// never seen.
+//
+// Where the facts come from: THPS4 made its HUD the same way (its panelstuff.qb create_panel_stuff - THUG2's grew from
+// it), so its profile is that script's elements and its globals (balance_meter_info, special_bar_colors,
+// newtrickfont_colors). THPS3 drew its HUD in its exe (the panel manager: THPS3.exe 0x00457960 makes the sprites,
+// 0x00458600 draws the special meter and the parts, 0x00459CA0 places the balance meter, 0x00459FF0 places them from
+// panel.qb's Panel_Positions) from its scripts' data: panel.qb (Panel_Positions, Balance_Arrow_Positions,
+// Balance_Circle_Position, Trick_Text_Properties) and frontend.qb's text drawers (score, timer, trick_font,
+// trick_score_font).
+
+export interface HudProfile {
+    game: string;
+    pictures: Map<string, Buffer>; // images\PanelSprites\<name>.img.xbx
+    fonts: Map<string, Buffer>; // fonts\<name>.fnt.xbx
+    scripts: Map<string, string>; // THUG2's HUD script -> the profile's script's body (NeverScript lines)
+    entry: string; // the career entry's hud={...}
+}
+
+// The overlay's script that runs in place of THUG2's `script` for a profile.
+export const hudScriptName = (game: string, script: string): string =>
+    `ported_career_hud_${game.toLowerCase()}_${script.toLowerCase()}`;
+
+// THPS3's .fnt and THPS4's <name>fnt.dat as THUG2's .fnt.xbx (src/formats/font_format.h): the same font, with THUG2's
+// character map format word (1) after the first u32 and each character map entry 6 bytes (u16 baseline, i16 character,
+// 2 bytes of 0) where the older games had 4. The page, its texels, palette and the glyph rectangles follow as they are.
+// (THUG2's own newtimerfont is THPS4's newtimerfontfnt.dat laid out so: 26 bytes longer for its 11 characters.)
+export function nativeFont(data: Buffer): Buffer {
+    const count = data.readUInt32LE(4);
+    if (count < 0 || count > 256 || data.length < 16 + count * 4) throw new Error("not a font of THPS3 / THPS4's form");
+    const head = Buffer.alloc(0x14);
+    head.writeUInt32LE(data.readUInt32LE(0), 0);
+    head.writeUInt32LE(1, 4);
+    head.writeUInt32LE(count, 8);
+    head.writeUInt32LE(data.readUInt32LE(8), 12);
+    head.writeUInt32LE(data.readUInt32LE(12), 16);
+    const map = Buffer.alloc(count * 6);
+    for (let i = 0; i < count; i++) data.copy(map, i * 6, 16 + i * 4, 20 + i * 4);
+    return Buffer.concat([head, map, data.subarray(16 + count * 4)]);
+}
+
+// A PNG (8-bit greyscale, RGB, paletted with its tRNS, greyscale + alpha or RGBA; not interlaced) as BGRA rows top-down -
+// THPS3's PanelSprites are paletted and RGBA ones.
+export function readPngBgra(data: Buffer): { width: number; height: number; bgra: Buffer } {
+    const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    if (!data.subarray(0, 8).equals(SIGNATURE)) throw new Error("not a PNG");
+    let at = 8;
+    let width = 0;
+    let height = 0;
+    let colour = 0;
+    let palette: Buffer = Buffer.alloc(0);
+    let alphas: Buffer = Buffer.alloc(0);
+    const idat: Buffer[] = [];
+    while (at < data.length) {
+        const length = data.readUInt32BE(at);
+        const type = data.toString("latin1", at + 4, at + 8);
+        const body = data.subarray(at + 8, at + 8 + length);
+        if (type === "IHDR") {
+            width = body.readUInt32BE(0);
+            height = body.readUInt32BE(4);
+            colour = body[9]!;
+            if (body[8] !== 8 || body[12] !== 0 || ![0, 2, 3, 4, 6].includes(colour))
+                throw new Error("only 8-bit PNGs without interlacing");
+        } else if (type === "PLTE") palette = body;
+        else if (type === "tRNS") alphas = body;
+        else if (type === "IDAT") idat.push(body);
+        else if (type === "IEND") break;
+        at += 12 + length;
+    }
+    const channels = colour === 0 || colour === 3 ? 1 : colour === 4 ? 2 : colour === 2 ? 3 : 4;
+    const raw = zlib.inflateSync(Buffer.concat(idat));
+    const stride = width * channels;
+    const pixels = Buffer.alloc(stride * height);
+    for (let y = 0; y < height; y++) {
+        const filter = raw[y * (stride + 1)]!;
+        const line = y * (stride + 1) + 1;
+        const row = y * stride;
+        for (let x = 0; x < stride; x++) {
+            const a = x >= channels ? pixels[row + x - channels]! : 0;
+            const b = y > 0 ? pixels[row - stride + x]! : 0;
+            const c = x >= channels && y > 0 ? pixels[row - stride + x - channels]! : 0;
+            const p = a + b - c;
+            const pa = Math.abs(p - a);
+            const pb = Math.abs(p - b);
+            const pc = Math.abs(p - c);
+            const paeth = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+            const predicted =
+                filter === 0 ? 0 : filter === 1 ? a : filter === 2 ? b : filter === 3 ? (a + b) >> 1 : paeth;
+            pixels[row + x] = (raw[line + x]! + predicted) & 0xff;
+        }
+    }
+    const bgra = Buffer.alloc(width * height * 4);
+    for (let i = 0; i < width * height; i++) {
+        let r: number;
+        let g: number;
+        let b: number;
+        let alpha = 255;
+        const s = i * channels;
+        if (colour === 3) {
+            const index = pixels[s]!;
+            r = palette[index * 3] ?? 0;
+            g = palette[index * 3 + 1] ?? 0;
+            b = palette[index * 3 + 2] ?? 0;
+            alpha = index < alphas.length ? alphas[index]! : 255;
+        } else if (colour === 0 || colour === 4) {
+            r = g = b = pixels[s]!;
+            if (colour === 4) alpha = pixels[s + 1]!;
+        } else {
+            r = pixels[s]!;
+            g = pixels[s + 1]!;
+            b = pixels[s + 2]!;
+            if (colour === 6) alpha = pixels[s + 3]!;
+        }
+        bgra[i * 4] = b;
+        bgra[i * 4 + 1] = g;
+        bgra[i * 4 + 2] = r;
+        bgra[i * 4 + 3] = alpha;
+    }
+    return { width, height, bgra };
+}
+
+// --- reading the source game's scripts ----------------------------------------------------------------------------
+
+const isVec = (v: qb.QbValue | undefined): v is qb.Vector => v instanceof qb.Vector;
+const num = (v: qb.QbValue | undefined, what: string): number => {
+    if (typeof v === "number") return v;
+    if (v instanceof Float) return v.value;
+    throw new Error(`${what}: not a number`);
+};
+// A position as panel.qb writes them: {(x, y, 0) just=(jx, jy)} or a bare pair / vector.
+function positionOf(v: qb.QbValue | undefined, what: string): { x: number; y: number; just: [number, number] } {
+    let vector: qb.Vector | undefined;
+    let just: [number, number] = [-1, -1];
+    if (isVec(v)) vector = v;
+    else if (v instanceof qb.Struct) {
+        vector = v.entries.find(([k, x]) => k === null && isVec(x))?.[1] as qb.Vector | undefined;
+        const j = v.get("just");
+        if (isVec(j)) just = [j.values[0]!, j.values[1]!];
+    }
+    if (vector === undefined) throw new Error(`${what}: no position`);
+    return { x: vector.values[0]!, y: vector.values[1]!, just };
+}
+// A colour as THPS3 writes them: {(r, g, b) alpha=a} -> [r, g, b, a].
+function colourOf(v: qb.QbValue | undefined, what: string): number[] {
+    const p = positionOf(v, what);
+    const vector = (v as qb.Struct).entries.find(([k, x]) => k === null && isVec(x))![1] as qb.Vector;
+    const alpha = (v as qb.Struct).get("alpha");
+    return [p.x, p.y, vector.values[2] ?? 0, alpha === undefined ? 128 : num(alpha, what)].map(Math.round);
+}
+// THUG2's justification words for panel.qb's (-1 left / top, 0 centre, 1 right / bottom).
+function justText([x, y]: [number, number]): string {
+    const h = x < 0 ? "left" : x > 0 ? "right" : "center";
+    const v = y < 0 ? "top" : y > 0 ? "bottom" : "center";
+    return `[${h} ${v}]`;
+}
+// A float as NeverScript text, to a float32's precision.
+const f = (n: number): string => {
+    const text = String(Number(n.toPrecision(7)));
+    return text.includes(".") || text.includes("e") ? text : `${text}.0`;
+};
+const pairText = (x: number, y: number): string => `(${f(x)}, ${f(y)})`;
+const rgbaText = (c: readonly number[]): string => `[${c.map((n) => Math.round(n)).join(" ")}]`;
+
+// The structures a script's statements `<command> {...}` pass (THPS3's frontend.qb Create_Front_End_Props:
+// `setproperty {type=textdrawer name=score values={...}}`), read with the file's own value reader: each structure's
+// bytes made a global of a file of their own.
+export function commandStructs(data: Buffer, script: string, command: string): qb.Struct[] {
+    const want = qb.checksum(script);
+    const call = qb.checksum(command);
+    const toks = [...qb.tokens(data)];
+    const out: qb.Struct[] = [];
+    let inScript = false;
+    for (let i = 0; i < toks.length; i++) {
+        const [, t, payload] = toks[i]!;
+        if (t === 0x23 && toks[i + 1]?.[1] === 0x16) inScript = toks[i + 1]![2].readUInt32LE(0) === want;
+        else if (t === 0x24) inScript = false;
+        else if (inScript && t === 0x16 && payload.readUInt32LE(0) === call && toks[i + 1]?.[1] === 0x03) {
+            let depth = 0;
+            let j = i + 1;
+            for (; j < toks.length; j++) {
+                if (toks[j]![1] === 0x03) depth++;
+                else if (toks[j]![1] === 0x04 && --depth === 0) break;
+            }
+            const start = toks[i + 1]![0];
+            const end = toks[j]![0] + 1;
+            const name = Buffer.alloc(5);
+            name[0] = 0x16;
+            name.writeUInt32LE(qb.checksum("value"), 1);
+            const file = new qb.QbFile(
+                Buffer.concat([name, Buffer.from([0x07]), data.subarray(start, end), Buffer.from([0])]),
+            );
+            const value = file.globals[0]?.[1];
+            if (value instanceof qb.Struct) out.push(value);
+            i = j;
+        }
+    }
+    return out;
+}
+
+// A text drawer of THPS3's frontend.qb by name: its font file, scale, colour, spacing and shadow offset.
+interface Drawer {
+    font: string;
+    scale: number;
+    rgba: number[];
+    spacing: number;
+    shadow: number;
+}
+function drawersOf(frontend: Buffer): Map<number, Drawer> {
+    const out = new Map<number, Drawer>();
+    for (const s of commandStructs(frontend, "Create_Front_End_Props", "setproperty")) {
+        const name = s.get("name");
+        const values = s.get("values");
+        if (!(name instanceof qb.Name) || !(values instanceof qb.Struct)) continue;
+        const colour = values.get("defaultColor");
+        const shadow = values.get("shadow_off");
+        out.set(name.value, {
+            font: String(values.get("font") ?? ""),
+            scale: values.get("defaultScale") === undefined ? 1 : num(values.get("defaultScale"), "defaultScale"),
+            rgba: [
+                ...(isVec(colour) ? colour.values.slice(0, 3) : [128, 128, 128]),
+                values.get("defaultAlpha") === undefined ? 128 : num(values.get("defaultAlpha"), "defaultAlpha"),
+            ].map(Math.round),
+            spacing: values.get("spacing") === undefined ? 0 : num(values.get("spacing"), "spacing"),
+            shadow: isVec(shadow) ? shadow.values[0]! : 0,
+        });
+    }
+    return out;
+}
+
+// --- the parts every profile makes ----------------------------------------------------------------------------------
+
+const HIDDEN = "ported_career_hud_hidden";
+const SEGMENT = "ported_career_hud_segment";
+const EXTEND = "ported_career_hud_extend";
+
+// The player's panel (as THUG2's single-player create_panel_stuff), the goal retry handler THUG2's goals use, and the
+// container of THUG2's elements the source game hadn't (alpha 0, inside the panel: destroyed with it).
+function panelHead(): string[] {
+    return [
+        "    if ScreenElementExists id=goal_retry_pad_select {",
+        "        DestroyScreenElement id=goal_retry_pad_select",
+        "    }",
+        "    CreateScreenElement {",
+        "        id=player1_panel_container",
+        "        type=ContainerElement",
+        "        parent=root_window",
+        "        scale=1.0",
+        "        dims=(640.0, 448.0)",
+        "        pos=(0.0, 0.0)",
+        "        just=[top left]",
+        "    }",
+        "    CreateScreenElement {",
+        "        type=ContainerElement",
+        "        parent=root_window",
+        "        id=goal_retry_pad_select",
+        "        pos=(0.0, 0.0)",
+        "        dims=(0.0, 0.0)",
+        "        event_handlers=[{pad_select goal_retry_select_handler}]",
+        "    }",
+        "    FireEvent type=focus target=goal_retry_pad_select",
+        "    CreateScreenElement {",
+        `        id=${HIDDEN}`,
+        "        type=ContainerElement",
+        "        parent=player1_panel_container",
+        "        dims=(640.0, 448.0)",
+        "        pos=(0.0, 0.0)",
+        "        just=[top left]",
+        "        alpha=0.0",
+        "    }",
+    ];
+}
+
+// A sprite / text element (THUG2's CreateScreenElement) as NeverScript lines.
+function element(fields: Record<string, string | undefined>, flags: string[] = []): string[] {
+    const lines = ["    CreateScreenElement {"];
+    for (const [k, v] of Object.entries(fields)) if (v !== undefined) lines.push(`        ${k}=${v}`);
+    for (const flag of flags) lines.push(`        ${flag}`);
+    lines.push("    }");
+    return lines;
+}
+
+// THUG2's elements the source game hadn't, made inside the hidden container: `which` of current_goal, goal_points_text,
+// the_score_sprite (with the_special_bar_special), generic_sponsor_logo, the run timer's watch (the_run_timer, its hand
+// and its eight pieces - THUG2's show_run_timer reads them by child index).
+function hiddenThug2Parts(which: ReadonlySet<string>): string[] {
+    const out: string[] = [];
+    const hidden = (fields: Record<string, string | undefined>): void => {
+        out.push(...element({ parent: HIDDEN, ...fields }));
+    };
+    if (which.has("current_goal"))
+        hidden({ id: "current_goal", type: "TextBlockElement", font: "small", text: '" "', dims: "(250.0, 100.0)" });
+    if (which.has("goal_points_text"))
+        hidden({ id: "goal_points_text", type: "textelement", font: "small", text: '" "' });
+    if (which.has("the_score_sprite")) {
+        hidden({ id: "the_score_sprite", type: "spriteelement", texture: "score_small" });
+        out.push(
+            ...element({
+                id: "the_special_bar_special",
+                type: "spriteelement",
+                parent: "the_score_sprite",
+                texture: "special",
+            }),
+        );
+    }
+    if (which.has("generic_sponsor_logo"))
+        hidden({ id: "generic_sponsor_logo", type: "spriteelement", texture: "special" });
+    if (which.has("the_run_timer")) {
+        hidden({
+            id: "the_run_timer",
+            type: "spriteelement",
+            texture: "watch",
+            alpha: "0",
+            tags: "{tag_turned_on=0 tag_mode=balance}",
+        });
+        out.push(
+            ...element({ id: "the_run_timer_hand", type: "spriteelement", parent: "the_run_timer", texture: "hand" }),
+        );
+        for (let i = 1; i <= 8; i++)
+            out.push(...element({ type: "spriteelement", parent: "the_run_timer", texture: `time_${i}` }));
+    }
+    return out;
+}
+
+// LoadTexture / LoadFont lines for the profile's files (a font's LoadFont parameters - its colour table, its spacing - by
+// its name).
+function loads(profile: HudProfile, fontParams: ReadonlyMap<string, string> = new Map()): string[] {
+    return [
+        ...[...profile.pictures.keys()].map((name) => `    LoadTexture "PanelSprites/${name}"`),
+        ...[...profile.fonts.keys()].map((name) => {
+            const params = fontParams.get(name);
+            return `    LoadFont "${name}"${params === undefined ? "" : ` ${params}`}`;
+        }),
+    ];
+}
+
+const IN_TEXT = "    if ! GetGlobalFlag flag=NO_DISPLAY_TRICKSTRING {";
+const IN_SCORE = "    if ! GetGlobalFlag flag=NO_DISPLAY_BASESCORE {";
+
+// --- THPS3 ------------------------------------------------------------------------------------------------------------
+
+// Facts of THPS3.exe's panel manager (the numbers its code holds; everything else is its scripts' data).
+const f32 = (bits: number): number => {
+    const b = Buffer.alloc(4);
+    b.writeUInt32LE(bits);
+    return b.readFloatLE(0);
+};
+export const THPS3_PANEL = {
+    // 0x00459CA0: the meter's bar (manualbar32) drawn at this scale (0x3F0E00D2, 0x3F2401A3); for a manual turned a
+    // quarter (the arrow track and the end circles with it); the arrow turned 45 degrees at a full lean.
+    barScale: [f32(0x3f0e00d2), f32(0x3f2401a3)],
+    // 0x00457960: the arrow (arrow.png) at 0.4 (0x3ECCCCCD), its point - the middle of its bottom - on the track; the
+    // circles (circle.png) on their middles; the special meter's pictures at 0.5 from their top left.
+    arrowScale: f32(0x3ecccccd),
+    pictureScale: 0.5,
+    // 0x00459CA0: each end circle's colour and size from v - 1 on its side's full lean, 0 on the other's: colour + v *
+    // ramp (r g b a: 150 - 15v, 130 - 55v, 25 - 20v, 100 + 50v), size 0.3 + 0.65v.
+    circleRgba: [150, 130, 25, 100],
+    circleRamp: [-15, -55, -20, 50],
+    circleScale: [f32(0x3e99999a), f32(0x3f266666)],
+    // 0x00458600: the special meter - specialbar_end at special_icon, 26 specialbar_extend pieces from 36 to the right of
+    // it 4 apart, then floor(fullness * 17 + 0.9998) s_segment pieces 6 apart from (32, 10): green (20 120 40 150), or
+    // while the special is on a wave of colour + t * ramp (85 20 0 150 + t * 65 110 25 50) - t a phase of 34 frames
+    // there and back, each piece 1/17 further along.
+    extendPieces: 26,
+    extendX: 36,
+    extendStep: 4,
+    segments: 17,
+    segmentFill: f32(0x3f7ff2e5),
+    segmentStep: 6,
+    segmentOffset: [32, 10],
+    segmentRgba: [20, 120, 40, 150],
+    specialRgba: [85, 20, 0, 150],
+    specialRamp: [65, 110, 25, 50],
+    pulseFrames: 34,
+    pulseStep: f32(0x3d70f0f1),
+    // 0x00459FF0: the stance's word drawn 2 below its icon.
+    iconGap: 2,
+};
+
+// THPS3's pictures the HUD draws (data\images\PanelSprites\<name>.png - 0x00457960's names) and the stances they show:
+// THPS3 showed switch while the board was turned (the icon's two switch slots) and nollie / fakie for a nollie.
+const THPS3_PICTURES = [
+    "manualbar32",
+    "arrow",
+    "circle",
+    "specialbar_end",
+    "specialbar_extend",
+    "s_segment",
+    "IconSwitch",
+    "IconNollie",
+    "IconFakie",
+    "IconTextSwitch",
+    "IconTextNollie",
+    "IconTextFakie",
+];
+const thps3Name = (picture: string): string => `thps3_${picture.toLowerCase()}`;
+
+export interface Thps3Files {
+    panel: Buffer; // data\scripts\panel.qb
+    frontend: Buffer; // data\scripts\frontend.qb
+    pictures: Map<string, Buffer>; // THPS3_PICTURES name -> its .png
+    fonts: Map<string, Buffer>; // small.fnt / trick.fnt
+}
+
+export function thps3Profile(files: Thps3Files): HudProfile {
+    const panel = new qb.QbFile(files.panel, "panel.qb");
+    const positions = panel.get("Panel_Positions");
+    if (!Array.isArray(positions) || !(positions[0] instanceof qb.Struct))
+        throw new Error("panel.qb: no Panel_Positions");
+    const at = positions[0];
+    const score = positionOf(at.get("score"), "score");
+    const timer = positionOf(at.get("timer"), "timer");
+    const stance = positionOf(at.get("switch_icon"), "switch_icon");
+    const balance = positionOf(at.get("balance_icon"), "balance_icon");
+    const manual = positionOf(at.get("manual_icon"), "manual_icon");
+    const special = positionOf(at.get("special_icon"), "special_icon");
+    const arrows = panel.get("Balance_Arrow_Positions");
+    if (!Array.isArray(arrows) || !arrows.every(isVec)) throw new Error("panel.qb: no Balance_Arrow_Positions");
+    const circle = positionOf(panel.get("Balance_Circle_Position"), "Balance_Circle_Position");
+    const text = panel.get("Trick_Text_Properties");
+    if (!(text instanceof qb.Struct)) throw new Error("panel.qb: no Trick_Text_Properties");
+    const textAt = (text.get("Positions") as qb.QbValue[])[0] as qb.Struct;
+    const textPos = positionOf(textAt.get("pos"), "Trick_Text_Properties pos");
+    const textDims = textAt.get("dims") as qb.Vector;
+    const potPos = positionOf(text.get("score_pos"), "score_pos");
+    const falling = colourOf(text.get("falling_color"), "falling_color");
+    const gap = colourOf(text.get("gap_text_color"), "gap_text_color");
+    const specialText = colourOf(text.get("special_text_color"), "special_text_color");
+    const maxScale = num(text.get("max_scale"), "max_scale");
+    const rateUp = num(text.get("pulse_rate_up"), "pulse_rate_up");
+    const rateDown = num(text.get("pulse_rate_down"), "pulse_rate_down");
+    const duration = num(text.get("text_duration"), "text_duration") / 10; // (0x004559B0: in tenths of a second)
+
+    const drawers = drawersOf(files.frontend);
+    const drawer = (name: string): Drawer => {
+        const d = drawers.get(qb.checksum(name));
+        if (d === undefined) throw new Error(`frontend.qb: no ${name} text drawer`);
+        return d;
+    };
+    const scoreDrawer = drawer("score");
+    const timerDrawer = drawer("timer");
+    const trickDrawer = drawer("trick_font");
+    const potDrawer = drawer("trick_score_font");
+
+    const profile: HudProfile = { game: "THPS3", pictures: new Map(), fonts: new Map(), scripts: new Map(), entry: "" };
+    for (const name of THPS3_PICTURES) {
+        const png = files.pictures.get(name);
+        if (png === undefined) throw new Error(`THPS3: no PanelSprites\\${name}.png`);
+        const picture = readPngBgra(png);
+        profile.pictures.set(thps3Name(name), writeImg32(picture));
+    }
+    const fontName = (file: string): string => `thps3_${file.replace(/\.fnt$/i, "").toLowerCase()}`;
+    const fontHeight = new Map<string, number>();
+    for (const d of [scoreDrawer, timerDrawer, trickDrawer, potDrawer]) {
+        const file = files.fonts.get(d.font.toLowerCase());
+        if (file === undefined) throw new Error(`THPS3: no fonts\\${d.font}`);
+        profile.fonts.set(fontName(d.font), nativeFont(file));
+        fontHeight.set(fontName(d.font), file.readUInt32LE(8));
+    }
+    // A drawer's shadow (frontend.qb shadow_off: a fraction of the font's height) in screen units.
+    const shadow = (d: Drawer): string[] => {
+        if (!d.shadow) return [];
+        const offs = Math.round(d.shadow * (fontHeight.get(fontName(d.font)) ?? 16) * d.scale * 2) / 2;
+        return ["shadow", `shadow_offs=${pairText(offs, offs)}`, `shadow_rgba=[0 0 0 ${d.rgba[3]}]`];
+    };
+    const half = (n: number): number => n / 2;
+    const [bx, by] = THPS3_PANEL.barScale as [number, number];
+
+    // The trick font's colours: THUG2's trick string marks gaps \c1, special tricks \c2 and its own third colour \c3
+    // (gap_entry.cpp, score_combo.cpp) - THPS3's gap and special colours, and its plain colour for the third. A drawer's
+    // spacing is the font's character spacing (the score / timer drawers have none of their own).
+    const fontParams = new Map<string, string>();
+    for (const d of [scoreDrawer, timerDrawer, trickDrawer, potDrawer]) {
+        const params = [d.spacing ? `char_spacing=${f(d.spacing)}` : ""];
+        if (d === trickDrawer)
+            params.push(`color_tab=[${rgbaText(gap)} ${rgbaText(specialText)} ${rgbaText(trickDrawer.rgba)}]`);
+        const text = params.filter(Boolean).join(" ");
+        if (text && !fontParams.has(fontName(d.font))) fontParams.set(fontName(d.font), text);
+    }
+    const create: string[] = [...loads(profile, fontParams), ...panelHead()];
+    create.push(
+        ...element(
+            {
+                id: "the_time",
+                type: "textelement",
+                parent: "root_window",
+                font: fontName(timerDrawer.font),
+                text: '""',
+                scale: f(timerDrawer.scale),
+                pos: pairText(timer.x, timer.y),
+                just: justText(timer.just),
+                rgba: rgbaText(timerDrawer.rgba),
+                z_priority: "-1",
+            },
+            shadow(timerDrawer),
+        ),
+        ...element(
+            {
+                id: "the_score",
+                type: "textelement",
+                parent: "player1_panel_container",
+                font: fontName(scoreDrawer.font),
+                text: '"0"',
+                scale: f(scoreDrawer.scale),
+                pos: pairText(score.x, score.y),
+                just: justText(score.just),
+                rgba: rgbaText(scoreDrawer.rgba),
+            },
+            shadow(scoreDrawer),
+        ),
+    );
+    // the special meter: its end (the engine's the_special_bar_sprite), the pieces, the segments the engine lights
+    create.push(
+        ...element({
+            id: "the_special_bar_sprite",
+            type: "spriteelement",
+            parent: "player1_panel_container",
+            texture: thps3Name("specialbar_end"),
+            scale: f(THPS3_PANEL.pictureScale),
+            pos: pairText(special.x, special.y),
+            just: "[left top]",
+            rgba: "[128 128 128 128]",
+            z_priority: "1",
+        }),
+    );
+    for (let i = 0; i < THPS3_PANEL.extendPieces; i++)
+        create.push(
+            ...element({
+                id: `(${EXTEND} + ${i})`,
+                type: "spriteelement",
+                parent: "player1_panel_container",
+                texture: thps3Name("specialbar_extend"),
+                scale: f(THPS3_PANEL.pictureScale),
+                pos: pairText(special.x + THPS3_PANEL.extendX + i * THPS3_PANEL.extendStep, special.y),
+                just: "[left top]",
+                rgba: "[128 128 128 128]",
+                z_priority: "1",
+            }),
+        );
+    for (let i = 0; i < THPS3_PANEL.segments; i++)
+        create.push(
+            ...element({
+                id: `(${SEGMENT} + ${i})`,
+                type: "spriteelement",
+                parent: "player1_panel_container",
+                texture: thps3Name("s_segment"),
+                scale: f(THPS3_PANEL.pictureScale),
+                pos: pairText(
+                    special.x + THPS3_PANEL.segmentOffset[0]! + i * THPS3_PANEL.segmentStep,
+                    special.y + THPS3_PANEL.segmentOffset[1]!,
+                ),
+                just: "[left top]",
+                rgba: "[128 128 128 0]",
+                z_priority: "2",
+            }),
+        );
+    // the stance: its icon (the engine's the_boardstance_sprite) and its word under it
+    create.push(
+        ...element({
+            id: "the_boardstance_sprite",
+            type: "spriteelement",
+            parent: "player1_panel_container",
+            texture: thps3Name("IconSwitch"),
+            pos: pairText(stance.x, stance.y),
+            just: justText(stance.just),
+            alpha: "0",
+            rgba: "[128 128 128 128]",
+        }),
+    );
+    const icon = readPngBgra(files.pictures.get("IconSwitch")!);
+    create.push(
+        ...element({
+            type: "spriteelement",
+            parent: "the_boardstance_sprite",
+            texture: thps3Name("IconTextSwitch"),
+            pos: pairText(half(icon.width), icon.height + THPS3_PANEL.iconGap),
+            just: "[center top]",
+            rgba: "[128 128 128 128]",
+        }),
+    );
+    // the trick string and its points (Trick_Text_Properties: the string's bottom at pos, the points' top at score_pos)
+    create.push(
+        ...element({
+            id: "trick_text_container",
+            type: "ContainerElement",
+            parent: "player1_panel_container",
+            dims: "(640.0, 448.0)",
+            pos: "(0.0, 0.0)",
+            just: "[left top]",
+            alpha: "0.0",
+        }),
+        ...element(
+            {
+                id: "the_trick_text",
+                type: "TextBlockElement",
+                parent: "trick_text_container",
+                scale: "1.0",
+                pos: pairText(textPos.x, textPos.y),
+                dims: pairText(textDims.values[0]!, textDims.values[1]!),
+                just: justText(textPos.just),
+                internal_just: justText(textPos.just),
+                font: fontName(trickDrawer.font),
+                text: '" "',
+                internal_scale: f(trickDrawer.scale),
+                rgba: rgbaText(trickDrawer.rgba),
+                alpha: "1.0",
+                tags: "{tag_state=inactive}",
+                z_priority: "0",
+            },
+            shadow(trickDrawer),
+        ),
+        ...element(
+            {
+                id: "the_score_pot_text",
+                type: "textelement",
+                parent: "trick_text_container",
+                scale: f(potDrawer.scale),
+                pos: pairText(potPos.x, potPos.y),
+                just: justText(potPos.just),
+                font: fontName(potDrawer.font),
+                text: '" "',
+                rgba: rgbaText(potDrawer.rgba),
+                alpha: "1.0",
+                z_priority: "0",
+            },
+            shadow(potDrawer),
+        ),
+        "    reset_trick_text_appearance the_score_pot_text_id=the_score_pot_text the_trick_text_id=the_trick_text trick_text_container_id=trick_text_container",
+    );
+    // the balance meter: the bar (the engine's the_balance_meter), its arrow (child 0) and its end circles (1, 2) - each
+    // child's scale divided by the bar's, so it is drawn at its own (the engine places them: career_hud.cpp)
+    create.push(
+        ...element({
+            id: "the_balance_meter",
+            type: "spriteelement",
+            parent: "player1_panel_container",
+            texture: thps3Name("manualbar32"),
+            scale: pairText(bx, by),
+            just: "[center center]",
+            rgba: "[128 128 128 0]",
+            tags: "{tag_turned_on=0 tag_mode=balance}",
+        }),
+        ...element({
+            type: "spriteelement",
+            parent: "the_balance_meter",
+            texture: thps3Name("arrow"),
+            scale: pairText(THPS3_PANEL.arrowScale / bx, THPS3_PANEL.arrowScale / by),
+            just: "[center bottom]",
+            rgba: "[128 128 128 0]",
+            z_priority: "3",
+        }),
+    );
+    for (let i = 0; i < 2; i++)
+        create.push(
+            ...element({
+                type: "spriteelement",
+                parent: "the_balance_meter",
+                texture: thps3Name("circle"),
+                just: "[center center]",
+                rgba: "[128 128 128 0]",
+                z_priority: "2",
+            }),
+        );
+    create.push(
+        ...hiddenThug2Parts(
+            new Set(["current_goal", "goal_points_text", "the_score_sprite", "generic_sponsor_logo", "the_run_timer"]),
+        ),
+    );
+    create.push(...panelTail());
+    profile.scripts.set("create_panel_stuff", create.join("\n"));
+
+    // The trick string's scripts (Trick_Text_Properties): the string pulses to max_scale at pulse_rate_up a frame and back
+    // at pulse_rate_down; a bail turns it and its points falling_color; it goes text_duration after the combo ends.
+    const up = (maxScale - 1) / rateUp / 60;
+    const down = (maxScale - 1) / rateDown / 60;
+    const pulse = [`        DoMorph scale=${f(maxScale)} time=${f(up)}`, `        DoMorph scale=1.0 time=${f(down)}`];
+    profile.scripts.set(
+        "reset_just_trick_text_appearance",
+        [
+            IN_TEXT,
+            "        DoScreenElementMorph id=<trick_text_container_id> alpha=1.0 pos=(0.0, 0.0) scale=1.0",
+            "        DoScreenElementMorph id=<the_trick_text_id> alpha=1.0 scale=1.0",
+            "    }",
+        ].join("\n"),
+    );
+    profile.scripts.set(
+        "reset_trick_text_appearance",
+        [
+            "    reset_just_trick_text_appearance <...>",
+            IN_TEXT,
+            `        SetScreenElementProps id=<the_trick_text_id> rgba=${rgbaText(trickDrawer.rgba)}`,
+            "        SetScreenElementProps id=<the_trick_text_id> dont_override_encoded_rgba",
+            "    }",
+            IN_SCORE,
+            `        SetScreenElementProps id=<the_score_pot_text_id> rgba=${rgbaText(potDrawer.rgba)}`,
+            `        DoScreenElementMorph id=<the_score_pot_text_id> scale=${f(potDrawer.scale)} pos=${pairText(potPos.x, potPos.y)} alpha=1.0`,
+            "    }",
+        ].join("\n"),
+    );
+    profile.scripts.set(
+        "do_trick_text_pulse",
+        ["    reset_trick_text_appearance <...>", IN_TEXT, ...pulse, "    }"].join("\n"),
+    );
+    profile.scripts.set(
+        "do_trick_text_landed",
+        ["    reset_trick_text_appearance <...>", IN_TEXT, ...pulse, "    }"].join("\n"),
+    );
+    profile.scripts.set("do_score_pot_text_landed", [IN_SCORE, ...pulse, "    }"].join("\n"));
+    profile.scripts.set(
+        "do_trick_text_bail",
+        [
+            "    reset_trick_text_appearance <...>",
+            IN_SCORE,
+            `        SetScreenElementProps id=<the_score_pot_text_id> rgba=${rgbaText(falling)}`,
+            "    }",
+            IN_TEXT,
+            "        GetTextElementString id=<the_trick_text_id>",
+            `        SetScreenElementProps id=<the_trick_text_id> rgba=${rgbaText(falling)} text=<string>`,
+            "        SetScreenElementProps id=<the_trick_text_id> override_encoded_rgba",
+            "    }",
+            `    wait ${f(duration)} seconds`,
+            "    DoMorph alpha=0.0",
+        ].join("\n"),
+    );
+    // (the engine starts the countdown 2.5 s after the landing - point_tally's kPotCountdownTicks; THPS3 kept the string
+    // text_duration: the string goes then)
+    profile.scripts.set("do_trick_text_countdown", [IN_TEXT, "        DoMorph alpha=0.0", "    }"].join("\n"));
+    // the meter's bar and arrow shown in THPS3's sprite colour; hidden with its circles
+    profile.scripts.set(
+        "do_show_balance_meter",
+        [
+            "    if ! GetGlobalFlag flag=NO_DISPLAY_BALANCE {",
+            "        GetTags",
+            "        if IntegerEquals a=<tag_turned_on> b=1 {",
+            "            SetScreenElementProps id=<id> rgba=[128 128 128 128]",
+            "            SetScreenElementProps id={<id> child=0} rgba=[128 128 128 128]",
+            "        }",
+            "    }",
+        ].join("\n"),
+    );
+    profile.scripts.set(
+        "do_hide_balance_meter",
+        [0, 1, 2].reduce(
+            (text, child) => `${text}\n    SetScreenElementProps id={<id> child=${child}} rgba=[128 128 128 0]`,
+            "    SetScreenElementProps id=<id> rgba=[128 128 128 0]",
+        ),
+    );
+
+    const arrowList = arrows.map((a) => pairText(a.values[0]!, a.values[1]!)).join(" ");
+    profile.entry = [
+        "{game=THPS3",
+        ` balance_meter_info={bar_positions=[${pairText(balance.x, balance.y)} ${pairText(manual.x, manual.y)}] arrow_positions=[${arrowList}]}`,
+        ` end_circles={offset=${pairText(circle.x, circle.y)} rgba=${rgbaText(THPS3_PANEL.circleRgba)} ramp=${rgbaText(THPS3_PANEL.circleRamp)}` +
+            ` scale=${pairText(THPS3_PANEL.circleScale[0]!, THPS3_PANEL.circleScale[1]!)}}`,
+        ` special_segments={id=${SEGMENT} segments=${THPS3_PANEL.segments} fill=${f(THPS3_PANEL.segmentFill)}` +
+            ` rgba=${rgbaText(THPS3_PANEL.segmentRgba)} special_rgba=${rgbaText(THPS3_PANEL.specialRgba)}` +
+            ` special_ramp=${rgbaText(THPS3_PANEL.specialRamp)} pulse_frames=${THPS3_PANEL.pulseFrames} pulse_step=${f(THPS3_PANEL.pulseStep)}}`,
+        ` stance_textures=[${["IconNollie", "IconFakie", "IconSwitch", "IconSwitch"].map(thps3Name).join(" ")} none]`,
+        ` stance_words=[${["IconTextNollie", "IconTextFakie", "IconTextSwitch", "IconTextSwitch"].map(thps3Name).join(" ")} none]`,
+        "}",
+    ].join("");
+    return profile;
+}
+
+// The end of every profile's create_panel_stuff, as THUG2's: the goal points panel (made or hidden by the HUD flag) and
+// the pager.
+function panelTail(): string[] {
+    return [
+        "    if GetGlobalFlag flag=NO_DISPLAY_HUD {",
+        "        GoalManager_HidePoints",
+        "        GoalManager_HideGoalPoints",
+        "    } else {",
+        "        update_goal_points_display create",
+        "        update_pager_icon create",
+        "    }",
+    ];
+}
+
+// --- THPS4 ------------------------------------------------------------------------------------------------------------
+
+// THPS4's HUD pictures (data\images\PanelSprites\<name>img.dat, its create_panel_stuff's textures) and fonts
+// (data\fonts\<name>fnt.dat).
+const THPS4_PICTURES = [
+    "balancemeter",
+    "balancearrow_glow",
+    "score_small",
+    "specialbar",
+    "special",
+    "nollie_icon",
+    "fakie_icon",
+    "switch_icon",
+];
+const THPS4_FONTS = ["small", "newtrickfont", "newtimerfont"];
+const thps4Name = (name: string): string => `thps4_${name}`;
+
+export interface Thps4Files {
+    panelstuff: Buffer; // data\scripts\panelstuff.qb
+    pictures: Map<string, Buffer>; // THPS4_PICTURES name -> its img.dat
+    fonts: Map<string, Buffer>; // THPS4_FONTS name -> its fnt.dat
+}
+
+// A global array of colours ([[r g b a] ...]) as NeverScript.
+function colourList(v: qb.QbValue | undefined, what: string): string {
+    if (!Array.isArray(v) || !v.every(Array.isArray)) throw new Error(`panelstuff.qb: no ${what}`);
+    return `[${v.map((c) => rgbaText((c as qb.QbValue[]).map((n) => num(n, what)))).join(" ")}]`;
+}
+
+// THPS4's HUD: its create_panel_stuff's single-player elements (panelstuff.qb - the values below are that script's), its
+// textures and fonts, its globals for the engine. THPS4 drew it the way THUG2 does: its trick string scripts
+// (reset_trick_text_appearance, do_trick_text_landed / pulse / bail, do_score_pot_text_landed) are THUG2's single-player
+// ones, so they stay; its balance meter's colours are its own.
+export function thps4Profile(files: Thps4Files): HudProfile {
+    const stuff = new qb.QbFile(files.panelstuff, "panelstuff.qb");
+    const info = stuff.get("balance_meter_info");
+    if (!(info instanceof qb.Struct)) throw new Error("panelstuff.qb: no balance_meter_info");
+    const rate = num(stuff.get("special_bar_iterpolator_rate"), "special_bar_iterpolator_rate");
+    const profile: HudProfile = { game: "THPS4", pictures: new Map(), fonts: new Map(), scripts: new Map(), entry: "" };
+    for (const name of THPS4_PICTURES) {
+        const dat = files.pictures.get(name);
+        if (dat === undefined) throw new Error(`THPS4: no PanelSprites\\${name}img.dat`);
+        profile.pictures.set(thps4Name(name), nativeCashPanel(dat));
+    }
+    for (const name of THPS4_FONTS) {
+        const dat = files.fonts.get(name);
+        if (dat === undefined) throw new Error(`THPS4: no fonts\\${name}fnt.dat`);
+        profile.fonts.set(thps4Name(name), nativeFont(dat));
+    }
+    const trickColours = colourList(stuff.get("newtrickfont_colors"), "newtrickfont_colors");
+    // (THPS4's fonts with the spacings THPS4 loads them with: gamemenu.qb new_screen_element_test)
+    const create = [
+        ...loads(
+            profile,
+            new Map([
+                [thps4Name("newtrickfont"), `char_spacing=-1 space_spacing=14 color_tab=${trickColours}`],
+                [thps4Name("small"), "char_spacing=1.5 space_spacing=9"],
+                [thps4Name("newtimerfont"), "char_spacing=-1"],
+            ]),
+        ),
+        ...panelHead(),
+    ];
+    create.push(
+        ...element({
+            id: "the_time",
+            type: "textelement",
+            parent: "root_window",
+            font: thps4Name("newtimerfont"),
+            text: '""',
+            scale: "1.3",
+            pos: "(300.0, 37.0)",
+            just: "[center top]",
+            rgba: "[26 51 83 100]",
+            z_priority: "-1",
+        }),
+        ...element(
+            {
+                id: "current_goal",
+                type: "TextBlockElement",
+                parent: "root_window",
+                font: thps4Name("small"),
+                internal_scale: "0.8",
+                text: '" "',
+                pos: "(620.0, 10.0)",
+                just: "[right top]",
+                internal_just: "[center top]",
+                dims: "(250.0, 100.0)",
+                rgba: "[128 128 128 110]",
+            },
+            ["shadow", "shadow_offs=(0.5, 0.5)", "shadow_rgba=[30 30 30 100]"],
+        ),
+        // (THPS4's minigame clock: in the player's panel, so THUG2's destroy_panel_stuff takes it with the panel)
+        ...element({
+            id: "minigame_timer",
+            type: "textelement",
+            parent: "player1_panel_container",
+            font: thps4Name("small"),
+            pos: "(19.0, 180.0)",
+            just: "[left top]",
+            scale: "0.8",
+            rgba: "[26 51 83 128]",
+        }),
+        ...element({
+            id: "the_score",
+            type: "textelement",
+            parent: "player1_panel_container",
+            font: thps4Name("small"),
+            text: '"0"',
+            scale: "1.0",
+            pos: "(126.0, 27.0)",
+            just: "[left top]",
+            rgba: "[120 100 19 128]",
+        }),
+        ...element({
+            id: "the_score_sprite",
+            type: "spriteelement",
+            parent: "the_score",
+            texture: thps4Name("score_small"),
+            scale: "1.0",
+            pos: "(-30.0, 16.0)",
+            rgba: "[128 128 128 128]",
+        }),
+        ...element({
+            id: "the_special_bar_special",
+            type: "spriteelement",
+            parent: "the_score_sprite",
+            texture: thps4Name("special"),
+            scale: "(1.73, 0.87)",
+            pos: "(5.0, 20.0)",
+            just: "[left top]",
+            rgba: "[128 128 128 60]",
+            z_priority: "5000",
+        }),
+        ...element({
+            id: "the_special_bar_sprite",
+            type: "spriteelement",
+            parent: "the_score_sprite",
+            texture: thps4Name("specialbar"),
+            scale: "(1.0, 1.1)",
+            pos: "(4.0, 21.0)",
+            just: "[left top]",
+            rgba: "[128 128 128 80]",
+        }),
+        ...element({
+            id: "the_boardstance_sprite",
+            type: "spriteelement",
+            parent: "the_score_sprite",
+            texture: thps4Name("nollie_icon"),
+            scale: "(1.1, 1.0)",
+            just: "[left top]",
+            pos: "(-14.0, 2.0)",
+            rgba: "[128 128 128 128]",
+        }),
+        ...element({
+            id: "trick_text_container",
+            type: "ContainerElement",
+            parent: "player1_panel_container",
+            scale: "1.0",
+            dims: "(575.0, 70.0)",
+            just: "[center center]",
+            alpha: "0.0",
+        }),
+        ...element(
+            {
+                id: "the_trick_text",
+                type: "TextBlockElement",
+                parent: "trick_text_container",
+                scale: "1.0",
+                pos: "{(0.5, 0.0) proportional}",
+                dims: "(575.0, 70.0)",
+                just: "[center top]",
+                internal_just: "[center top]",
+                font: thps4Name("newtrickfont"),
+                text: '" "',
+                internal_scale: "0.7",
+                alpha: "1.0",
+                tags: "{tag_state=inactive}",
+            },
+            ["shadow", "shadow_offs=(1.0, 1.0)", "shadow_rgba=[30 30 30 75]", "z_priority=0"],
+        ),
+        ...element({
+            id: "the_score_pot_text",
+            type: "textelement",
+            parent: "trick_text_container",
+            scale: "1.0",
+            pos: "{(0.5, 0.0) proportional}",
+            just: "[center bottom]",
+            font: thps4Name("small"),
+            text: '" "',
+            alpha: "1.0",
+            z_priority: "0",
+        }),
+        "    reset_trick_text_appearance the_score_pot_text_id=the_score_pot_text the_trick_text_id=the_trick_text trick_text_container_id=trick_text_container",
+        ...element({
+            id: "the_balance_meter",
+            type: "spriteelement",
+            parent: "player1_panel_container",
+            texture: thps4Name("balancemeter"),
+            scale: "1.0",
+            just: "[center center]",
+            rgba: "[128 128 128 0]",
+            tags: "{tag_turned_on=0 tag_mode=balance}",
+        }),
+        ...element({
+            type: "spriteelement",
+            parent: "the_balance_meter",
+            texture: thps4Name("balancearrow_glow"),
+            scale: "1.0",
+            pos: "(0.0, 0.0)",
+            just: "[center center]",
+            rgba: "[128 128 128 0]",
+        }),
+        ...hiddenThug2Parts(new Set(["goal_points_text", "generic_sponsor_logo", "the_run_timer"])),
+        ...panelTail(),
+    );
+    profile.scripts.set("create_panel_stuff", create.join("\n"));
+    // THPS4's balance meter colours (its do_show_balance_meter), not THUG2's theme's
+    profile.scripts.set(
+        "do_show_balance_meter",
+        [
+            "    if ! GetGlobalFlag flag=NO_DISPLAY_BALANCE {",
+            "        GetTags",
+            "        if IntegerEquals a=<tag_turned_on> b=1 {",
+            "            SetScreenElementProps id=<id> rgba=[95 95 95 106]",
+            "            SetScreenElementProps id={<id> child=0} rgba=[128 128 128 100]",
+            "        }",
+            "    }",
+        ].join("\n"),
+    );
+    const infoText = `{${info.entries
+        .map(([key, list]) => {
+            if (key === null || !Array.isArray(list) || !list.every(isVec))
+                throw new Error("balance_meter_info: not lists of positions");
+            return `${qb.nameText(key.value, stuff.names)}=[${list.map((v) => pairText(v.values[0]!, v.values[1]!)).join(" ")}]`;
+        })
+        .join(" ")}}`;
+    profile.entry = [
+        "{game=THPS4",
+        ` balance_meter_info=${infoText}`,
+        ` special_bar_colors=${colourList(stuff.get("special_bar_colors"), "special_bar_colors")}`,
+        ` special_bar_interpolator_rate=${f(rate)}`,
+        ` stance_textures=[${["nollie_icon", "fakie_icon", "switch_icon", "switch_icon"].map(thps4Name).join(" ")} none]`,
+        "}",
+    ].join("");
+    return profile;
+}
+
+// --- reading an install --------------------------------------------------------------------------------------------
+
+// The profile of a game's HUD from its install (the folder holding its data folder), undefined for a game without a
+// known HUD or a file missing (the career then keeps THUG2's HUD - logged by the caller).
+export function hudProfile(game: string, install: string | undefined): HudProfile | undefined {
+    if (install === undefined) return undefined;
+    const read = (...parts: string[]): Buffer | undefined => {
+        const file = findCaseless(install, ...parts);
+        return file === null ? undefined : fs.readFileSync(file);
+    };
+    switch (game.toUpperCase()) {
+        case "THPS3": {
+            const panel = read("data", "scripts", "panel.qb");
+            const frontend = read("data", "scripts", "frontend.qb");
+            if (panel === undefined || frontend === undefined) return undefined;
+            const pictures = new Map<string, Buffer>();
+            for (const name of THPS3_PICTURES) {
+                const png = read("data", "images", "PanelSprites", `${name}.png`);
+                if (png !== undefined) pictures.set(name, png);
+            }
+            const fonts = new Map<string, Buffer>();
+            for (const name of ["small.fnt", "trick.fnt"]) {
+                const file = read("data", "fonts", name);
+                if (file !== undefined) fonts.set(name, file);
+            }
+            return thps3Profile({ panel, frontend, pictures, fonts });
+        }
+        case "THPS4": {
+            const panelstuff = read("data", "scripts", "panelstuff.qb");
+            if (panelstuff === undefined) return undefined;
+            const pictures = new Map<string, Buffer>();
+            for (const name of THPS4_PICTURES) {
+                const dat = read("data", "images", "PanelSprites", `${name}img.dat`);
+                if (dat !== undefined) pictures.set(name, dat);
+            }
+            const fonts = new Map<string, Buffer>();
+            for (const name of THPS4_FONTS) {
+                const dat = read("data", "fonts", `${name}fnt.dat`);
+                if (dat !== undefined) fonts.set(name, dat);
+            }
+            return thps4Profile({ panelstuff, pictures, fonts });
+        }
+        default:
+            return undefined;
+    }
+}
+
+// Writes a profile's pictures and fonts into the overlay; the number of files.
+export function writeHud(overlay: string, profile: HudProfile): number {
+    const pictures = path.join(overlay, "images", "PanelSprites");
+    const fonts = path.join(overlay, "fonts");
+    fs.mkdirSync(pictures, { recursive: true });
+    fs.mkdirSync(fonts, { recursive: true });
+    for (const [name, data] of profile.pictures) fs.writeFileSync(path.join(pictures, `${name}.img.xbx`), data);
+    for (const [name, data] of profile.fonts) fs.writeFileSync(path.join(fonts, `${name}.fnt.xbx`), data);
+    return profile.pictures.size + profile.fonts.size;
+}
+
+// The profile's scripts as NeverScript: ported_career_hud_<game>_<THUG2 script> for each.
+export function hudScripts(profile: HudProfile): string {
+    return [...profile.scripts]
+        .map(([script, body]) => `script ${hudScriptName(profile.game, script)} {\n${body}\n}\n`)
+        .join("");
+}
+
+// The career entry's hud={...}: the profile's engine data and the scripts that run in place of THUG2's
+// (PortedCareer_HudScript, src/game/skate/career_hud.h).
+export function hudEntry(profile: HudProfile): string {
+    const scripts = [...profile.scripts.keys()].map((s) => `${s}=${hudScriptName(profile.game, s)}`).join(" ");
+    return `${profile.entry.slice(0, -1)} scripts={${scripts}}}`;
 }

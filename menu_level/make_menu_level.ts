@@ -1043,6 +1043,19 @@ async function main(): Promise<number> {
             const hud = portedCareerHud.writeCashPanel(out, loadingArtGames.findInstalls(loadingArtOverrides).thps4);
             if (hud.length) print(`career HUD: ${hud.join(", ")} (THPS4's cash_goal picture)`);
         }
+        // (round CAREERHUD) Each career's HUD in its source game's look (ported_career_hud.ts): the profile of each game
+        // from its install, its pictures and fonts into the overlay, its scripts and data with the careers.
+        {
+            const installs = loadingArtGames.findInstalls(loadingArtOverrides);
+            const huds = portedCareers.addHud(careers, (g) =>
+                portedCareerHud.hudProfile(g, installs[g.toLowerCase() as loadingArtGames.Game]),
+            );
+            for (const line of huds.report) print(line);
+            for (const profile of huds.profiles) {
+                const files = portedCareerHud.writeHud(out, profile);
+                print(`career HUD: ${profile.game}'s - ${files} pictures and fonts`);
+            }
+        }
         // (round GOALTRICKS 2) Each career's own screen pictures (ported_career_hud.ts writeCareerPictures): the source
         // game's, for the career's PortedCareer_LoadTexture.
         for (const game of new Set(careers.map((c) => c.game.toUpperCase()))) {
@@ -1186,8 +1199,9 @@ async function main(): Promise<number> {
                 ),
                 portedCareers.COMPETITION_QB,
             );
-            if (careers.some((c) => c.cash !== undefined)) {
-                // (round C4CASH: the HUD's goal points with the career's cash)
+            if (portedCareers.panelStuffChanged(careers)) {
+                // (round C4CASH: the HUD's goal points with the career's cash; round CAREERHUD: the HUD scripts a
+                // career's HUD profile has its own of)
                 write(
                     overlayPanelStuff(decompile(prxFile(qbScripts, portedCareers.PANEL_STUFF_QB), "panelstuff.qb")),
                     portedCareers.PANEL_STUFF_QB,

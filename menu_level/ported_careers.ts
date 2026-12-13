@@ -20,7 +20,7 @@ import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { exitWith } from "thug2-level-converter-core/lib/cli.ts";
 import { careerPhysics, type PhysicsProfile, statIndexOf } from "./career_physics.ts";
 import { countOf, replaceFirst } from "./level_select.ts";
-import { picturesFolder } from "./ported_career_hud.ts";
+import { type HudProfile, hudEntry, hudScripts, picturesFolder } from "./ported_career_hud.ts";
 
 export const CAREERS_FOLDER = "careers";
 export const GAME_MODES_QB = "scripts\\gamemodes\\gamemode.qb";
@@ -254,6 +254,34 @@ const careerFolder = new WeakMap<Career, string>();
 const careerProfile = new WeakMap<Career, PhysicsProfile>();
 const careerStatIndex = new WeakMap<Career, Map<string, number>>();
 
+// (round CAREERHUD) each career's HUD profile - its source game's HUD (ported_career_hud.ts) - set by addHud.
+const careerHud = new WeakMap<Career, HudProfile>();
+
+// (round CAREERHUD) Gives each career its game's HUD profile (`profileOf(game)`: built once per game from its install,
+// undefined when the game has none or isn't installed - the career then keeps THUG2's HUD). Returns the profiles used
+// (one per game) and a line per career for the report.
+export function addHud(
+    careers: readonly Career[],
+    profileOf: (game: string) => HudProfile | undefined,
+): { profiles: HudProfile[]; report: string[] } {
+    const profiles = new Map<string, HudProfile | undefined>();
+    const report: string[] = [];
+    for (const career of careers) {
+        const game = career.game.toUpperCase();
+        if (!profiles.has(game)) profiles.set(game, profileOf(game));
+        const profile = profiles.get(game);
+        if (profile === undefined) {
+            report.push(`career ${career.id}: THUG2's HUD (no HUD of ${career.game}'s found)`);
+            continue;
+        }
+        careerHud.set(career, profile);
+        report.push(
+            `career ${career.id}: ${game}'s HUD (${profile.scripts.size} scripts, ${profile.pictures.size} pictures, ${profile.fonts.size} fonts)`,
+        );
+    }
+    return { profiles: [...profiles.values()].filter((p) => p !== undefined), report };
+}
+
 // (round CAREERPHYSICS) The careers' physics (career_physics.ts) from their staged physics.qb and THUG2's
 // (scripts\game\skater\physics.qb), and each one's stats' indexes - its game's STATS_<x>, or THUG2's for a career
 // without its game's physics. Returns a line per career for the report.
@@ -424,8 +452,11 @@ export function careersGlobal(careers: readonly Career[]): string {
         // (round GOALTRICKS 2: pictures - the career's own screen pictures' folder under images\, ported_career_hud.ts)
         const pictureFolder = picturesFolder(career.game);
         const pictures = pictureFolder === undefined ? "" : ` pictures=${quoted(pictureFolder)}`;
+        // (round CAREERHUD: hud - its game's HUD profile, ported_career_hud.ts / the engine's game/skate/career_hud.h)
+        const hudProfile = careerHud.get(career);
+        const hud = hudProfile === undefined ? "" : ` hud=${hudEntry(hudProfile)}`;
         lines.push(
-            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${music}${tiers}${walking}${stickerSlap}${pauseMusic}${pictures}${tricks} levels=[`,
+            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${music}${tiers}${walking}${stickerSlap}${pauseMusic}${pictures}${tricks}${hud} levels=[`,
         );
         for (const level of career.levels) {
             const extra = [
@@ -1221,7 +1252,13 @@ export function addToLevels(text: string, careers: readonly Career[]): string {
     if (qbAt.length !== 1) exitWith("Levels.qb: load_level's `preselect_random_parts` not found once");
     text = text.slice(0, qbAt[0]!.index) + QB_DISPATCH + text.slice(qbAt[0]!.index);
     text = replaceFirst(text, GOALS_ANCHOR, GOALS_DISPATCH + GOALS_ANCHOR);
-    return beforeRegister(text, careersGlobal(careers) + LEVEL_SCRIPTS);
+    return beforeRegister(text, careersGlobal(careers) + LEVEL_SCRIPTS + careersHudScripts(careers));
+}
+
+// (round CAREERHUD) The HUD profiles' scripts, once per profile.
+function careersHudScripts(careers: readonly Career[]): string {
+    const profiles = new Set(careers.map((c) => careerHud.get(c)).filter((p) => p !== undefined));
+    return [...profiles].map(hudScripts).join("");
 }
 
 // One mode's rules (gamemode.qb's mode_<from>, the body as NeverScript writes it) as a ported career's: its name the
@@ -1689,11 +1726,31 @@ const GOAL_POINTS_HEAD_PORTED = `script update_goal_points_display {
         return
     }
 `;
+// (round CAREERHUD) Each THUG2 HUD script a career's HUD profile has its own of starts by handing over to it while that
+// career runs: PortedCareer_HudScript gives the active career's script for it (its entry's hud.scripts), if any.
+// THUG2's own modes and the careers without a profile run THUG2's as before.
+const hudHead = (script: string): string => `script ${script} {
+    if PortedCareer_HudScript name=${script} {
+        <hud_script> <...>
+        return
+    }
+`;
+export function panelStuffChanged(careers: readonly Career[]): boolean {
+    return careers.some((c) => c.cash !== undefined || careerHud.has(c));
+}
 export function addToPanelStuff(text: string, careers: readonly Career[]): string {
-    if (!careers.some((c) => c.cash !== undefined)) return text;
-    const head = [...text.matchAll(GOAL_POINTS_HEAD)];
-    if (head.length !== 1) exitWith("panelstuff.qb: update_goal_points_display's head not found once");
-    return text.replace(GOAL_POINTS_HEAD, () => GOAL_POINTS_HEAD_PORTED);
+    if (careers.some((c) => c.cash !== undefined)) {
+        const head = [...text.matchAll(GOAL_POINTS_HEAD)];
+        if (head.length !== 1) exitWith("panelstuff.qb: update_goal_points_display's head not found once");
+        text = text.replace(GOAL_POINTS_HEAD, () => GOAL_POINTS_HEAD_PORTED);
+    }
+    const scripts = new Set(careers.flatMap((c) => [...(careerHud.get(c)?.scripts.keys() ?? [])]));
+    for (const script of [...scripts].sort()) {
+        const head = new RegExp(`^script ${script} \\{ *\\n`, "gm");
+        if ([...text.matchAll(head)].length !== 1) exitWith(`panelstuff.qb: script ${script} not found once`);
+        text = text.replace(head, () => hudHead(script));
+    }
+    return text;
 }
 
 // A ported career's level changes (gamemenu_levelselect.qb). THUG2's level select is never opened in a ported career:

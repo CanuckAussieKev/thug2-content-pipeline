@@ -3,7 +3,15 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { nativeCashPanel, picturesFolder, writeCareerPictures } from "./ported_career_hud.ts";
+import * as zlib from "node:zlib";
+import {
+    hudProfile,
+    nativeCashPanel,
+    nativeFont,
+    picturesFolder,
+    readPngBgra,
+    writeCareerPictures,
+} from "./ported_career_hud.ts";
 
 test("nativeCashPanel: the sizes of the texture written out, the palette and texels as they are", () => {
     const dat = Buffer.alloc(32 + 1024 + 8);
@@ -60,4 +68,78 @@ test("picturesFolder: a folder for the games whose pictures the careers bring", 
     assert.equal(picturesFolder("THPS4"), "thps4");
     assert.equal(picturesFolder("thps4"), "thps4");
     assert.equal(picturesFolder("THUG1"), undefined);
+});
+
+test("nativeFont: THUG2's format word after the first u32, each character map entry padded to 6 bytes", () => {
+    const font = Buffer.alloc(16 + 2 * 4 + 5);
+    font.writeUInt32LE(0x1234, 0);
+    font.writeUInt32LE(2, 4); // characters
+    font.writeUInt32LE(18, 8); // height
+    font.writeUInt32LE(14, 12); // base
+    font.writeUInt16LE(3, 16);
+    font.writeInt16LE(65, 18);
+    font.writeUInt16LE(4, 20);
+    font.writeInt16LE(66, 22);
+    font.write("PAGE!", 24, "latin1");
+    const native = nativeFont(font);
+    assert.equal(native.length, font.length + 4 + 2 * 2);
+    assert.deepEqual(
+        [0, 4, 8, 12, 16].map((at) => native.readUInt32LE(at)),
+        [0x1234, 1, 2, 18, 14],
+    );
+    assert.deepEqual([native.readUInt16LE(20), native.readInt16LE(22), native.readUInt16LE(24)], [3, 65, 0]);
+    assert.deepEqual([native.readUInt16LE(26), native.readInt16LE(28)], [4, 66]);
+    assert.equal(native.toString("latin1", 32), "PAGE!");
+    assert.throws(() => nativeFont(Buffer.alloc(8)));
+});
+
+// A PNG of the chunks given (CRCs left 0: the reader doesn't check them).
+function png(chunks: [string, Buffer][]): Buffer {
+    const parts: Buffer[] = [Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])];
+    for (const [type, body] of chunks) {
+        const head = Buffer.alloc(8);
+        head.writeUInt32BE(body.length, 0);
+        head.write(type, 4, "latin1");
+        parts.push(head, body, Buffer.alloc(4));
+    }
+    return Buffer.concat(parts);
+}
+function ihdr(width: number, height: number, colour: number): Buffer {
+    const b = Buffer.alloc(13);
+    b.writeUInt32BE(width, 0);
+    b.writeUInt32BE(height, 4);
+    b[8] = 8;
+    b[9] = colour;
+    return b;
+}
+
+test("readPngBgra: a paletted picture with its transparency, an RGBA one with a filter", () => {
+    const paletted = png([
+        ["IHDR", ihdr(2, 1, 3)],
+        ["PLTE", Buffer.from([10, 20, 30, 40, 50, 60])],
+        ["tRNS", Buffer.from([0])],
+        ["IDAT", zlib.deflateSync(Buffer.from([0, 0, 1]))],
+        ["IEND", Buffer.alloc(0)],
+    ]);
+    assert.deepEqual([...readPngBgra(paletted).bgra], [30, 20, 10, 0, 60, 50, 40, 255]);
+    // (filter 1, Sub: the second pixel is the first plus its bytes)
+    const rgba = png([
+        ["IHDR", ihdr(2, 1, 6)],
+        ["IDAT", zlib.deflateSync(Buffer.from([1, 1, 2, 3, 4, 1, 1, 1, 1]))],
+        ["IEND", Buffer.alloc(0)],
+    ]);
+    const picture = readPngBgra(rgba);
+    assert.equal(picture.width, 2);
+    assert.deepEqual([...picture.bgra], [3, 2, 1, 4, 4, 3, 2, 5]);
+});
+
+test("hudProfile: none for a game without a known HUD or without its install", () => {
+    assert.equal(hudProfile("THUG1", "C:/nowhere"), undefined);
+    assert.equal(hudProfile("THPS3", undefined), undefined);
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "hud-"));
+    try {
+        assert.equal(hudProfile("THPS4", root), undefined); // (no panelstuff.qb)
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
 });

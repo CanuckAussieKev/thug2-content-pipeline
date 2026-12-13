@@ -2,9 +2,11 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { HudProfile } from "./ported_career_hud.ts";
 import {
     addCareerPauseExitMusic,
     addCareerPauseItems,
+    addHud,
     addToClassicMenu,
     addToCompetition,
     addToFrontEnd,
@@ -715,4 +717,35 @@ test("careersGlobal: a career's own stats - its start, its stats screen's rows (
         / stat_names=\[\{name=air string="Air" description="Your jump height" stat_index=-1\} \{name=hangtime string="Hangtime" description="" stat_index=-1\}\]/,
     );
     assert.ok(!careersGlobal([CAREER]).includes("stat_names"));
+});
+
+test("addHud: a career of a game with a HUD profile gets its hud entry, its scripts and its panelstuff heads", () => {
+    const profile: HudProfile = {
+        game: "THPS4",
+        pictures: new Map(),
+        fonts: new Map(),
+        scripts: new Map([["create_panel_stuff", "    printf 'made'"]]),
+        entry: "{game=THPS4 special_bar_interpolator_rate=0.1}",
+    };
+    const career: Career = { ...CAREER };
+    const none: Career = { ...CAREER, id: "thps3", game: "THPS3" };
+    const used = addHud([career, none], (game) => (game === "THPS4" ? profile : undefined));
+    assert.equal(used.profiles.length, 1);
+    assert.equal(used.report.length, 2);
+    assert.match(
+        careersGlobal([career]),
+        / hud=\{game=THPS4 special_bar_interpolator_rate=0.1 scripts=\{create_panel_stuff=ported_career_hud_thps4_create_panel_stuff\}\} levels=\[/,
+    );
+    assert.doesNotMatch(careersGlobal([none]), / hud=/);
+    assert.match(
+        addToLevels(LEVELS, [career]),
+        /script ported_career_hud_thps4_create_panel_stuff \{\n {4}printf 'made'\n\}/,
+    );
+    const panel = "script create_panel_stuff {\n    CreateScreenElement {\n    }\n}\n";
+    assert.equal(addToPanelStuff(panel, [none]), panel); // (no profile: THUG2's as it is)
+    assert.equal(
+        addToPanelStuff(panel, [career]),
+        "script create_panel_stuff {\n    if PortedCareer_HudScript name=create_panel_stuff {\n        <hud_script> <...>\n        return\n    }\n    CreateScreenElement {\n    }\n}\n",
+    );
+    assert.throws(() => addToPanelStuff("script other {\n}\n", [career]));
 });
