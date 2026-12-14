@@ -17,7 +17,9 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as portedLevels from "thug2-level-converter-core/level_port/ported_levels.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
+import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import { exitWith } from "thug2-level-converter-core/lib/cli.ts";
+import * as thps3Messages from "thug2-thps3-level-converter/thps3_levels/thps3_career_scripts.ts";
 import { type BuiltAnims, buildAnims, loadScript, SKATER_RIGS, writeAnims } from "./career_anims.ts";
 import {
     auditStarts,
@@ -33,7 +35,7 @@ import {
 import { addCompetitionEnd, pauseEntryText } from "./career_pause.ts";
 import { careerPhysics, ENGINE_DIFFERENCES, type PhysicsProfile, statIndexOf } from "./career_physics.ts";
 import { type CareerSkin, skinEntry } from "./career_skin.ts";
-import { buildTrickSet, type CareerRig, type TrickSet } from "./career_tricks.ts";
+import { buildTrickSet, type CareerRig, type LayerMessages, type TrickSet } from "./career_tricks.ts";
 import * as compSteps from "./comp_steps.ts";
 import { countOf, replaceFirst } from "./level_select.ts";
 import { type HudProfile, hudEntry, hudScripts, picturesFolder } from "./ported_career_hud.ts";
@@ -413,6 +415,19 @@ function checkCareer(career: Career, file: string): void {
 
 // The careers folder each career was read from (its physics.qb is there).
 const careerFolder = new WeakMap<Career, string>();
+
+// (round CAREERSKATER) The scripts a game's converted levels (its staging folder's levels\<level>\*.qb) define.
+function levelScriptNames(levels: string): Set<number> {
+    const out = new Set<number>();
+    if (!fs.existsSync(levels)) return out;
+    for (const level of fs.readdirSync(levels, { withFileTypes: true }))
+        if (level.isDirectory())
+            for (const f of fs.readdirSync(path.join(levels, level.name)))
+                if (f.toLowerCase().endsWith(".qb"))
+                    for (const k of scriptPort.scriptsDefinedIn(fs.readFileSync(path.join(levels, level.name, f))))
+                        out.add(k);
+    return out;
+}
 // (round CAREERPHYSICS) each career's physics profile and its stats' indexes (addPhysics).
 const careerProfile = new WeakMap<Career, PhysicsProfile>();
 const careerStatIndex = new WeakMap<Career, Map<string, number>>();
@@ -425,6 +440,28 @@ const careerMoveRecords = new WeakMap<Career, MoveRecord[]>();
 // folder, `compileScripts` translated scripts as NeverScript. Returns report lines.
 // (round CAREERANIMS) `installs`: the source games' install folders (resolved; loading_art_games.ts findInstalls) - a
 // career whose game has a skater rig (career_anims.ts SKATER_RIGS) and is installed gets its tricks' own animations.
+// (round CAREERSKATER2) The games whose converter writes their levels' on-screen messages anew, by the careers' game:
+// the layer's are written the same way (career_tricks.ts LayerMessages) - THPS3's LaunchPanelMessage /
+// LaunchLocalMessage in THPS3's own styles (the thps3 converter's messageRewrite). THPS4's levels keep THUG2's
+// LaunchPanelMessage (thps4_scripts.ts KEPT_IN): its layer's are kept as they are too.
+const LAYER_MESSAGES: Readonly<Record<string, LayerMessages>> = {
+    THPS3: {
+        commands: thps3Messages.MESSAGE_COMMANDS,
+        make(globals, names, prefix) {
+            const styles = new thps3Messages.MessageStyles(
+                globals,
+                (v) => names.get(v) ?? `#"${v.toString(16).padStart(8, "0")}"`,
+                names,
+                prefix,
+            );
+            return {
+                rewrite: thps3Messages.messageRewrite(styles),
+                ns: () => styles.stylesNs(),
+                scripts: [styles.panelMessage],
+            };
+        },
+    },
+};
 export function addMoves(
     careers: readonly Career[],
     thug2Physics: Uint8Array,
@@ -484,6 +521,8 @@ export function addMoves(
                 refusedCommands(scriptNames),
                 rig,
                 careerCode,
+                levelScriptNames(path.join(path.dirname(folder), "levels")),
+                LAYER_MESSAGES[career.game.toUpperCase()],
             );
             careerTricks.set(career, set);
             if (career.skater_profile !== undefined) {
@@ -498,7 +537,12 @@ export function addMoves(
                 `career ${career.id}: its game's tricks - ${c.tricks} tricks, ${c.lists} trick lists, ${c.keyMaps} key maps, ` +
                     `${c.data} other trick data, ${c.scripts} scripts THUG2 hasn't; ` +
                     `THUG2's move tables emptied (${c.thug2TableEntries} entries): ${c.emptied.join(" ") || "none"}; ` +
-                    `THUG2's trick structures absent: ${c.lacks}` +
+                    `THUG2's trick structures absent: ${c.lacks}; ` +
+                    `its skater layer (round CAREERSKATER): ${c.layer.scripts} scripts, ${c.layer.installed} installed over THUG2's, ` +
+                    `${c.layer.ownOnly} only its game has` +
+                    (c.layer.notBrought.length
+                        ? `, not brought (THUG2's still answers): ${c.layer.notBrought.join(" ")}`
+                        : "") +
                     (c.ownScripts.length
                         ? `; its own of THUG2's ${c.ownScripts.length} scripts ${c.ownScripts.join(" ")} (a trick's own, or they start a lacked move)`
                         : "") +
@@ -840,7 +884,7 @@ export function careersGlobal(careers: readonly Career[]): string {
         const tricks =
             set === undefined
                 ? ""
-                : ` trick_set=${set.global} trick_set_lacks=${set.lacksGlobal}${set.anims?.rows.length ? ` trick_anims=${loadScript(career.id)}` : ""}`;
+                : ` trick_set=${set.global} trick_set_lacks=${set.lacksGlobal} skater_layer=${set.layerGlobal}${set.anims?.rows.length ? ` trick_anims=${loadScript(career.id)}` : ""}`;
         const skaterProfile = skaterProfileText(career.skater_profile);
         const saveImport = saveImportText(career.save_import); // (round SAVEIMPORT)
         // (round THPS3PAUSE: the pause menu's lists - the source game's items, career_pause.ts)
