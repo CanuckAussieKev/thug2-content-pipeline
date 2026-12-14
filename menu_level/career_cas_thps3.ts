@@ -594,7 +594,7 @@ export function buildThps3CasSet(
                     // (SetSkaterHSV colours the skin: the body's colour when this option is chosen)
                     const colour = bodyColour.get(b.set) ?? [];
                     colour.push(
-                        `GetPart part=${part}\n    if ChecksumEquals a=<desc_id> b=${nsName(desc)} {\n        <skin_h> = ${hsv.h}\n        <skin_s> = ${hsv.s}\n        <skin_v> = ${hsv.v}\n    }`,
+                        `if GotPart part=${part} {\n        GetPart part=${part}\n        if ChecksumEquals a=<desc_id> b=${nsName(desc)} {\n            <skin_h> = ${hsv.h}\n            <skin_s> = ${hsv.s}\n            <skin_v> = ${hsv.v}\n        }\n    }`,
                     );
                     bodyColour.set(b.set, colour);
                 }
@@ -726,8 +726,13 @@ export function buildThps3CasSet(
         if (made === undefined) continue;
         appearanceBody.set(k, made.body);
         fields.push([qb.nameText(k, src.names), made.text]);
-        if (name !== k) appearanceBody.set(name, made.body);
         appearances++;
+        // (the global it names too, under its own name - THUG2's scripts name appearance_custom_skater_female)
+        if (name !== k && !appearanceNames.has(name) && !appearanceBody.has(name)) {
+            appearanceBody.set(name, made.body);
+            fields.push([qb.nameText(name, src.names), made.text]);
+            appearances++;
+        }
     }
     let pros = 0;
     if (Array.isArray(roster)) {
