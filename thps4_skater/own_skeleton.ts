@@ -9,8 +9,8 @@
 //     own name (`<id>_skater` - not the levels' THPS4_human: a level loads and unloads that one with its peds). A bone
 //     the career rig maps to one of THUG2's skater bones (convert.ts BONES - the head, the wrists, the hips...) is named
 //     as THUG2's: the engine's and THUG2's scripts' lookups of a skater bone by name (the head the camera frames, the
-//     wrist a thrown object leaves from, the hips) find THPS4's bone of that role; every other bone (the cloth bones,
-//     the jaw, the shoulders, the wheels) keeps THPS4's own name. Names are a bone's handle only: the bones, their
+//     wrist a thrown object leaves from, the hips; the board's wheels as THUG2's trucks - NAMED_AS) find THPS4's bone of
+//     that role; every other bone (the cloth bones, the jaw, the shoulders) keeps THPS4's own name. Names are a bone's handle only: the bones, their
 //     hierarchy, rest pose and mirror partners are THPS4's;
 //   - THPS4's clips: every clip of the sets THPS4's skater plays under its skater reference (allanims.qb
 //     `SetReferenceChecksum animload_human`: animload_human - with its tricks, bails, the skater's specials - the luge,
@@ -139,10 +139,22 @@ export function writeSkeletonIds(
     return out;
 }
 
-// THUG2's skater bone name <- THPS4's (BONES' plain entries, read the other way): THPS4 name (lower case) -> THUG2's.
+// (round T4FIX, the user's decision) THPS4's bones named as THUG2's bones of the same role that the rig maps no clip
+// motion between - names only, for the engine's and THUG2's scripts' lookups: THPS4's board has a wheel bone at each end
+// (burnq_front_wheel, burnq_back_wheel - skeletons\human.ske) where THUG2's board has a truck bone at each end
+// (Bone_Trucks_Nose / _Tail: the skid trails, a grind's sparks). THUG2's Bone_Board_Nose / _Tail have no THPS4 bone:
+// absent, as in THPS4.
+export const NAMED_AS: Readonly<Record<string, string>> = {
+    Bone_Trucks_Nose: "burnq_front_wheel",
+    Bone_Trucks_Tail: "burnq_back_wheel",
+};
+
+// THUG2's skater bone name <- THPS4's (BONES' plain entries, read the other way, and NAMED_AS): THPS4 name (lower case)
+// -> THUG2's.
 export function thug2Names(): Map<string, string> {
     const out = new Map<string, string>();
     for (const [to, from] of Object.entries(BONES)) if (typeof from === "string") out.set(from.toLowerCase(), to);
+    for (const [to, from] of Object.entries(NAMED_AS)) out.set(from.toLowerCase(), to);
     return out;
 }
 

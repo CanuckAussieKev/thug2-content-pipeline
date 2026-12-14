@@ -6,7 +6,7 @@ import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
 import { readSkeleton, writeAnim } from "thug2-level-converter-core/level_port/thug2_skeleton.ts";
 import type { Clip, Skeleton } from "../retarget/retarget.ts";
 import * as ska from "../thaw_bmx/ska.ts";
-import { FLAG_PARTIAL, keepOrder, reduceKeys, withPartial, writeSkeletonIds } from "./own_skeleton.ts";
+import { FLAG_PARTIAL, keepOrder, ourIds, reduceKeys, withPartial, writeSkeletonIds } from "./own_skeleton.ts";
 
 test("writeSkeletonIds: THUG2's skeleton layout, read back by core's reader", () => {
     const ids = [checksum("root"), checksum("hip"), 0x12345678];
@@ -72,4 +72,10 @@ test("reduceKeys: keys on the slerp between their neighbours are left out, turns
         out.translations[0]!.map((k) => k.time),
         [0, 2],
     );
+});
+
+test("ourIds: the rig's bones and the board's wheels take THUG2's names, the others keep THPS4's", () => {
+    const thps4 = ["head", "burnq_front_wheel", "burnq_back_wheel", "burnq_board", "cloth_shirt_l"].map(checksum);
+    const thug2 = ["bone_head", "Bone_Trucks_Nose", "Bone_Trucks_Tail", "bone_board_root"].map(checksum);
+    assert.deepEqual(ourIds(thps4), [...thug2, checksum("cloth_shirt_l")]);
 });
