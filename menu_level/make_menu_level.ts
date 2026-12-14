@@ -1415,7 +1415,10 @@ async function main(): Promise<number> {
         );
         // Always: the skate shop's menu with the new front end's Play Level (its [features] new_frontend).
         write(
-            addNewFrontendSkateshop(decompile(prxFile(qbScripts, "scripts\\game\\menu\\skateshop.qb"), "skateshop.qb")),
+            // (round T3CAS4: and its way back to a ported career's list - ported_careers.ts addCareerMenuReturnSkateshop)
+            portedCareers.addCareerMenuReturnSkateshop(
+                addNewFrontendSkateshop(decompile(prxFile(qbScripts, portedCareers.SKATESHOP_QB), "skateshop.qb")),
+            ),
             "scripts\\game\\menu\\skateshop.qb",
         );
         // Always: the on-screen keyboard as a QWERTY keyboard (keyboard_qwerty.ts; both front ends use the game's script),
@@ -1469,7 +1472,8 @@ async function main(): Promise<number> {
                     "mainmenu_cas.qb",
                 ),
             );
-            write(cas.text, careerCasMenu.CAS_MENU_QB);
+            // (round T3CAS4: and Create-a-Skater's exit back to a ported career's list when its row opened it)
+            write(portedCareers.addCareerMenuReturnCas(cas.text), careerCasMenu.CAS_MENU_QB);
             print(`Edit Skater: THUG2's ${cas.categories} categories made the list ${careerCasMenu.CATEGORIES}`);
         }
         // Always: THUGPRO's host flags and the scripts its hosts run on their players' games (thugpro_net.ts, TP-R17) -

@@ -765,8 +765,14 @@ test("cash unlock: a level bought with the career's cash (round C4CASHLVL)", () 
     // the level list: the section's header, a locked cash level's price row, the yes / no, the spend with the flag
     assert.match(
         levels,
-        /ported_career_cash_levels career=<career> back=<back> levels=<levels>\n {4}roundbar_menu_finish/,
+        /ported_career_cash_levels career=<career> back=<back> levels=<levels>\n[\s\S]*?\n {4}roundbar_menu_finish/,
     );
+    // (round T3CAS4) in the front end, the career's own menu rows after the levels
+    assert.match(
+        levels,
+        /if LevelIs Load_MainMenu \{\n {8}if StructureContains structure=\(ported_careers \[<index>\]\) menu \{\n {12}ported_career_menu_rows /,
+    );
+    assert.match(levels, /script ported_career_menu_row \{[\s\S]*?if \(<action> = appearance\) \{\n {8}ported_career_cas_open/);
     assert.match(levels, /script ported_career_cash_levels \{[\s\S]*?pad_choose_script=ported_career_cash_buy/);
     // (round CAREERLAYOUT: items carry the level's name alone - the totals, goals, locks and costs are drawn from the data)
     assert.doesNotMatch(levels, /PRO PTS TO SPEND|UNLOCK WITH CASH|LOCKED - /);

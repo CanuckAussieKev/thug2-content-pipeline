@@ -441,6 +441,8 @@ export function buildThps3CasSet(
     const meshesUnread: string[] = [];
     const materialMissing = new Set<string>();
     const modelTextures = new Map<string, Set<string>>(); // overlay mesh -> its textures' names (lower case)
+    // (round T3CAS4) overlay mesh (.skin) -> its materials by whether THPS3 colours them (convertCasPart tinted / untinted)
+    const modelTints = new Map<string, { tinted: string[]; untinted: string[] }>();
     let duplicates = 0;
     let unplaced = 0;
     const emptyCol = thug2Col.writeCol({ objects: [], pad: 0 });
@@ -489,6 +491,7 @@ export function buildThps3CasSet(
                 }
             }
             modelTextures.set(mesh, names);
+            modelTints.set(`${mesh}.skin`, { tinted: part.tinted, untinted: part.untinted });
         } catch (e) {
             if (!(e instanceof Error && e.name === "FormatError")) throw e;
             meshesUnread.push(`${thps3Path}: ${e.message}`);
@@ -527,6 +530,7 @@ export function buildThps3CasSet(
     let optionCount = 0;
     let variants = 0;
     let swapCount = 0;
+    let multicolourOptions = 0; // (round T3CAS4)
     const swapsOverSeven: string[] = [];
     // per set: the parts in order with their options' meshes (for the later-parts audit)
     const placed = new Map<string, { category: number; meshes: Set<string> }[]>();
@@ -582,6 +586,8 @@ export function buildThps3CasSet(
             const part = partName(b.set, c.name);
             const options: string[] = [];
             const meshes = new Set<string>();
+            // (round T3CAS4) the materials the part's colour reaches in its multicolour options (madeLines)
+            const partTinted = new Set<string>();
             for (const o of arr) {
                 if (!(o instanceof qb.Struct)) continue;
                 const desc = textOf(o.get("desc"));
@@ -665,12 +671,26 @@ export function buildThps3CasSet(
                 const madeLines = (m: Made): string[] => {
                     const out: string[] = [];
                     let mi = 0;
+                    const taken: string[] = [];
                     for (const mesh0 of m.meshes) {
                         const mesh = model(mesh0);
                         if (mesh === undefined) continue;
-                        if (mi < 5) out.push(`${mi === 0 ? "mesh" : `mesh${mi}`}=${nsString(mesh)}`);
+                        if (mi < 5) {
+                            out.push(`${mi === 0 ? "mesh" : `mesh${mi}`}=${nsString(mesh)}`);
+                            taken.push(mesh);
+                        }
                         meshes.add(mesh.replace(/\.skin$/, ""));
                         mi++;
+                    }
+                    // (round T3CAS4) THPS3 colours only the materials whose terrain byte is 0: an option with any
+                    // other is multicolour - THUG2 colours such a geom's materials the part's master_editable_list
+                    // entry lists (RenderModel::set_color_from_script's materials=[{material pass}]), the rest as
+                    // they are; an option whose materials all take the colour is tinted whole, as THUG2's own
+                    const tints = taken.map((t) => modelTints.get(t));
+                    if (tints.some((t) => t !== undefined && t.untinted.length > 0)) {
+                        out.push("multicolor=1");
+                        for (const t of tints) for (const n of t?.tinted ?? []) partTinted.add(n);
+                        multicolourOptions++;
                     }
                     // swaps (THUG2's seven slots)
                     let n = 0;
@@ -758,6 +778,8 @@ export function buildThps3CasSet(
             fields.push([part, `[\n        ${options.join("\n        ")}\n    ]`]);
             partsOfSet.push({ category: ci, meshes });
             const entry = [`part=${part}`, `male=${b.set === "m" ? 1 : 0}`, `female=${b.set === "f" ? 1 : 0}`];
+            if (partTinted.size)
+                entry.push(`materials=[${[...partTinted].sort().map((n) => `{${nsName(n)} 0}`).join(" ")}]`);
             if (c.menu !== undefined) entry.push(`submenu=${submenu(c.menu)}`);
             if (c.hsv && c.colorMenu !== undefined) entry.push(`colormenu=${submenu(c.colorMenu)}`);
             master.push(`{${entry.join(" ")}}`);
@@ -922,7 +944,8 @@ export function buildThps3CasSet(
             `(${counts.variants} face variants), ${counts.swaps} texture swaps` +
             (swapsOverSeven.length ? ` (over THUG2's seven: ${swapsOverSeven.join("; ")})` : "") +
             `, ${reachingLater} swaps whose texture a later part has too (kept off it: in=earlier), ${counts.exceptions} exception conditions, ` +
-            `${counts.appearances} appearances, a roster of ${pros}, ${counts.categories} Edit Skater pages`,
+            `${counts.appearances} appearances, a roster of ${pros}, ${counts.categories} Edit Skater pages; ` +
+            `${multicolourOptions} options multicolour (materials THPS3 doesn't colour - terrain byte not 0 - kept as they are)`,
         `${meshes} models re-skinned onto THUG2's skater (${counts.rebind.vertices} vertices moved mean ` +
             `${counts.rebind.mean.toFixed(2)}, worst ${counts.rebind.worst.toFixed(2)} units; ${duplicates} duplicate ` +
             `triangles left out, ${unplaced} masked triangles unplaced)` +
