@@ -41,6 +41,7 @@ import { makeRebind, type Rebind, type RebindStats, rebindScene } from "../retar
 import type { Retarget } from "../retarget/retarget.ts";
 import type * as ska from "../thaw_bmx/ska.ts";
 import * as thps4Skater from "../thps4_skater/convert.ts";
+import type { OwnSkater } from "../thps4_skater/own_skeleton.ts";
 import { valueNs } from "./career_tricks.ts";
 import { nativeCashPanel } from "./ported_career_hud.ts";
 
@@ -66,6 +67,7 @@ export const CATEGORY_KEYS: readonly string[] = [
 ];
 
 export const setGlobal = (id: string): string => `${id}_cas_set`;
+export const SKATER_ASSET_INFO = "skater_asset_info";
 export const modelFolder = (id: string): string => `models/${id}_cas`;
 export const textureFolder = (id: string): string => `textures/${id}_cas`;
 
@@ -91,6 +93,11 @@ export const CAS_RIGS: Readonly<Record<string, CasRig>> = {
 };
 
 export type Decompile = (data: Buffer, name: string) => string;
+
+// (round T4CAS3) How the set's parts are skinned: re-skinned onto THUG2's skater by the clips' rig (`retarget`), or as
+// they are, on the skater's own skeleton (`own`: thps4_skater/own_skeleton.ts - its bones named as the skeleton names
+// them, its skeleton and load script named in the set's skater_asset_info).
+export type CasSkin = { retarget: Retarget } | { own: OwnSkater };
 
 export interface CasSet {
     global: string;
@@ -320,9 +327,14 @@ function boneNames(): Map<string, string> {
     return out;
 }
 
+// A source bone's name (lower case) -> its name on the skater's skeleton (undefined: the skeleton hasn't it).
+export interface BoneNames {
+    get(name: string): string | undefined;
+}
+
 // A body shape's text with its bone keys renamed to THUG2's (keys that aren't bones - scale - kept); `dropped` gets the
 // source bones without a THUG2 bone.
-export function renameShape(value: string, bones: ReadonlyMap<string, string>, dropped: Set<string>): string {
+export function renameShape(value: string, bones: BoneNames, dropped: Set<string>): string {
     return value
         .split("\n")
         .map((line) => {
@@ -344,7 +356,7 @@ export function renameShape(value: string, bones: ReadonlyMap<string, string>, d
 // each once; a source bone without a THUG2 bone left out and added to `dropped`. Null when `value` isn't such a list.
 export function renameBoneList(
     value: string,
-    bones: ReadonlyMap<string, string>,
+    bones: BoneNames,
     isBone: (name: string) => boolean,
     dropped: Set<string>,
 ): string | null {
@@ -398,7 +410,7 @@ export function buildCasSet(
     folder: string,
     game: string,
     install: string,
-    retarget: Retarget,
+    skin: CasSkin,
     decompile: Decompile,
     compileScripts: (scripts: ReadonlyMap<number, Uint8Array>, names: ReadonlyMap<number, string>) => string,
     trickFields: ReadonlySet<number>,
@@ -431,15 +443,20 @@ export function buildCasSet(
     const files = new Map<string, Buffer>();
     const data = findCaseless(install, "data");
     if (data === null) throw new Error(`${install}: no data folder`);
-    const rebind = thps4Rebind(install, retarget);
+    const own = "own" in skin ? skin.own : undefined;
+    const rebind = "retarget" in skin ? thps4Rebind(install, skin.retarget) : undefined;
     const rebindStats: RebindStats = { vertices: 0, worst: 0, mean: 0 };
     const meshes = new Set<string>();
     const textures = new Set<string>();
     const meshesMissing: string[] = [];
     const meshesUnread: string[] = [];
     const texturesMissing: string[] = [];
-    const bones = boneNames();
-    const sourceBones = new Set(retarget.source.ids);
+    // (round T4CAS3: on its game's own skeleton every source bone is there - named as the skeleton names it)
+    const sourceBones = new Set("own" in skin ? skin.own.sourceIds : skin.retarget.source.ids);
+    const bones: BoneNames =
+        own === undefined
+            ? boneNames()
+            : { get: (name) => (sourceBones.has(qb.checksum(name)) ? own.boneName(name) : undefined) };
     const isBone = (name: string): boolean => sourceBones.has(qb.checksum(name));
     const dropped = new Set<string>();
     const fields: [string, string][] = [];
@@ -466,6 +483,14 @@ export function buildCasSet(
         });
         fields.push([g.name, value]);
     }
+    // (round T4CAS3) the skater's own skeleton and what loads it: THUG2's skater_asset_info (scripts\game\skeleton.qb -
+    // the skeleton the skater is built on) installed with the set; its load script (the skeleton and the clips) is run by
+    // the engine before the skater takes the skeleton (src/game/rider/skater_rig.h)
+    if (own !== undefined)
+        fields.push([
+            SKATER_ASSET_INFO,
+            `{\n        skater_skeleton=${own.skeleton}\n        skater_assets=${own.script}\n    }`,
+        ]);
     // (each model's files as the converter's writeModel makes them: an empty collision beside it)
     const emptyCol = thug2Col.writeCol({ objects: [], pad: 0 });
     for (const rel of [...meshes].sort()) {
@@ -484,12 +509,14 @@ export function buildCasSet(
             meshesUnread.push(`${rel}: ${e.message}`);
             continue;
         }
-        const skin = thug2Scene.writeScene(
-            rebindScene(thug2Scene.readScene(converted.skin, mesh), rebind, rebindStats),
-        );
-        thug2Scene.readScene(skin, mesh);
+        // (round T4CAS3: on the game's own skeleton the part is the converter's skin as it is)
+        const skinned =
+            rebind === undefined
+                ? converted.skin
+                : thug2Scene.writeScene(rebindScene(thug2Scene.readScene(converted.skin, mesh), rebind, rebindStats));
+        thug2Scene.readScene(skinned, mesh);
         const base = mesh.replace(/\.skin$/i, "");
-        files.set(`${base}.skin.xbx`, skin);
+        files.set(`${base}.skin.xbx`, skinned);
         files.set(`${base}.tex.xbx`, converted.tex);
         files.set(`${base}.col.xbx`, emptyCol);
         files.set(`${base}.cas.xbx`, converted.cas ?? Buffer.from([2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
@@ -553,13 +580,15 @@ export function buildCasSet(
     const report = [
         `${stats.globals} globals (${stats.parts} part lists, ${stats.categories} Edit Skater categories, a roster of ` +
             `${stats.pros}), ${stats.meshes} models ` +
-            `re-skinned onto THUG2's skater (${stats.rebind.vertices} vertices moved mean ${stats.rebind.mean.toFixed(2)}, ` +
-            `worst ${stats.rebind.worst.toFixed(2)} units)` +
+            (own !== undefined
+                ? `on its game's own skeleton ${own.skeleton}`
+                : `re-skinned onto THUG2's skater (${stats.rebind.vertices} vertices moved mean ${stats.rebind.mean.toFixed(2)}, ` +
+                  `worst ${stats.rebind.worst.toFixed(2)} units)`) +
             (meshesMissing.length ? `, models not found: ${meshesMissing.join(" ")}` : "") +
             (meshesUnread.length ? `, models not readable: ${meshesUnread.join("; ")}` : "") +
             `, ${stats.textures} textures` +
             (texturesMissing.length ? `, textures not found: ${texturesMissing.join(" ")}` : ""),
-        `body shapes' and bone groups' bones THUG2's skater hasn't (left out): ${stats.shapeKeysDropped.join(" ") || "none"}`,
+        `body shapes' and bone groups' bones the skater's skeleton hasn't (left out): ${stats.shapeKeysDropped.join(" ") || "none"}`,
         `scripts its data names: ${stats.scriptsBrought.length} its game's (THUG2 has none of the name)` +
             (stats.scriptsBrought.length ? ` ${stats.scriptsBrought.join(" ")}` : "") +
             `; ${stats.scriptsThug2.length} THUG2's of the name ${stats.scriptsThug2.join(" ")}`,

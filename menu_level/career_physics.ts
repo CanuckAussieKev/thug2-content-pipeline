@@ -80,6 +80,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "upright_while_rotating",
     "spine_lean",
     "turns_before_grind",
+    "turn_fixed_rate",
 ];
 
 const isNumber = (v: qb.QbValue): boolean => typeof v === "number" || v instanceof Float;

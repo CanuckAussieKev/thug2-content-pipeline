@@ -704,8 +704,12 @@ export function addNewFrontendPause(text: string): string {
 
 // The new front end's main menu (with [features] new_frontend=1 the game restyles the game's menus - these say what
 // they hold): Career (our menu of THUG2 Story, Classic and THUG Story - not yet), Free Skate, Online, Create, Options
-// (ours) and Quit; back from STORY / CLASSIC MODE OPTIONS to Career.
+// (ours) and Quit; back from STORY / CLASSIC MODE OPTIONS to Career. (round FONT2) The main menu and the CAREER menu are
+// THUG2's own, outside every career: each ends the ported career in play (PortedCareer_End - its progress saved,
+// THUG2's back), so its skin, fonts, sounds and skater never stay on THUG2's screens; choosing the career again begins
+// it (newfe_ported_career_begin).
 const NEW_FRONTEND_MAIN_SCRIPTS = `script newfe_main_menu_items {
+    PortedCareer_End
     main_menu_list_item {
         text="CAREER"
         id=menu_newfe_career
@@ -750,6 +754,7 @@ const NEW_FRONTEND_MAIN_SCRIPTS = `script newfe_main_menu_items {
     }
 }
 script newfe_career_menu {
+    PortedCareer_End
     make_new_roundbar_menu title="CAREER" pos=(130.0, 100.0) spacing=6 pad_back_script=generic_menu_pad_back pad_back_params={callback=create_main_menu} vmenu_id=newfe_career_vmenu
     add_roundbar_menu_item {
         text="CLASSIC MODE"
@@ -1265,6 +1270,16 @@ async function main(): Promise<number> {
                 write(
                     overlayPanelStuff(decompile(prxFile(qbScripts, portedCareers.PANEL_STUFF_QB), "panelstuff.qb")),
                     portedCareers.PANEL_STUFF_QB,
+                );
+            }
+            if (portedCareers.gapMenuChanged(careers)) {
+                // (round FONT2: THUG2's first-gap message - a career whose game had none runs its profile's)
+                write(
+                    portedCareers.addToGapMenu(
+                        decompile(prxFile(qbScripts, portedCareers.GAP_MENU_QB), "gap_menu.qb"),
+                        careers,
+                    ),
+                    portedCareers.GAP_MENU_QB,
                 );
             }
             print(`Ported careers: ${careers.map((c) => `${c.id} (${c.levels.length} levels)`).join(", ")}`);

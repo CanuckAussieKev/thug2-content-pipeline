@@ -93,6 +93,8 @@ export interface TrickSet {
         lists: number;
         keyMaps: number;
         data: number;
+        // (round T4SKIN) the source game's data globals only its brought scripts name (THUG2 has none of the name)
+        scriptData: string[];
         emptied: string[]; // THUG2's move tables the source game had none of (isMoveTable)
         thug2TableEntries: number; // (round CAREERTRICKS) their entries: THUG2's table moves reachable before
         lacks: number; // (round CAREERTRICKS) THUG2's trick structures absent while the career runs
@@ -105,9 +107,11 @@ export interface TrickSet {
         keyedTriggers: number; // triggers whose repeated buttons were keyed (withKeyedRepeats)
         shortTriggers: string[]; // triggers with fewer values than their kind reads, as the engine holds them (none)
         inlineTriggers: number; // (round CAREERANIMS) translated scripts' triggers with a repeated button (none)
-        // (round CAREERSKATER) the source game's skater layer: its scripts, those installed over THUG2's of the name, those
-        // only it has (brought under their own names), and those of it the translator couldn't bring (THUG2's still answer)
-        layer: { scripts: number; installed: number; ownOnly: number; notBrought: string[] };
+        // (round CAREERSKATER) the source game's skater layer: its scripts, those installed by name while the career runs,
+        // those only it has (THUG2 none of the name), and those of it the translator couldn't bring (THUG2's still answer)
+        // (round TRICKSALL) and the set's scripts brought under their own names - global in every mode: the shared level
+        // files' kills, the levels' own
+        layer: { scripts: number; installed: number; ownOnly: number; notBrought: string[]; ownNamed: number };
         // (round CAREERANIMS) the set's animations: the source game's clips it names, those of them THUG2's skater has a
         // clip of the name of (played THUG2's before), the names under animation keys the source game's skater set
         // hasn't, and the clips that can't be read on its skater skeleton (name: why)
@@ -601,6 +605,46 @@ export function renameCalls(code: Uint8Array, renamed: ReadonlyMap<number, numbe
     return copy;
 }
 
+// (round T4SKIN) The source globals compiled scripts (`codes`, THUG2's format) name - a name token whose checksum is a
+// global of `globals` and not `taken` - closed over the globals their values name (not taken either), in the order found.
+export function scriptDataGlobals(
+    codes: Iterable<Uint8Array>,
+    globals: ReadonlyMap<number, QbValue>,
+    taken: (name: number) => boolean,
+): number[] {
+    const out: number[] = [];
+    const seen = new Set<number>();
+    const take = (n: number): void => {
+        if (seen.has(n) || !globals.has(n) || taken(n)) return;
+        seen.add(n);
+        out.push(n);
+    };
+    for (const code of codes) for (const [, t, p] of qb.tokens(code, true)) if (t === 0x16) take(p.readUInt32LE(0));
+    for (let i = 0; i < out.length; i++) {
+        const named = new Set<number>();
+        namesIn(globals.get(out[i]!)!, named);
+        for (const n of named) take(n);
+    }
+    return out;
+}
+
+// (round TRICKSALL) The source scripts the set brings that are the career's alone - defined as <id>_set_<name> and
+// installed by name while it runs (the skater layer's install, src/game/skate/career_moves.cpp): every root the source
+// game defines that isn't `taken` (THUG2 has it - installed over it already - or it is defined so already), except the
+// shared level files' kills (`kills`) and the scripts its converted levels define (`levelScripts`) - the game's levels
+// call those in every mode. In order of their checksums.
+export function careerOnlyScripts(
+    roots: Iterable<number>,
+    taken: (script: number) => boolean,
+    kills: ReadonlySet<number>,
+    levelScripts: ReadonlySet<number>,
+    sourceScripts: ReadonlySet<number>,
+): number[] {
+    return [...roots]
+        .filter((s) => sourceScripts.has(s) && !taken(s) && !kills.has(s) && !levelScripts.has(s))
+        .sort((a, b) => a - b);
+}
+
 // The career `id`'s trick set from its staged source scripts (`folder`) and THUG2's (`game`). `compileScripts` turns
 // translated scripts into NeverScript text (make_menu_level: appendScripts onto an empty file, decompiled by ns).
 export function buildTrickSet(
@@ -760,6 +804,25 @@ export function buildTrickSet(
         defined.set(s, qb.checksum(name));
         layer.set(s, qb.checksum(name));
     }
+    // (round TRICKSALL) and every other script the set brings - the source game's own that THUG2 has none of - the same
+    // way: defined as <id>_set_<name>, installed by name while the career runs. Brought under its own name it was a
+    // global of the one overlay every career shares, and two careers' of a name collided - the later career's in both
+    // (THPS3's FlipGrabBlend, bails and special grinds - Trick_Handstand5050_BS - ran in the THPS4 career with THPS3's
+    // clips, which that career never loads). Kept under their own names: the shared level files' kills (killScripts),
+    // which the game's levels call in every mode, and the scripts its converted levels define.
+    const kills = killScripts(files);
+    for (const s of careerOnlyScripts(
+        roots,
+        (x) => t2.scripts.has(x) || defined.has(x),
+        kills,
+        levelScripts,
+        scripts,
+    )) {
+        const name = `${id}_set_${nameText(s, names)}`;
+        names.set(qb.checksum(name), name);
+        defined.set(s, qb.checksum(name));
+        layer.set(s, qb.checksum(name));
+    }
     const missing = [...roots].filter((s) => !t2.scripts.has(s) || defined.has(s));
     // (THUG2 seen without those scripts, so the translator brings the source game's)
     const view: scriptPort.Thug2 = defined.size
@@ -825,10 +888,40 @@ export function buildTrickSet(
                 return [to, copy];
             }),
         );
+        // (round TRICKSALL) a shared level file's kill brought under its own name (the levels call it in every mode) is
+        // the career's too while it runs: a copy as <id>_set_<name> installed by name - two games' shared files define
+        // some of the same names (THPS3's sk3_scripts and THPS4's SK4_Scripts: ScottKills), and the overlay's one
+        // global of the name is the later career's
+        for (const [k, v] of [...out])
+            if (kills.has(k) && !defined.has(k)) {
+                const name = `${id}_set_${nameText(k, names)}`;
+                const to = qb.checksum(name);
+                names.set(to, name);
+                const copy = Buffer.from(v);
+                copy.writeUInt32LE(to, 2);
+                out.set(to, copy);
+                layer.set(k, to);
+            }
         brought = out.size;
         leftOut = [...tr.leftOut].sort((a, b) => b[1] - a[1]);
         translatedOut = out;
     }
+
+    // (round T4SKIN) the source game's data globals the brought scripts read that THUG2 has none of: with the set, closed
+    // over the globals they name - a name only the source game defines resolves to nothing otherwise. THPS4's grinds
+    // (Trick_5050_FS: `grind {... ExtraTricks=Extra_5050_FS}`) name their extra-trick lists by aliases
+    // (grindscripts.qb `Extra_5050_FS = Extra_FS_Grinds`), which no trick's data names: SetExtraTricks read the list
+    // through null in a grind.
+    const fromScripts = scriptDataGlobals(
+        translatedOut.values(),
+        globals,
+        (n) => chosen.has(n) || thug2.globals.has(n) || scripts.has(n),
+    );
+    for (const k of fromScripts) chosen.add(k);
+    const scriptTriggers = triggerGlobals(new Map(fromScripts.map((k) => [k, globals.get(k)!])));
+    for (const k of fromScripts)
+        fields.set(k, renameNames(withKeyedRepeats(globals.get(k)!, scriptTriggers.has(k))[0], renamed));
+    const scriptData = fromScripts.map((k) => nameText(k, names)).sort();
 
     // (round CAREERANIMS) triggers written in the translated scripts with a repeated button: none may be
     const kindsKnown = new Set(THUG2_TRIGGERS.map(qb.checksum));
@@ -851,8 +944,11 @@ export function buildTrickSet(
             if (why !== undefined) unreadable.push(`${r.desc}: ${why}`);
             return why === undefined;
         });
+        // (round T4CAS3: a skater on its game's own skeleton plays its game's clips under their own names - the set's
+        // names stay as they are, and every clip of its game's skater sets is loaded with it, THUG2's states' too)
+        const own = career.rig.own !== undefined;
         const renamed = new Map<number, number>();
-        for (const r of rows) {
+        for (const r of own ? [] : rows) {
             const to = animName(id, r.desc);
             names.set(qb.checksum(to), to);
             renamed.set(qb.checksum(r.desc), qb.checksum(to));
@@ -860,11 +956,13 @@ export function buildTrickSet(
         for (const [k, v] of fields) fields.set(k, renameAnims(v, keys, renamed));
         for (const [k, code] of translatedOut) translatedOut.set(k, renameScriptAnims(code, keys, renamed));
         // (round BATCH9: the clips of THUG2's skater states the career's levels send the skater into - stateAnims)
-        const states = stateAnims(careerCode, t2, animSetRows(files, career.animSet)).rows.filter((r) => {
-            const why = career.rig.unreadable(r);
-            if (why !== undefined) unreadable.push(`${r.desc}: ${why}`);
-            return why === undefined;
-        });
+        const states = own
+            ? []
+            : stateAnims(careerCode, t2, animSetRows(files, career.animSet)).rows.filter((r) => {
+                  const why = career.rig.unreadable(r);
+                  if (why !== undefined) unreadable.push(`${r.desc}: ${why}`);
+                  return why === undefined;
+              });
         anims = { rows: [...rows, ...states], rig: career.rig };
         animCounts = {
             own: rows.length,
@@ -915,7 +1013,8 @@ export function buildTrickSet(
             tricks,
             lists,
             keyMaps: keyMaps.size,
-            data: chosen.size - tricks - lists,
+            data: chosen.size - tricks - lists - scriptData.length,
+            scriptData,
             emptied,
             thug2TableEntries,
             lacks: lacks.length,
@@ -931,7 +1030,9 @@ export function buildTrickSet(
             layer: {
                 scripts: layerScripts.size,
                 installed: installs.length,
-                ownOnly: [...layerScripts].filter((s) => !layer.has(s) && translatedOut.has(s)).length,
+                ownOnly: [...layerScripts].filter((s) => !t2.scripts.has(s) && translatedOut.has(layer.get(s) ?? s))
+                    .length,
+                ownNamed: [...translatedOut.keys()].filter((s) => scripts.has(s)).length,
                 notBrought,
             },
             anims: animCounts,

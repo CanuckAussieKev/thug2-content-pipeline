@@ -99,6 +99,35 @@ export interface RebindStats {
     mean: number;
 }
 
+// The weights of a vertex's target bones (any number, any total) as THUG2 skins with them (render_pc get_skin, from
+// MeshRef::set_up_skinning's unpacking): at most three bones, their three weights explicit (no fourth from what is
+// left), and the packed fields read SIGNED - 11 / 11 bits / 1023 and 10 bits / 511 - so a weight packed past 1 (1024)
+// reads -1: the vertex turned through the model's origin (round T4SKIN: two source weights merged onto one target bone
+// summed to 1.001 - THPS4's parts' spikes to the ground and black, inside-out faces). The three heaviest kept, in the
+// vertex's order, scaled to sum to 1 and quantised as the fields hold them: the first two n / 1023, the third what is
+// left of 1 in / 511 steps - so the sum the engine reads is 1 (to 1/1022) and no field reaches its sign bit.
+export function engineWeights(entries: readonly (readonly [number, number])[]): { bones: number[]; weights: number[] } {
+    const kept = entries
+        .map(([bone, w], i) => ({ bone, w, i }))
+        .filter((e) => e.w > 0)
+        .sort((a, b) => b.w - a.w || a.i - b.i)
+        .slice(0, 3)
+        .sort((a, b) => a.i - b.i);
+    if (!kept.length) throw new FormatError("rebind: a vertex without a weighted bone");
+    const total = kept.reduce((a, e) => a + e.w, 0);
+    const q0 = kept.length === 1 ? 1023 : Math.min(1023, Math.round((kept[0]!.w / total) * 1023));
+    const q1 =
+        kept.length === 1
+            ? 0
+            : kept.length === 2
+              ? 1023 - q0
+              : Math.min(1023 - q0, Math.round((kept[1]!.w / total) * 1023));
+    const q2 = kept.length === 3 ? Math.round(((1023 - q0 - q1) / 1023) * 511) : 0;
+    const bones = kept.map((e) => e.bone);
+    while (bones.length < 4) bones.push(bones[0]!);
+    return { bones, weights: [q0 / 1023, q1 / 1023, q2 / 511] };
+}
+
 // A skinned THUG2 scene whose vertices carry the SOURCE skeleton's bone numbers (a converter's toThug2Skin output),
 // re-skinned onto the target skeleton.
 export function rebindScene(scene: thug2Scene.Scene, r: Rebind, stats?: RebindStats): thug2Scene.Scene {
@@ -130,11 +159,7 @@ export function rebindScene(scene: thug2Scene.Scene, r: Rebind, stats?: RebindSt
                     merged.set(placed.bone, 1);
                 }
                 const nl = Math.hypot(...n) || 1;
-                const entries = [...merged];
-                const bones = entries.map(([b]) => b);
-                const weights = entries.map(([, w]) => w);
-                while (bones.length < 4) bones.push(bones[0]!);
-                while (weights.length < 3) weights.push(0);
+                const { bones, weights } = engineWeights([...merged]);
                 if (stats) {
                     const d = Math.hypot(...sub(p, v.position));
                     stats.worst = Math.max(stats.worst, d);
@@ -145,8 +170,8 @@ export function rebindScene(scene: thug2Scene.Scene, r: Rebind, stats?: RebindSt
                     ...v,
                     position: p,
                     normal: n.map((x) => x / nl),
-                    bones: bones.slice(0, 4),
-                    weights: weights.slice(0, 3),
+                    bones,
+                    weights,
                 };
             });
             const [lo, hi, center, radius] = geometry.bounds(vertices.map((x) => x.position));

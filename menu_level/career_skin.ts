@@ -26,7 +26,7 @@ import * as path from "node:path";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { readWav, writeSnd } from "thug2-level-converter-core/level_port/snd.ts";
 import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
-import { drawerFonts, nativeFont } from "./ported_career_hud.ts";
+import { drawerFontScale, drawerFonts, nativeFont } from "./ported_career_hud.ts";
 
 // The moments a menu makes a sound (the engine's style::Role): the highlight moving up / down, a choice, Back, a
 // value changed sideways, a screen coming up.
@@ -44,6 +44,10 @@ export interface SkinSound {
 export interface CareerSkin {
     game: string;
     fonts: { display?: string; body?: string }; // fonts\<name>.fnt.xbx names
+    // (round FONT2) the largest scale the game's menus drew each font with, and its screen's height in the units they
+    // are placed in: the engine draws a font no bigger than that (new_frontend_draw_text.cpp)
+    fontScales: { display?: number; body?: number };
+    screenLines?: number;
     fontFiles: Map<string, Buffer>; // name -> THUG2 .fnt.xbx
     sounds: Partial<Record<Role, SkinSound>>;
     soundFiles: Map<string, Buffer>; // file (as `file`) -> .snd
@@ -58,6 +62,7 @@ const T_INT = 0x17;
 const T_FLOAT = 0x1a;
 const T_STRING = 0x1b;
 const T_ARG = 0x2d;
+const T_STRUCT_END = 0x04;
 
 const nameOf = (file: qb.QbFile, value: number): string => file.names.get(value) ?? `#${value.toString(16)}`;
 const u32 = (p: Buffer): number => p.readUInt32LE(0);
@@ -131,13 +136,21 @@ export function loadSounds(file: qb.QbFile): Map<string, { path: string; vol: nu
 }
 
 // THPS4's make_new_menu: the font of the element whose text is the menu's title (`font = <x>` then `text =
-// <menu_title>`); make_text_sub_menu_item's `font_face = <x>` (its default).
-export function thps4MenuFonts(gamemenu: qb.QbFile): { display?: string; body?: string } {
+// <menu_title>`) and that element's `scale = <n>` (round FONT2); make_text_sub_menu_item's `font_face = <x>` and
+// `scale = <n>` (its defaults).
+export interface MenuFonts {
+    display?: string;
+    body?: string;
+    displayScale?: number;
+    bodyScale?: number;
+}
+export function thps4MenuFonts(gamemenu: qb.QbFile): MenuFonts {
     const fontKey = qb.checksum("font");
     const textKey = qb.checksum("text");
     const title = qb.checksum("menu_title");
     const faceKey = qb.checksum("font_face");
-    const out: { display?: string; body?: string } = {};
+    const scaleKey = qb.checksum("scale");
+    const out: MenuFonts = {};
     const lines = gamemenu.scripts.get(qb.checksum("make_new_menu")) ?? [];
     for (let i = 0; i + 1 < lines.length && out.display === undefined; i++) {
         const [a, b] = [lines[i]!, lines[i + 1]!];
@@ -149,7 +162,16 @@ export function thps4MenuFonts(gamemenu: qb.QbFile): { display?: string; body?: 
             b[2]![0] === T_ARG &&
             b[3]![0] === T_NAME &&
             u32(b[3]![1]) === title;
-        if (isFont && isTitle) out.display = nameOf(gamemenu, u32(a[2]![1]));
+        if (!isFont || !isTitle) continue;
+        out.display = nameOf(gamemenu, u32(a[2]![1]));
+        // (the element's own scale: a later line of it, before its struct ends)
+        for (let j = i + 2; j < lines.length && !lines[j]!.some(([t]) => t === T_STRUCT_END); j++) {
+            const scale = numberAfter(lines[j]!, scaleKey);
+            if (scale !== undefined) {
+                out.displayScale = scale;
+                break;
+            }
+        }
     }
     for (const line of gamemenu.scripts.get(qb.checksum("make_text_sub_menu_item")) ?? []) {
         for (let i = 0; i + 2 < line.length; i++) {
@@ -159,7 +181,9 @@ export function thps4MenuFonts(gamemenu: qb.QbFile): { display?: string; body?: 
                 break;
             }
         }
-        if (out.body !== undefined) break;
+        const scale = out.bodyScale ?? numberAfter(line, scaleKey);
+        if (scale !== undefined) out.bodyScale = scale;
+        if (out.body !== undefined && out.bodyScale !== undefined) break;
     }
     return out;
 }
@@ -203,6 +227,7 @@ export function careerSkin(game: string, install: string | undefined): CareerSki
     const skin: CareerSkin = {
         game: g,
         fonts: {},
+        fontScales: {},
         fontFiles: new Map(),
         sounds: {},
         soundFiles: new Map(),
@@ -226,16 +251,29 @@ export function careerSkin(game: string, install: string | undefined): CareerSki
     };
 
     // Fonts.
+    // (round FONT2: the scale each was drawn at, and the screen it was placed on - THPS3's 640x480: its HUD and menus
+    // are laid out in it, Panel_Positions / Trick_Text_Properties; THPS4's 640x448, the screen elements THUG2 kept)
     let fontNames: { display?: string | undefined; body?: string | undefined } = {};
+    let scales: { display?: number | undefined; body?: number | undefined } = {};
     if (g === "THPS3") {
         const frontend = findCaseless(install, "data", "scripts", "frontend.qb");
         if (frontend !== null) {
-            const drawers = drawerFonts(fs.readFileSync(frontend));
+            const data = fs.readFileSync(frontend);
+            const drawers = drawerFonts(data);
             fontNames = { display: drawers.get("title"), body: drawers.get("main") };
+            const scaleOf = (font: string | undefined) =>
+                font === undefined ? undefined : drawerFontScale(data, font);
+            scales = { display: scaleOf(fontNames.display), body: scaleOf(fontNames.body) };
         }
+        skin.screenLines = 480;
     } else if (g === "THPS4") {
         const gamemenu = script("gamemenu.qb");
-        if (gamemenu !== null) fontNames = thps4MenuFonts(gamemenu);
+        if (gamemenu !== null) {
+            const menu = thps4MenuFonts(gamemenu);
+            fontNames = { display: menu.display, body: menu.body };
+            scales = { display: menu.displayScale, body: menu.bodyScale };
+        }
+        skin.screenLines = 448;
     }
     for (const face of ["display", "body"] as const) {
         const font = fontNames[face];
@@ -255,6 +293,9 @@ export function careerSkin(game: string, install: string | undefined): CareerSki
         const name = `${prefix}_font_${base}`;
         skin.fontFiles.set(name, nativeFont(fs.readFileSync(file)));
         skin.fonts[face] = name;
+        const scale = scales[face];
+        if (scale !== undefined) skin.fontScales[face] = scale;
+        else skin.report.push(`${g} menu skin: no scale found for its ${face} font ${font} - drawn at every size`);
     }
 
     // Sounds.
@@ -335,6 +376,11 @@ export function skinEntry(skin: CareerSkin): string {
     const fonts = (["display", "body"] as const)
         .filter((f) => skin.fonts[f] !== undefined)
         .map((f) => `${f}=${quoted(`fonts\\${skin.fonts[f]!}.fnt.xbx`)}`);
+    // (round FONT2) the largest scale its game drew each with, and the height of the screen it was placed on
+    for (const f of ["display", "body"] as const)
+        if (skin.fonts[f] !== undefined && skin.fontScales[f] !== undefined)
+            fonts.push(`${f}_scale=${num(skin.fontScales[f]!)}`);
+    if (fonts.length && skin.screenLines !== undefined) fonts.push(`screen_lines=${skin.screenLines}`);
     if (fonts.length) parts.push(` skin_fonts={${fonts.join(" ")}}`);
     const sounds = ROLES.filter((r) => skin.sounds[r] !== undefined).map((r) => {
         const s = skin.sounds[r]!;

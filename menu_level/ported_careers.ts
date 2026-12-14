@@ -41,7 +41,7 @@ import { type CareerSkin, skinEntry } from "./career_skin.ts";
 import { buildTrickSet, type CareerRig, type LayerMessages, type TrickSet } from "./career_tricks.ts";
 import * as compSteps from "./comp_steps.ts";
 import { countOf, replaceFirst } from "./level_select.ts";
-import { type HudProfile, hudEntry, hudScripts, picturesFolder } from "./ported_career_hud.ts";
+import { FIRST_GAP_MESSAGE, type HudProfile, hudEntry, hudScripts, picturesFolder } from "./ported_career_hud.ts";
 
 export const CAREERS_FOLDER = "careers";
 export const GAME_MODES_QB = "scripts\\gamemodes\\gamemode.qb";
@@ -49,6 +49,10 @@ export const CLASSIC_MENU_QB = "scripts\\game\\menu\\classic_mode_menu.qb";
 export const TIMED_SCORE_RUN_QB = "scripts\\game\\goals\\goal_timed_score_run.qb";
 export const COMPETITION_QB = "scripts\\game\\goals\\goal_competition.qb";
 export const PANEL_STUFF_QB = "scripts\\game\\menu\\panelstuff.qb";
+export const GAP_MENU_QB = "scripts\\game\\menu\\gap_menu.qb";
+// (round FONT2) The file of each THUG2 HUD script a HUD profile has its own of that isn't in panelstuff.qb.
+const HUD_SCRIPT_FILES: Readonly<Record<string, string>> = { [FIRST_GAP_MESSAGE]: GAP_MENU_QB };
+const hudScriptFile = (script: string): string => HUD_SCRIPT_FILES[script] ?? PANEL_STUFF_QB;
 // The game modes a career runs in (career-framework.md): career mode's rules (THPS4: free roam, goals from the pros)
 // or classic's (two-minute runs - THPS3, CAREER3's R3). Both have is_ported_career=1.
 export const CAREER_MODE = "portedcareer";
@@ -547,10 +551,11 @@ export function addMoves(
             report.push(
                 `career ${career.id}: its game's tricks - ${c.tricks} tricks, ${c.lists} trick lists, ${c.keyMaps} key maps, ` +
                     `${c.data} other trick data, ${c.scripts} scripts THUG2 hasn't; ` +
+                    `data only its scripts name (round T4SKIN): ${c.scriptData.join(" ") || "none"}; ` +
                     `THUG2's move tables emptied (${c.thug2TableEntries} entries): ${c.emptied.join(" ") || "none"}; ` +
                     `THUG2's trick structures absent: ${c.lacks}; ` +
-                    `its skater layer (round CAREERSKATER): ${c.layer.scripts} scripts, ${c.layer.installed} installed over THUG2's, ` +
-                    `${c.layer.ownOnly} only its game has` +
+                    `its skater layer (round CAREERSKATER): ${c.layer.scripts} scripts, ${c.layer.installed} installed by name while it runs, ` +
+                    `${c.layer.ownOnly} only its game has, ${c.layer.ownNamed} of the set's under their own names` +
                     (c.layer.notBrought.length
                         ? `, not brought (THUG2's still answers): ${c.layer.notBrought.join(" ")}`
                         : "") +
@@ -619,29 +624,44 @@ export function addCas(
         const rigOf = CAS_RIGS[career.game.toUpperCase()];
         const install = rigOf === undefined ? undefined : installs[rigOf.install];
         const tricks = careerTricks.get(career);
-        const retarget = builtAnims(career)?.retarget;
-        if (rigOf === undefined || install === undefined || retarget === undefined) {
+        const built = builtAnims(career);
+        // (round T4CAS3: the skater on its game's own skeleton - the parts as they are - or re-skinned onto THUG2's by
+        // the clips' rig)
+        const skin =
+            built?.own !== undefined
+                ? { own: built.own }
+                : built?.retarget !== undefined
+                  ? { retarget: built.retarget }
+                  : undefined;
+        if (rigOf === undefined || install === undefined || skin === undefined) {
             report.push(
                 `career ${career.id}: its Create-a-Skater: THUG2's (${rigOf === undefined ? `no CAS rig for ${career.game}` : `no ${career.game} install`})`,
             );
             continue;
         }
         const scripts = path.join(careerFolder.get(career) ?? "", career.trick_set.scripts);
-        // (round T3CAS2: THPS3's CAS translated - career_cas_thps3.ts)
-        const set = rigOf.translate
-            ? buildThps3CasSet(career.id, scripts, install, retarget, decompile)
-            : buildCasSet(
-                  career.id,
-                  scripts,
-                  game,
-                  install,
-                  retarget,
-                  decompile,
-                  compileScripts,
-                  new Set(tricks?.fields.keys() ?? []),
-                  rigOf,
-                  menus,
-              );
+        // (round T3CAS2: THPS3's CAS translated - career_cas_thps3.ts; its parts re-skinned by the clips' rig)
+        if (rigOf.translate && !("retarget" in skin)) {
+            report.push(
+                `career ${career.id}: its Create-a-Skater: THUG2's (THPS3's translated CAS needs the clips' rig)`,
+            );
+            continue;
+        }
+        const set =
+            rigOf.translate && "retarget" in skin
+                ? buildThps3CasSet(career.id, scripts, install, skin.retarget, decompile)
+                : buildCasSet(
+                      career.id,
+                      scripts,
+                      game,
+                      install,
+                      skin,
+                      decompile,
+                      compileScripts,
+                      new Set(tricks?.fields.keys() ?? []),
+                      rigOf,
+                      menus,
+                  );
         careerCas.set(career, set);
         report.push(`career ${career.id}: its Create-a-Skater - ${set.report.join("; ")}`);
     }
@@ -964,7 +984,7 @@ export function careersGlobal(careers: readonly Career[]): string {
         const tricks =
             set === undefined
                 ? ""
-                : ` trick_set=${set.global} trick_set_lacks=${set.lacksGlobal} skater_layer=${set.layerGlobal}${set.anims?.rows.length ? ` trick_anims=${loadScript(career.id)}` : ""}`;
+                : ` trick_set=${set.global} trick_set_lacks=${set.lacksGlobal} skater_layer=${set.layerGlobal}${set.anims?.rows.length && set.anims.rig.own === undefined ? ` trick_anims=${loadScript(career.id)}` : ""}`;
         // (round CAREERCAS: cas_set - the global of its game's Create-a-Skater, career_cas.ts)
         const casSet = careerCas.get(career);
         const cas = casSet === undefined ? "" : ` cas_set=${casSet.global}`;
@@ -2558,20 +2578,33 @@ const hudHead = (script: string): string => `script ${script} {
 export function panelStuffChanged(careers: readonly Career[]): boolean {
     return careers.some((c) => c.cash !== undefined || careerHud.has(c));
 }
+// The HUD scripts of the careers' profiles that live in `file` (PANEL_STUFF_QB, GAP_MENU_QB).
+const hudScriptsIn = (careers: readonly Career[], file: string): string[] =>
+    [...new Set(careers.flatMap((c) => [...(careerHud.get(c)?.scripts.keys() ?? [])]))]
+        .filter((s) => hudScriptFile(s) === file)
+        .sort();
+// Each of those scripts in the file's text with the head that hands it over (hudHead).
+function addHudHeads(text: string, careers: readonly Career[], file: string): string {
+    const name = file.split("\\").pop()!;
+    for (const script of hudScriptsIn(careers, file)) {
+        const head = new RegExp(`^script ${script} \\{ *\\n`, "gm");
+        if ([...text.matchAll(head)].length !== 1) exitWith(`${name}: script ${script} not found once`);
+        text = text.replace(head, () => hudHead(script));
+    }
+    return text;
+}
 export function addToPanelStuff(text: string, careers: readonly Career[]): string {
     if (careers.some((c) => c.cash !== undefined)) {
         const head = [...text.matchAll(GOAL_POINTS_HEAD)];
         if (head.length !== 1) exitWith("panelstuff.qb: update_goal_points_display's head not found once");
         text = text.replace(GOAL_POINTS_HEAD, () => GOAL_POINTS_HEAD_PORTED);
     }
-    const scripts = new Set(careers.flatMap((c) => [...(careerHud.get(c)?.scripts.keys() ?? [])]));
-    for (const script of [...scripts].sort()) {
-        const head = new RegExp(`^script ${script} \\{ *\\n`, "gm");
-        if ([...text.matchAll(head)].length !== 1) exitWith(`panelstuff.qb: script ${script} not found once`);
-        text = text.replace(head, () => hudHead(script));
-    }
-    return text;
+    return addHudHeads(text, careers, PANEL_STUFF_QB);
 }
+// (round FONT2) gap_menu.qb with the heads of the profiles' scripts in it (the first-gap message).
+export const gapMenuChanged = (careers: readonly Career[]): boolean => hudScriptsIn(careers, GAP_MENU_QB).length > 0;
+export const addToGapMenu = (text: string, careers: readonly Career[]): string =>
+    addHudHeads(text, careers, GAP_MENU_QB);
 
 // A ported career's level changes (gamemenu_levelselect.qb). THUG2's level select is never opened in a ported career:
 // launch_level_select_menu - every way to it in a level, the pause menu's CHANGE LEVEL (the end of a classic run's

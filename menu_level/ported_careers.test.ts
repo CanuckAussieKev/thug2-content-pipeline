@@ -13,6 +13,7 @@ import {
     addToCompetition,
     addToFrontEnd,
     addToGameModes,
+    addToGapMenu,
     addToLevelSelect,
     addToLevels,
     addToPanelStuff,
@@ -20,6 +21,7 @@ import {
     type Career,
     careersGlobal,
     foreignBindings,
+    gapMenuChanged,
     PAUSE_EXIT_MUSIC_SCRIPT,
     REPLAY_SCRIPTS,
     saveImportText,
@@ -886,6 +888,31 @@ test("addHud: a career of a game with a HUD profile gets its hud entry, its scri
         "script create_panel_stuff {\n    if PortedCareer_HudScript name=create_panel_stuff {\n        <hud_script> <...>\n        return\n    }\n    CreateScreenElement {\n    }\n}\n",
     );
     assert.throws(() => addToPanelStuff("script other {\n}\n", [career]));
+});
+
+test("addHud: a profile's first-gap message goes to gap_menu.qb, not panelstuff.qb (FONT2)", () => {
+    const profile: HudProfile = {
+        game: "THPS3",
+        pictures: new Map(),
+        fonts: new Map(),
+        scripts: new Map([
+            ["create_panel_stuff", "    printf 'made'"],
+            ["got_gap_for_first_time", "    printf 'none'"],
+        ]),
+        entry: "{game=THPS3}",
+    };
+    const career: Career = { ...CAREER, id: "thps3", game: "THPS3" };
+    addHud([career], () => profile);
+    assert.equal(gapMenuChanged([career]), true);
+    assert.equal(gapMenuChanged([{ ...CAREER }]), false);
+    const panel = "script create_panel_stuff {\n}\n";
+    assert.match(addToPanelStuff(panel, [career]), /PortedCareer_HudScript name=create_panel_stuff/);
+    const gaps = "script got_gap_for_first_time {\n    SpawnSound found_gap_success_sound\n}\n";
+    assert.equal(
+        addToGapMenu(gaps, [career]),
+        "script got_gap_for_first_time {\n    if PortedCareer_HudScript name=got_gap_for_first_time {\n        <hud_script> <...>\n        return\n    }\n    SpawnSound found_gap_success_sound\n}\n",
+    );
+    assert.throws(() => addToGapMenu("script other {\n}\n", [career]));
 });
 
 // (round T3COMP) The text of one NeverScript script of `text`.

@@ -43,6 +43,7 @@ test("a move is the game's when its physics.qb has the move's own tuning, or its
             m,
         );
     assert.equal(had("pressure"), true); // (its scripts use PressureOn)
+    assert.equal(had("hip_transfer"), false); // (round PHYS4: its scripts don't name SkaterAwardHipTransfer)
     assert.equal(had("freak_out"), false);
     assert.equal(had("created_trick"), false);
     assert.match(moves.find((r) => r.move === "skitch")!.evidence, /G physics.qb Skitch_Max_Distance/);
@@ -64,6 +65,7 @@ test("a move is the game's when its physics.qb has the move's own tuning, or its
             "created_trick",
             "recover_in_air",
             "turnaround",
+            "hip_transfer",
             "walking",
             "freak_out",
             "thug2_hud",
