@@ -1,0 +1,1053 @@
+// NOT ORIGINAL - (round T3CAS2) THPS3's own Create-a-Skater in a ported THPS3 career: its skater bodies, parts, pros and
+// Edit Skater pages as a career CAS set (career_cas.ts' CasSet - the same `<id>_cas_set` global the engine installs over
+// THUG2's while the career runs).
+//
+// THPS3's CAS data isn't THUG2-shaped (THPS4's is, career_cas.ts copies it), so this translates it - each rule from what
+// THPS3 does with the data (THPS3.exe's InitSkaterModel 0x004B6FC0, the round T3CAS survey, out\t3cas.md):
+//   - bodies: full_optionset_list's body types (male, female and the secret ones), each its basicmesh and its optionset
+//     (the part arrays: cas_male_options = {head=[...] torso=[...] shoes=shared_shoes ...}). The basicmesh is the part
+//     `<id>_body` (an option per body type, desc_id = the body type) and its board atomic the part `board` (THUG2 hides the
+//     geom of that name off the board - thps3_peds.boardAtomics);
+//   - parts: per optionset and category (editable_cas_options' array_name) a part array `<id>_<set>_<category>` (set: m,
+//     f, or the optionset's own name), listed in master_editable_list in editable_cas_options' order after the body and
+//     the board - THPS3's order of adding parts, which its removal follows (the converter's .cas version 3);
+//   - an option: desc -> desc_id (and frontend_desc), mesh (a string or a list: mesh, mesh1...) -> the converted model,
+//     flags={...} and bare flags -> bare flags (PartGotFlag), hidden kept, onlywith=X -> only_with=[X], notwith=X ->
+//     only_with = every other skater of the roster (THUG2's menus test only_with against the skater's name), UnlockFlag
+//     -> unlock_flag;
+//   - textures: `texture` (a structure {image_dir replace with}, or a string the option's `target` script is given),
+//     `textures` [...], and the target script (AddMaleHead1, set_male_skintone_2, replace_boardsdown...) run here on
+//     the option's parameters (evalTarget): each ReplaceSkinTexture a THUG2 replace / with / in=all slot (THPS3 replaces
+//     in the whole model), its picture (Data\<image_dir>\<with>) converted; SetSkaterHSV the option's default_h / s / v
+//     (the part's colour while the skater keeps the default) and the body's (its disqualify_script sets the body's
+//     colour to it - SetSkaterHSV colours the skin);
+//   - exceptions (the body type's exception_table: cas_general_exceptions / cas_skaterx_exceptions): one script on the
+//     body's option, run before any part is added (THUG2's ModelRunScript pass), every condition tested against the
+//     appearance as chosen first, then the parts disqualified (THPS3 doesn't cascade them);
+//   - meshscript (a jaw's apply_beard...: ApplyMesh of the light / tan / dark mesh by the head's light_face / tan_face /
+//     dark_face flag): the option a variant per face (`<desc> (light)`... hidden), the body's script choosing the one for
+//     the head chosen;
+//   - the roster: master_skater_list as THUG2 reads it - profile=<appearance> -> default_appearance, is_male from the
+//     body type's frontenddesc, skater_family (career_cas.withFamilies), first_name from display_name;
+//     the appearances (body_type={value=male} head={desc=...} ...) with THUG2's part names;
+//   - Edit Skater: THPS3's pages (casmenu.qb cas_heads_children...: a row per part's options menu - `link` =
+//     editable_cas_options' options_menu_name - or colour menu) as edit_skater_categories and their option lists.
+// What it can't do yet is listed in the report (counts) and the round's record.
+
+import * as fs from "node:fs";
+import * as path from "node:path";
+import * as qb from "thug2-level-converter-core/level_port/qb.ts";
+import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
+import * as thug2Col from "thug2-level-converter-core/level_port/thug2_col.ts";
+import * as thug2Scene from "thug2-level-converter-core/level_port/thug2_scene.ts";
+import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
+import * as thps3Peds from "thug2-thps3-level-converter/thps3_levels/thps3_peds.ts";
+import * as thps3Skin from "thug2-thps3-level-converter/thps3_levels/thps3_skin.ts";
+import { makeRebind, type Rebind, type RebindStats, rebindScene } from "../retarget/rebind.ts";
+import type { Retarget } from "../retarget/retarget.ts";
+import * as thps3Skater from "../retarget/thps3_skater.ts";
+import {
+    CATEGORIES,
+    type CasSet,
+    type Decompile,
+    modelFolder,
+    setGlobal,
+    textureFolder,
+    withFamilies,
+} from "./career_cas.ts";
+import { nativeImg } from "./loading_art.ts";
+import { readPngBgra } from "./ported_career_hud.ts";
+
+// --- THPS3's globals ------------------------------------------------------------------------------------------------
+
+export interface Source {
+    globals: Map<number, qb.QbValue>;
+    names: Map<number, string>;
+    scripts: Scripts; // a script's body's lines (NeverScript), by name (any case)
+}
+// (a script's lines, its file decompiled when first asked for)
+export type Scripts = (name: string) => readonly string[] | undefined;
+
+export function readSource(folder: string, decompile: Decompile): Source {
+    const globals = new Map<number, qb.QbValue>();
+    const names = new Map<number, string>();
+    const where = new Map<number, string>(); // script -> its file
+    const decompiled = new Map<string, Map<string, string[]>>();
+    for (const file of fs
+        .readdirSync(folder)
+        .filter((n) => n.toLowerCase().endsWith(".qb"))
+        .sort()) {
+        const data = fs.readFileSync(path.join(folder, file));
+        try {
+            const parsed = new qb.QbFile(data, file, qb.RANDOM_WEIGHTS.thps3);
+            for (const [k, v] of parsed.names) names.set(k, v);
+            for (const [k, v] of parsed.globals) globals.set(k.value, v);
+        } catch {
+            // (a file the core's reader can't read: its scripts still are, below)
+        }
+        for (const k of scriptPort.scriptsDefinedIn(data, "thps3")) where.set(k, file);
+    }
+    const scripts: Scripts = (name) => {
+        const file = where.get(qb.checksum(name));
+        if (file === undefined) return undefined;
+        let bodies = decompiled.get(file);
+        if (bodies === undefined) {
+            bodies = scriptBodies(decompile(fs.readFileSync(path.join(folder, file)), file));
+            decompiled.set(file, bodies);
+        }
+        return bodies.get(name.toLowerCase());
+    };
+    return { globals, names, scripts };
+}
+
+// A NeverScript file's scripts: `script <name> {` up to the `}` at column 0.
+export function scriptBodies(text: string): Map<string, string[]> {
+    const out = new Map<string, string[]>();
+    let name: string | null = null;
+    let body: string[] = [];
+    for (const line of text.split("\n")) {
+        const head = /^script ([A-Za-z0-9_]+) \{/.exec(line);
+        if (head) {
+            name = head[1]!.toLowerCase();
+            body = [];
+            continue;
+        }
+        if (name === null) continue;
+        if (/^\}/.test(line)) {
+            out.set(name, body);
+            name = null;
+            continue;
+        }
+        body.push(line.trim());
+    }
+    return out;
+}
+
+const key = (k: qb.Name | null): number => k?.value ?? 0;
+function fieldOf(s: qb.Struct, name: string): qb.QbValue | undefined {
+    return s.get(name);
+}
+function textOf(v: qb.QbValue | undefined): string | undefined {
+    return typeof v === "string" ? v : undefined;
+}
+// A structure's bare flags (`hidden`) and the flags of its flags={...}.
+export function flagsOf(s: qb.Struct): number[] {
+    const out: number[] = [];
+    for (const [k, v] of s.entries) if (k === null && v instanceof qb.Name) out.push(v.value);
+    const f = s.get("flags");
+    if (f instanceof qb.Struct)
+        for (const [k, v] of f.entries) if (k === null && v instanceof qb.Name) out.push(v.value);
+    return out;
+}
+
+// --- the target scripts, run on an option's parameters --------------------------------------------------------------
+
+export interface Swap {
+    replace: string; // the texture's name in the model (with .png)
+    with: string; // the picture: <image_dir>/<name>, as THPS3 names it
+}
+export interface TargetResult {
+    swaps: Swap[];
+    hsv?: { h: number; s: number; v: number };
+    dynamic: string[]; // statements it couldn't run here (a script that depends on more than the option: skullcaps...)
+}
+type Params = Map<string, string | number | boolean>;
+
+// A statement's parameters: name=value pairs ("text", numbers, <param>, names) and bare names; `{...}` taken apart.
+export function statementParams(text: string, params: Params): Params {
+    const out: Params = new Map();
+    const bare = text.replace(/[{}]/g, " ");
+    for (const m of bare.matchAll(
+        /([A-Za-z_][A-Za-z0-9_]*)=("(?:[^"\\]|\\.)*"|<[A-Za-z0-9_]+>|[-0-9.]+|[A-Za-z_][A-Za-z0-9_]*)/g,
+    )) {
+        const raw = m[2]!;
+        let value: string | number | boolean | undefined;
+        if (raw.startsWith('"')) value = raw.slice(1, -1).replaceAll("\\\\", "\\");
+        else if (raw.startsWith("<")) value = params.get(raw.slice(1, -1).toLowerCase());
+        else if (/^[-0-9.]+$/.test(raw)) value = Number(raw);
+        else value = raw;
+        if (value !== undefined) out.set(m[1]!.toLowerCase(), value);
+    }
+    if (/<\.\.\.>/.test(text)) for (const [k, v] of params) if (!out.has(k)) out.set(k, v);
+    return out;
+}
+
+// The script `name` run on `params` (lower-case keys; a flag is true): the texture swaps and colour it makes. Commands
+// it knows: ReplaceSkinTexture, SetSkaterHSV, VerifyParam / script_assert (nothing here), `if GotParam x` / else, and
+// calls of the source's scripts; anything else is `dynamic`.
+export function evalTarget(scripts: Scripts, name: string, params: Params): TargetResult {
+    const out: TargetResult = { swaps: [], dynamic: [] };
+    const run = (script: string, p: Params, depth: number): void => {
+        const body = scripts(script);
+        if (body === undefined || depth > 8) {
+            out.dynamic.push(script);
+            return;
+        }
+        // (if / else blocks: a stack of whether the lines run)
+        const live: boolean[] = [];
+        const running = (): boolean => live.every((x) => x);
+        for (const line of body) {
+            if (line === "" || line === "}") {
+                if (line === "}") live.pop();
+                continue;
+            }
+            const cond = /^if (NOT )?GotParam (<?)([A-Za-z0-9_]+)>? \{$/.exec(line);
+            if (cond) {
+                const named = cond[2] ? String(p.get(cond[3]!.toLowerCase()) ?? "") : cond[3]!;
+                const has = p.has(named.toLowerCase());
+                live.push(cond[1] ? !has : has);
+                continue;
+            }
+            if (/^\} else \{$/.test(line)) {
+                live.push(!live.pop()!);
+                continue;
+            }
+            if (/^if /.test(line)) {
+                // (a condition it can't test: the block doesn't run, and that is noted)
+                if (running()) out.dynamic.push(`${script}: ${line}`);
+                live.push(false);
+                continue;
+            }
+            if (!running()) continue;
+            const word = /^([A-Za-z0-9_]+)\b(.*)$/.exec(line);
+            if (!word) continue;
+            const command = word[1]!;
+            const args = statementParams(word[2]!, p);
+            const lower = command.toLowerCase();
+            if (lower === "verifyparam" || lower === "script_assert") continue;
+            if (lower === "replaceskintexture") {
+                const replace = args.get("replace");
+                const w = args.get("with");
+                const dir = args.get("image_dir");
+                if (typeof replace === "string" && typeof w === "string")
+                    out.swaps.push({ replace, with: typeof dir === "string" ? `${dir}/${w}` : w });
+                else out.dynamic.push(`${script}: ${line}`);
+                continue;
+            }
+            if (lower === "setskaterhsv") {
+                out.hsv = {
+                    h: Number(args.get("h") ?? 0),
+                    s: Number(args.get("s") ?? 0),
+                    v: Number(args.get("v") ?? 0),
+                };
+                continue;
+            }
+            run(command, args, depth + 1);
+        }
+    };
+    run(name, params, 0);
+    return out;
+}
+
+// --- the set --------------------------------------------------------------------------------------------------------
+
+export const OPTIONSET_LIST = "full_optionset_list";
+export const EDITABLE = "editable_cas_options";
+
+interface Body {
+    type: string; // bodytype (male, female, demoness...)
+    basicmesh: string; // models/skater_m/skater_m.skn
+    optionset: string; // cas_male_options
+    set: string; // the parts' name in the set: m, f or the optionset's own (demoness...)
+    male: boolean; // frontenddesc "Male"
+    exceptions: string | undefined; // exception_table
+}
+interface Category {
+    name: string; // array_name
+    hsv: boolean; // allow_edit_hsv
+    menu: string | undefined; // options_menu_name
+    colorMenu: string | undefined; // color_menu_name
+}
+
+const nsString = (s: string): string => `"${s.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
+const nsLocal = (s: string): string => `%${nsString(s)}`;
+const nsName = (s: string): string => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(s) ? s : `\`${s.replaceAll("`", "")}\``);
+
+// A model path of THPS3's (models/skater_m/Head_M_W_Bald.skn) as the overlay's mesh (models/<id>_cas/skater_m/
+// head_m_w_bald.skin), and the part of it after models/.
+const modelRel = (p: string): string =>
+    p
+        .replaceAll("\\", "/")
+        .replace(/^models\//i, "")
+        .replace(/\.skn$/i, "")
+        .toLowerCase();
+// A picture of THPS3's (textures/skater_m/CS_NH_M_bwn_hand.png) as the overlay's texture path without .png.
+const textureRel = (p: string): string =>
+    p
+        .replaceAll("\\", "/")
+        .replace(/^textures\//i, "")
+        .replace(/\.png$/i, "")
+        .toLowerCase();
+
+export interface Thps3Counts {
+    bodies: number;
+    parts: number;
+    options: number;
+    variants: number; // meshscript variants made
+    swaps: number;
+    swapsOverSeven: string[]; // options with more texture swaps than THUG2's seven slots (the rest left out)
+    swapsReachingLater: number; // swaps whose texture is also on a part added after the option's (THPS3: not replaced)
+    dynamic: string[]; // target statements not run (by what they are)
+    exceptions: number; // conditions made
+    appearances: number;
+    pros: number;
+    categories: number;
+    meshes: number;
+    meshesMissing: string[];
+    meshesUnread: string[];
+    texturesMissing: string[]; // pictures not found
+    materialTexturesMissing: string[]; // a model's material texture in neither its dictionary nor the skater's
+    duplicates: number;
+    unplaced: number;
+    rebind: RebindStats;
+    leftOut: string[]; // what THPS3's CAS has that the set doesn't carry yet
+}
+
+export function buildThps3CasSet(
+    id: string,
+    folder: string,
+    install: string,
+    retarget: Retarget,
+    decompile: Decompile,
+): CasSet {
+    const src = readSource(folder, decompile);
+    const g = (name: string): qb.QbValue | undefined => src.globals.get(qb.checksum(name));
+    const report: string[] = [];
+    const leftOut: string[] = [];
+    const dynamicSeen = new Map<string, number>();
+
+    // bodies
+    const list = g(OPTIONSET_LIST);
+    if (!Array.isArray(list)) throw new Error(`THPS3: no ${OPTIONSET_LIST}`);
+    const bodies: Body[] = [];
+    for (const e of list) {
+        if (!(e instanceof qb.Struct)) continue;
+        const type = e.get("bodytype");
+        const meshName = e.get("basicmesh");
+        const mesh = meshName instanceof qb.Name ? textOf(src.globals.get(meshName.value)) : textOf(meshName);
+        const optionset = textOf(e.get("optionset"));
+        if (!(type instanceof qb.Name) || mesh === undefined || optionset === undefined) continue;
+        const typeName = qb.nameText(type.value, src.names);
+        const table = e.get("exception_table");
+        bodies.push({
+            type: typeName,
+            basicmesh: mesh,
+            optionset,
+            set:
+                optionset.toLowerCase() === "cas_male_options"
+                    ? "m"
+                    : optionset.toLowerCase() === "cas_female_options"
+                      ? "f"
+                      : optionset
+                            .toLowerCase()
+                            .replace(/^cas_/, "")
+                            .replace(/_options$/, ""),
+            male: textOf(e.get("frontenddesc"))?.toLowerCase() !== "female",
+            exceptions: table instanceof qb.Name ? qb.nameText(table.value, src.names) : undefined,
+        });
+    }
+    // categories, in THPS3's order of adding
+    const editable = g(EDITABLE);
+    if (!Array.isArray(editable)) throw new Error(`THPS3: no ${EDITABLE}`);
+    const categories: Category[] = [];
+    for (const e of editable) {
+        if (!(e instanceof qb.Struct)) continue;
+        const name = e.get("array_name");
+        if (!(name instanceof qb.Name)) continue;
+        const nameText = (v: qb.QbValue | undefined): string | undefined =>
+            v instanceof qb.Name ? qb.nameText(v.value, src.names) : undefined;
+        categories.push({
+            name: qb.nameText(name.value, src.names),
+            hsv: e.hasFlag("allow_edit_hsv"),
+            menu: nameText(e.get("options_menu_name")),
+            colorMenu: nameText(e.get("color_menu_name")),
+        });
+    }
+    const partName = (set: string, category: string): string => `${id}_${set}_${category}`.toLowerCase();
+    const bodyPart = `${id}_body`;
+    const submenu = (menu: string): string => `${id}_${menu}`;
+
+    // the roster's names (notwith: every other skater)
+    const roster = g("master_skater_list");
+    const skaterNames: string[] = [];
+    if (Array.isArray(roster))
+        for (const e of roster)
+            if (e instanceof qb.Struct) {
+                const n = e.get("name");
+                if (n instanceof qb.Name) skaterNames.push(qb.nameText(n.value, src.names));
+            }
+
+    // --- models (converted once each) ---
+    const data = findCaseless(install, "Data");
+    if (data === null) throw new Error(`${install}: no Data folder`);
+    const baseModel = thps3Skater.readModel(data);
+    const { skeleton, height } = thps3Skater.thps3Skeleton(baseModel);
+    const rebind = shifted(makeRebind(retarget, skeleton.rest));
+    const rebindStats: RebindStats = { vertices: 0, worst: 0, mean: 0 };
+    const files = new Map<string, Buffer>();
+    const meshesMissing: string[] = [];
+    const meshesUnread: string[] = [];
+    const materialMissing = new Set<string>();
+    const modelTextures = new Map<string, Set<string>>(); // overlay mesh -> its textures' names (lower case)
+    let duplicates = 0;
+    let unplaced = 0;
+    const emptyCol = thug2Col.writeCol({ objects: [], pad: 0 });
+    const sharedTdx = (() => {
+        const file = findCaseless(data, ...thps3Skater.MODEL);
+        return file === null ? [] : thps3Peds.readTdxBeside(file);
+    })();
+    // a model: its overlay mesh path, or undefined when it can't be had
+    const converted = new Map<string, string | undefined>();
+    const model = (thps3Path: string, atomics?: "board" | "body"): string | undefined => {
+        const rel = modelRel(thps3Path) + (atomics === "board" ? "_board" : "");
+        if (converted.has(rel)) return converted.get(rel);
+        const parts = modelRel(thps3Path).split("/");
+        const dir = findCaseless(data, "Models", ...parts.slice(0, -1));
+        const want = `${parts.at(-1)!}.skn`;
+        const file = dir === null ? undefined : fs.readdirSync(dir).find((f) => f.toLowerCase() === want);
+        if (dir === null || file === undefined) {
+            meshesMissing.push(thps3Path);
+            converted.set(rel, undefined);
+            return undefined;
+        }
+        const mesh = `${modelFolder(id)}/${rel}`;
+        try {
+            const skn = thps3Skin.readSkn(fs.readFileSync(path.join(dir, file)), file);
+            let take: number[] | undefined;
+            if (atomics !== undefined) {
+                const board = thps3Peds.boardAtomics(skn, thps3Skater.BONES.bone_board_root as number);
+                take = atomics === "board" ? board : skn.parts.map((_, k) => k).filter((k) => !board.includes(k));
+            }
+            const part = thps3Peds.convertCasPart(path.join(dir, file), baseModel, sharedTdx, height, mesh, take);
+            duplicates += part.duplicates;
+            unplaced += part.unplaced;
+            for (const m of part.missing) materialMissing.add(`${rel}: ${m}`);
+            const skin = thug2Scene.writeScene(rebindScene(part.scene, rebind, rebindStats));
+            thug2Scene.readScene(skin, mesh);
+            files.set(`${mesh}.skin.xbx`, skin);
+            files.set(`${mesh}.tex.xbx`, part.tex);
+            files.set(`${mesh}.col.xbx`, emptyCol);
+            files.set(`${mesh}.cas.xbx`, part.cas);
+            const names = new Set<string>();
+            for (const k of skn.parts.keys()) {
+                if (take !== undefined && !take.includes(k)) continue;
+                for (const m of skn.parts[k]!.geometry.materials) {
+                    const t = (m.ns?.texture ?? m.texture)?.name;
+                    if (t) names.add(t.toLowerCase());
+                }
+            }
+            modelTextures.set(mesh, names);
+        } catch (e) {
+            if (!(e instanceof Error && e.name === "FormatError")) throw e;
+            meshesUnread.push(`${thps3Path}: ${e.message}`);
+            converted.set(rel, undefined);
+            return undefined;
+        }
+        converted.set(rel, `${mesh}.skin`);
+        return `${mesh}.skin`;
+    };
+
+    // --- pictures (the swaps' textures) ---
+    const pictures = new Map<string, string | undefined>(); // THPS3 path -> overlay path
+    const texturesMissing: string[] = [];
+    const picture = (thps3Path: string): string | undefined => {
+        const rel = textureRel(thps3Path);
+        if (pictures.has(rel)) return pictures.get(rel);
+        const parts = thps3Path.replaceAll("\\", "/").split("/");
+        const name = parts.at(-1)!;
+        const dir = findCaseless(data, ...parts.slice(0, -1));
+        const want = (/\.png$/i.test(name) ? name : `${name}.png`).toLowerCase();
+        const file = dir === null ? undefined : fs.readdirSync(dir).find((f) => f.toLowerCase() === want);
+        if (dir === null || file === undefined) {
+            texturesMissing.push(thps3Path);
+            pictures.set(rel, undefined);
+            return undefined;
+        }
+        const out = `${textureFolder(id)}/${rel}`;
+        files.set(`${out}.img.xbx`, nativeImg(readPngBgra(fs.readFileSync(path.join(dir, file))), true));
+        pictures.set(rel, out);
+        return out;
+    };
+
+    // --- parts ---
+    const fields: [string, string][] = [];
+    const master: string[] = [];
+    let optionCount = 0;
+    let variants = 0;
+    let swapCount = 0;
+    const swapsOverSeven: string[] = [];
+    // per set: the parts in order with their options' meshes (for the later-parts audit)
+    const placed = new Map<string, { category: number; meshes: Set<string> }[]>();
+    const pendingSwaps: { set: string; category: number; replace: string }[] = [];
+    // the body's per-type scripts' pieces
+    const bodyColour = new Map<string, string[]>(); // set -> head options' colour lines
+    const meshscriptLines = new Map<string, string[]>(); // set -> jaw variant choices
+    const sets = [...new Map(bodies.map((b) => [b.set, b])).values()];
+
+    // the body and the board: an option per body type
+    const bodyOptions: string[] = [];
+    const boardOptions: string[] = [];
+    for (const b of bodies) {
+        const body = model(b.basicmesh, "body");
+        const board = model(b.basicmesh, "board");
+        bodyOptions.push(
+            `{\n            desc_id=${nsName(b.type)}\n            frontend_desc=${nsLocal(b.type)}\n` +
+                (body ? `            mesh=${nsString(body)}\n` : "") +
+                `            BODY_SCRIPT_${b.type}\n        }`,
+        );
+        boardOptions.push(
+            `{\n            desc_id=${nsName(b.type)}\n            frontend_desc=${nsLocal(b.type)}\n` +
+                (board ? `            mesh=${nsString(board)}\n` : "") +
+                "        }",
+        );
+    }
+    fields.push([bodyPart, `[\n        ${bodyOptions.join("\n        ")}\n    ]`]);
+    fields.push(["board", `[\n        ${boardOptions.join("\n        ")}\n    ]`]);
+    master.push(`{part=${bodyPart} male=0 female=0}`, "{part=board male=0 female=0}");
+
+    for (const b of sets) {
+        const os = g(b.optionset);
+        if (!(os instanceof qb.Struct)) {
+            leftOut.push(`${b.optionset}: not found`);
+            continue;
+        }
+        const partsOfSet: { category: number; meshes: Set<string> }[] = [];
+        placed.set(b.set, partsOfSet);
+        categories.forEach((c, ci) => {
+            const value = os.get(c.name);
+            const arr = value instanceof qb.Name ? src.globals.get(value.value) : value;
+            if (!Array.isArray(arr)) return;
+            const part = partName(b.set, c.name);
+            const options: string[] = [];
+            const meshes = new Set<string>();
+            for (const o of arr) {
+                if (!(o instanceof qb.Struct)) continue;
+                const desc = textOf(o.get("desc"));
+                if (desc === undefined) continue;
+                optionCount++;
+                const flags = flagsOf(o).map((f) => qb.nameText(f, src.names));
+                const flagSet = new Set(flags.map((f) => f.toLowerCase()));
+                // textures: the option's own, then its target's
+                const swaps: Swap[] = [];
+                const ownTexture = o.get("texture");
+                const textureList = o.get("textures");
+                const direct = [
+                    ...(ownTexture instanceof qb.Struct ? [ownTexture] : []),
+                    ...(Array.isArray(textureList) ? textureList.filter((t) => t instanceof qb.Struct) : []),
+                ] as qb.Struct[];
+                for (const t of direct) {
+                    const replace = textOf(t.get("replace"));
+                    const w = textOf(t.get("with"));
+                    const dir = textOf(t.get("image_dir"));
+                    if (replace !== undefined && w !== undefined)
+                        swaps.push({ replace, with: dir === undefined ? w : `${dir}/${w}` });
+                }
+                let hsv: TargetResult["hsv"];
+                const target = textOf(o.get("target"));
+                if (target !== undefined) {
+                    const params: Params = new Map();
+                    for (const [k, v] of o.entries) {
+                        if (k === null) continue;
+                        const n = qb.nameText(k.value, src.names).toLowerCase();
+                        if (typeof v === "string" || typeof v === "number") params.set(n, v);
+                        else if (v instanceof qb.Name) params.set(n, qb.nameText(v.value, src.names));
+                    }
+                    for (const f of flagSet) params.set(f, true);
+                    const r = evalTarget(src.scripts, target, params);
+                    swaps.push(...r.swaps);
+                    hsv = r.hsv;
+                    for (const d of r.dynamic) dynamicSeen.set(d, (dynamicSeen.get(d) ?? 0) + 1);
+                }
+                const lines: string[] = [`desc_id=${nsName(desc)}`, `frontend_desc=${nsLocal(desc)}`];
+                // meshes
+                const meshValue = o.get("mesh");
+                const meshList = Array.isArray(meshValue) ? meshValue : meshValue === undefined ? [] : [meshValue];
+                let mi = 0;
+                for (const m of meshList) {
+                    if (typeof m !== "string") continue;
+                    const mesh = model(m);
+                    if (mesh === undefined) continue;
+                    if (mi < 5) lines.push(`${mi === 0 ? "mesh" : `mesh${mi}`}=${nsString(mesh)}`);
+                    meshes.add(mesh.replace(/\.skin$/, ""));
+                    mi++;
+                }
+                // swaps (THUG2's seven slots)
+                const slots: string[] = [];
+                for (const sw of swaps) {
+                    const pic = picture(sw.with);
+                    if (pic === undefined) continue;
+                    const n = slots.length / 3;
+                    if (n >= 7) continue;
+                    const suffix = n === 0 ? "" : String(n);
+                    slots.push(
+                        `replace${suffix}=${nsString(sw.replace)}`,
+                        `with${suffix}=${nsString(pic)}`,
+                        `in${suffix}=all`,
+                    );
+                    pendingSwaps.push({ set: b.set, category: ci, replace: sw.replace.toLowerCase() });
+                    swapCount++;
+                }
+                if (swaps.length > 7) swapsOverSeven.push(`${part} ${desc} (${swaps.length})`);
+                lines.push(...slots);
+                if (hsv !== undefined) {
+                    lines.push(`default_h=${hsv.h}`, `default_s=${hsv.s}`, `default_v=${hsv.v}`);
+                    // (SetSkaterHSV colours the skin: the body's colour when this option is chosen)
+                    const colour = bodyColour.get(b.set) ?? [];
+                    colour.push(
+                        `GetPart part=${part}\n    if ChecksumEquals a=<desc_id> b=${nsName(desc)} {\n        <skin_h> = ${hsv.h}\n        <skin_s> = ${hsv.s}\n        <skin_v> = ${hsv.v}\n    }`,
+                    );
+                    bodyColour.set(b.set, colour);
+                }
+                for (const f of flags) lines.push(nsName(f));
+                const only = o.get("onlywith") ?? o.get("OnlyWith");
+                const not = o.get("notwith");
+                if (only instanceof qb.Name) lines.push(`only_with=[${nsName(qb.nameText(only.value, src.names))}]`);
+                else if (not instanceof qb.Name) {
+                    const n = qb.nameText(not.value, src.names).toLowerCase();
+                    lines.push(
+                        `only_with=[${skaterNames
+                            .filter((s) => s.toLowerCase() !== n)
+                            .map(nsName)
+                            .join(", ")}]`,
+                    );
+                }
+                const unlock = o.get("UnlockFlag");
+                if (unlock instanceof qb.Name)
+                    lines.push(`unlock_flag=${nsName(qb.nameText(unlock.value, src.names))}`);
+                // a meshscript: a variant per face
+                const meshscript = textOf(o.get("meshscript"));
+                if (meshscript !== undefined) {
+                    const faces = ["light_face", "tan_face", "dark_face"];
+                    const choose: string[] = [];
+                    for (const face of faces) {
+                        const r = evalMeshes(src.scripts, meshscript, new Map([[face, true]]));
+                        const vdesc = `${desc} (${face.replace("_face", "")})`;
+                        const vlines = [`desc_id=${nsName(vdesc)}`, `frontend_desc=${nsLocal(desc)}`, "hidden"];
+                        let vi = 0;
+                        for (const m of r) {
+                            const mesh = model(m);
+                            if (mesh === undefined) continue;
+                            if (vi < 5) vlines.push(`${vi === 0 ? "mesh" : `mesh${vi}`}=${nsString(mesh)}`);
+                            meshes.add(mesh.replace(/\.skin$/, ""));
+                            vi++;
+                        }
+                        options.push(`{\n            ${vlines.join("\n            ")}\n        }`);
+                        variants++;
+                        choose.push(
+                            `if PartGotFlag part=${partName(b.set, "head")} flag=${face} {\n            SetPart part=${part} desc_id=${nsName(vdesc)} use_default_hsv=<use_default_hsv> h=<h> s=<s> v=<v>\n        }`,
+                        );
+                    }
+                    const lines2 = meshscriptLines.get(b.set) ?? [];
+                    lines2.push(
+                        `if GotPart part=${part} {\n        GetPart part=${part}\n        if ChecksumEquals a=<desc_id> b=${nsName(desc)} {\n        ${choose.join("\n        ")}\n        }\n    }`,
+                    );
+                    meshscriptLines.set(b.set, lines2);
+                }
+                options.push(`{\n            ${lines.join("\n            ")}\n        }`);
+            }
+            fields.push([part, `[\n        ${options.join("\n        ")}\n    ]`]);
+            partsOfSet.push({ category: ci, meshes });
+            const entry = [`part=${part}`, `male=${b.set === "m" ? 1 : 0}`, `female=${b.set === "f" ? 1 : 0}`];
+            if (c.menu !== undefined) entry.push(`submenu=${submenu(c.menu)}`);
+            if (c.hsv && c.colorMenu !== undefined) entry.push(`colormenu=${submenu(c.colorMenu)}`);
+            master.push(`{${entry.join(" ")}}`);
+        });
+    }
+    // (master_editable_list: the categories in THPS3's order, each set's part of it together)
+    const ordered = [
+        ...master.slice(0, 2),
+        ...categories.flatMap((c) =>
+            master.slice(2).filter((e) => sets.some((b) => e.startsWith(`{part=${partName(b.set, c.name)} `))),
+        ),
+    ];
+    fields.push(["master_editable_list", `[\n        ${ordered.join("\n        ")}\n    ]`]);
+
+    // the swaps' audit: a texture a part added later has too (THPS3 replaced it only on the parts before)
+    let reachingLater = 0;
+    for (const sw of pendingSwaps) {
+        const later = placed.get(sw.set)?.filter((p) => p.category > sw.category) ?? [];
+        if (later.some((p) => [...p.meshes].some((m) => modelTextures.get(m)?.has(sw.replace)))) reachingLater++;
+    }
+
+    // the body's scripts: the exceptions, the meshscript variants and the skin colour
+    let exceptionCount = 0;
+    const bodyScripts = new Map<string, string>();
+    for (const b of bodies) {
+        const table = b.exceptions === undefined ? undefined : g(b.exceptions);
+        const parts = categories.map((c) => [c.name, partName(b.set, c.name)] as const);
+        const lines: string[] = [];
+        if (Array.isArray(table)) {
+            const made = exceptionsScript(table, parts, src.names, bodyPart, partName(b.set, "head"));
+            lines.push(made.text);
+            exceptionCount += made.conditions;
+        }
+        lines.push(...(meshscriptLines.get(b.set) ?? []));
+        const colour = bodyColour.get(b.set);
+        if (colour?.length) {
+            lines.push(
+                ...colour,
+                `if GotParam skin_h {\n        SetPart part=${bodyPart} desc_id=${nsName(b.type)} use_default_hsv=0 h=<skin_h> s=<skin_s> v=<skin_v>\n    }`,
+            );
+        }
+        bodyScripts.set(
+            b.type,
+            lines.length ? `script disqualify_script {\n    ${lines.join("\n    ")}\n            }` : "",
+        );
+    }
+    const bodyField = fields.find(([n]) => n === bodyPart)!;
+    bodyField[1] = bodyField[1].replace(/BODY_SCRIPT_([A-Za-z0-9_]+)/g, (_, t: string) => bodyScripts.get(t) ?? "");
+
+    // appearances and the roster
+    const appearanceNames = new Set<number>();
+    if (Array.isArray(roster))
+        for (const e of roster)
+            if (e instanceof qb.Struct) {
+                const p = e.get("profile");
+                if (p instanceof qb.Name) appearanceNames.add(p.value);
+            }
+    for (const e of list)
+        if (e instanceof qb.Struct) {
+            const p = e.get("defaultprofile");
+            if (p instanceof qb.Name) appearanceNames.add(p.value);
+        }
+    let appearances = 0;
+    const bodyOf = new Map(bodies.map((b) => [b.type.toLowerCase(), b]));
+    const appearanceBody = new Map<number, Body>();
+    for (const k of [...appearanceNames].sort((a, b) => a - b)) {
+        let value = src.globals.get(k);
+        let name = k;
+        // (appearance_default_male = appearance_custom_skater_male: the global it names)
+        while (value instanceof qb.Name) {
+            name = value.value;
+            value = src.globals.get(value.value);
+        }
+        if (!(value instanceof qb.Struct)) continue;
+        const made = appearanceText(value, bodyOf, src.names, partName, bodyPart);
+        if (made === undefined) continue;
+        appearanceBody.set(k, made.body);
+        fields.push([qb.nameText(k, src.names), made.text]);
+        if (name !== k) appearanceBody.set(name, made.body);
+        appearances++;
+    }
+    let pros = 0;
+    if (Array.isArray(roster)) {
+        const named = new Map(src.names);
+        for (const n of ["default_appearance", "is_male", "first_name"]) named.set(qb.checksum(n), n);
+        fields.push(["master_skater_list", rosterText(roster, appearanceBody, named)]);
+        pros = roster.length;
+    }
+
+    // Edit Skater: THPS3's pages
+    const pages = editPages(src, categories, (menu) => {
+        // (a row's link: a part's options menu or its colour menu)
+        for (const c of categories) {
+            if (c.menu === menu) return { submenu: submenu(menu), colour: false, category: c.name };
+            if (c.colorMenu === menu && c.hsv) return { submenu: submenu(menu), colour: true, category: c.name };
+        }
+        return undefined;
+    });
+    for (const [name, value] of pages.lists) fields.push([name, value]);
+    fields.push([CATEGORIES, pages.categories]);
+    leftOut.push(...pages.leftOut);
+    leftOut.push(
+        "body scaling (appearances' height_scale / weight_scale, scaling_mode, apply_kid_mode / apply_normal_mode): THUG2's",
+        "the skullcaps (replace_male_skullcap / replace_female_skullcap: a hat's face texture by the head's skin flag)",
+        "onlywith / notwith while the model is built (only the menus' only_with)",
+    );
+
+    const global = setGlobal(id);
+    const ns = `${global} = {\n${fields.map(([n, v]) => `    ${nsName(n)}=${v}`).join("\n")}\n}\n`;
+    const meshes = [...converted.values()].filter((v) => v !== undefined).length;
+    const counts: Thps3Counts = {
+        bodies: bodies.length,
+        parts: master.length,
+        options: optionCount,
+        variants,
+        swaps: swapCount,
+        swapsOverSeven,
+        swapsReachingLater: reachingLater,
+        dynamic: [...dynamicSeen].map(([d, n]) => `${d} x${n}`),
+        exceptions: exceptionCount,
+        appearances,
+        pros,
+        categories: pages.count,
+        meshes,
+        meshesMissing,
+        meshesUnread,
+        texturesMissing,
+        materialTexturesMissing: [...materialMissing],
+        duplicates,
+        unplaced,
+        rebind: { ...rebindStats, mean: rebindStats.vertices ? rebindStats.mean / rebindStats.vertices : 0 },
+        leftOut,
+    };
+    report.push(
+        `THPS3's Create-a-Skater: ${counts.bodies} bodies, ${counts.parts} parts, ${counts.options} options ` +
+            `(${counts.variants} face variants), ${counts.swaps} texture swaps` +
+            (swapsOverSeven.length ? ` (over THUG2's seven: ${swapsOverSeven.join("; ")})` : "") +
+            `, ${reachingLater} swaps whose texture a later part has too, ${counts.exceptions} exception conditions, ` +
+            `${counts.appearances} appearances, a roster of ${pros}, ${counts.categories} Edit Skater pages`,
+        `${meshes} models re-skinned onto THUG2's skater (${counts.rebind.vertices} vertices moved mean ` +
+            `${counts.rebind.mean.toFixed(2)}, worst ${counts.rebind.worst.toFixed(2)} units; ${duplicates} duplicate ` +
+            `triangles left out, ${unplaced} masked triangles unplaced)` +
+            (meshesMissing.length ? `; models not found: ${meshesMissing.join(" ")}` : "") +
+            (meshesUnread.length ? `; models not readable: ${meshesUnread.join("; ")}` : "") +
+            (materialMissing.size ? `; material textures in no dictionary: ${[...materialMissing].join(" ")}` : "") +
+            (texturesMissing.length ? `; pictures not found: ${texturesMissing.join(" ")}` : ""),
+        `target statements not run here: ${counts.dynamic.join(", ") || "none"}`,
+        `not carried yet: ${leftOut.join("; ")}`,
+    );
+    return {
+        global,
+        ns,
+        names: fields.map(([n]) => n),
+        files,
+        report,
+        counts: {
+            globals: fields.length,
+            parts: master.length,
+            categories: pages.count,
+            pros,
+            meshes,
+            meshesMissing,
+            meshesUnread,
+            textures: [...pictures.values()].filter((p) => p !== undefined).length,
+            texturesMissing,
+            shapeKeysDropped: [],
+            scriptsBrought: [],
+            scriptsThug2: [],
+            rebind: counts.rebind,
+        },
+        thps3: counts,
+    } as CasSet & { thps3: Thps3Counts };
+}
+
+// The rebind for vertices carrying THPS3's bone numbers (the converter's): the rig's skeleton has its made root first,
+// THPS3's bone b at b + 1.
+export function shifted(r: Rebind): Rebind {
+    return { ...r, targetOf: r.targetOf.slice(1), measuredFrom: r.measuredFrom.slice(1) };
+}
+
+// A meshscript (apply_beard: apply_mesh_with_skintone {light_mesh tan_mesh dark_mesh}, by the face flag) run on a face:
+// the meshes its ApplyMesh calls add.
+export function evalMeshes(scripts: Scripts, name: string, params: Params): string[] {
+    const out: string[] = [];
+    const run = (script: string, p: Params, depth: number): void => {
+        const body = scripts(script);
+        if (body === undefined || depth > 8) return;
+        const live: boolean[] = [];
+        const running = (): boolean => live.every((x) => x);
+        for (const line of body) {
+            if (line === "}") {
+                live.pop();
+                continue;
+            }
+            const cond = /^if (NOT )?GotParam (<?)([A-Za-z0-9_]+)>? \{$/.exec(line);
+            if (cond) {
+                const has = p.has(cond[3]!.toLowerCase());
+                live.push(cond[1] ? !has : has);
+                continue;
+            }
+            if (/^\} else \{$/.test(line)) {
+                live.push(!live.pop()!);
+                continue;
+            }
+            if (!running()) continue;
+            const word = /^([A-Za-z0-9_]+)\b(.*)$/.exec(line);
+            if (!word) continue;
+            const args = statementParams(word[2]!, p);
+            const lower = word[1]!.toLowerCase();
+            if (lower === "applymesh") {
+                const m = args.get("mesh");
+                if (typeof m === "string") out.push(m);
+                continue;
+            }
+            if (lower === "verifyparam" || lower === "script_assert") continue;
+            run(word[1]!, args, depth + 1);
+        }
+    };
+    run(name, params, 0);
+    return out;
+}
+
+// THPS3's exception table (cas_general_exceptions: [{condition={...} disqualify={...} or [{...}...]}]) as script lines
+// for the body's disqualify_script: every condition tested on the appearance first (locals <x_n>), then the parts
+// disqualified. A condition: {flag=F} (a part of the skater has F), {part flag_is_not=F} (the part is there without F),
+// {part "desc"} (the part is that option); a disqualified thing: {part} (the part), {part "desc"} (the part if it is
+// that option), {flag=F} (every part with F).
+export function exceptionsScript(
+    table: readonly qb.QbValue[],
+    parts: readonly (readonly [string, string])[],
+    names: ReadonlyMap<number, string>,
+    _body: string,
+    _head: string,
+): { text: string; conditions: number } {
+    const partOf = new Map(parts.map(([c, p]) => [c.toLowerCase(), p]));
+    const nameOf = (v: qb.QbValue): string | undefined =>
+        v instanceof qb.Name ? qb.nameText(v.value, names) : undefined;
+    const tests: string[] = [];
+    const clears: string[] = [];
+    let n = 0;
+    for (const e of table) {
+        if (!(e instanceof qb.Struct)) continue;
+        const condition = e.get("condition");
+        const dq = e.get("disqualify");
+        if (!(condition instanceof qb.Struct) || dq === undefined) continue;
+        const local = `exception_${n}`;
+        const test = conditionTest(condition, partOf, names);
+        if (test === undefined) continue;
+        n++;
+        tests.push(`<${local}> = 0\n    ${test.replaceAll("SET", `<${local}> = 1`)}`);
+        const list = Array.isArray(dq) ? dq : [dq];
+        for (const d of list) {
+            if (!(d instanceof qb.Struct)) continue;
+            const flag = d.get("flag");
+            const bare = d.entries.filter(([k]) => k === null).map(([, v]) => v);
+            const part = bare.map(nameOf).find((x) => x !== undefined);
+            const desc = bare.find((v) => typeof v === "string") as string | undefined;
+            if (flag instanceof qb.Name) {
+                const f = qb.nameText(flag.value, names);
+                for (const [, p] of parts)
+                    clears.push(
+                        `if (<${local}> = 1) {\n        if PartGotFlag part=${p} flag=${f} {\n            ClearPart part=${p}\n        }\n    }`,
+                    );
+            } else if (part !== undefined && partOf.has(part.toLowerCase())) {
+                const p = partOf.get(part.toLowerCase())!;
+                if (desc !== undefined)
+                    clears.push(
+                        `if (<${local}> = 1) {\n        if GotPart part=${p} {\n            GetPart part=${p}\n            if ChecksumEquals a=<desc_id> b=${nsName(desc)} {\n                ClearPart part=${p}\n            }\n        }\n    }`,
+                    );
+                else clears.push(`if (<${local}> = 1) {\n        ClearPart part=${p}\n    }`);
+            }
+        }
+    }
+    return { text: [...tests, ...clears].join("\n    "), conditions: n };
+}
+
+function conditionTest(
+    c: qb.Struct,
+    partOf: ReadonlyMap<string, string>,
+    names: ReadonlyMap<number, string>,
+): string | undefined {
+    const flag = c.get("flag");
+    const not = c.get("flag_is_not");
+    const bare = c.entries.filter(([k]) => k === null).map(([, v]) => v);
+    const part = bare.map((v) => (v instanceof qb.Name ? qb.nameText(v.value, names) : undefined)).find((x) => x);
+    const desc = bare.find((v) => typeof v === "string") as string | undefined;
+    if (flag instanceof qb.Name && part === undefined) {
+        const f = qb.nameText(flag.value, names);
+        return [...partOf.values()]
+            .map((p) => `if PartGotFlag part=${p} flag=${f} {\n        SET\n    }`)
+            .join("\n    ");
+    }
+    if (part === undefined || !partOf.has(part.toLowerCase())) return undefined;
+    const p = partOf.get(part.toLowerCase())!;
+    if (not instanceof qb.Name)
+        return `if GotPart part=${p} {\n        if NOT PartGotFlag part=${p} flag=${qb.nameText(not.value, names)} {\n            SET\n        }\n    }`;
+    if (desc !== undefined)
+        return `if GotPart part=${p} {\n        GetPart part=${p}\n        if ChecksumEquals a=<desc_id> b=${nsName(desc)} {\n            SET\n        }\n    }`;
+    return `if GotPart part=${p} {\n        SET\n    }`;
+}
+
+// An appearance (body_type={value=male} head={desc="Tony Hawk" h s v use_default_hsv} ...) with THUG2's part names:
+// the body and board parts of its body type, each category under its set's part, desc -> desc_id.
+function appearanceText(
+    a: qb.Struct,
+    bodies: ReadonlyMap<string, Body>,
+    names: ReadonlyMap<number, string>,
+    partName: (set: string, category: string) => string,
+    bodyPart: string,
+): { text: string; body: Body } | undefined {
+    const bt = a.get("body_type");
+    const v = bt instanceof qb.Struct ? bt.get("value") : undefined;
+    const body = v instanceof qb.Name ? bodies.get(qb.nameText(v.value, names).toLowerCase()) : undefined;
+    if (body === undefined) return undefined;
+    const lines = [`${bodyPart}={desc_id=${nsName(body.type)}}`, `board={desc_id=${nsName(body.type)}}`];
+    for (const [k, value] of a.entries) {
+        if (k === null) continue;
+        const cat = qb.nameText(k.value, names);
+        if (cat === "body_type" || !(value instanceof qb.Struct)) continue;
+        const desc = textOf(value.get("desc"));
+        if (desc === undefined) continue; // (height_scale / weight_scale / scaling_mode: left out - the report)
+        const rest = value.entries
+            .filter(([n]) => n !== null && qb.nameText(n.value, names) !== "desc")
+            .map(([n, x]) => `${qb.nameText(n!.value, names)}=${qb.toNs(x, names).trim()}`);
+        lines.push(`${partName(body.set, cat)}={desc_id=${nsName(desc)}${rest.length ? ` ${rest.join(" ")}` : ""}}`);
+    }
+    return { text: `{\n        ${lines.join("\n        ")}\n    }`, body };
+}
+
+// master_skater_list as THUG2 reads it: profile -> default_appearance, is_male (the body type's), first_name (the display
+// name's first word), skater_family (withFamilies).
+function rosterText(
+    roster: readonly qb.QbValue[],
+    bodyOf: ReadonlyMap<number, Body>,
+    names: ReadonlyMap<number, string>,
+): string {
+    const entries: string[] = [];
+    for (const e of roster) {
+        if (!(e instanceof qb.Struct)) continue;
+        const profile = e.get("profile");
+        const body = profile instanceof qb.Name ? bodyOf.get(profile.value) : undefined;
+        const s = new qb.Struct(
+            e.entries.map(([k, v]) => [
+                k !== null && k.value === qb.checksum("profile") ? new qb.Name(qb.checksum("default_appearance")) : k,
+                v,
+            ]),
+        );
+        if (s.get("is_male") === undefined) s.set("is_male", body?.male === false ? 0 : 1);
+        const display = textOf(s.get("display_name"));
+        if (s.get("first_name") === undefined && display !== undefined) s.set("first_name", display.split(" ")[0]!);
+        entries.push(qb.toNs(s, names, 1).trim());
+    }
+    return withFamilies(`[\n    ${entries.join("\n    ")}\n]`);
+}
+
+// THPS3's Edit Skater pages (casmenu.qb's cas_<page>_children: rows of text and link) as edit_skater_categories and an
+// option list per page (THUG2's shape: {text submenu} - a part's options; {text submenu modifier} a colour). A page with
+// no row THUG2's menus can show (General: name, age, sex, height...; Stats) is left out and listed.
+export const PAGES = ["general", "heads", "torsos", "legs", "pads", "stats"] as const;
+function editPages(
+    src: Source,
+    _categories: readonly Category[],
+    linkOf: (menu: string) => { submenu: string; colour: boolean; category: string } | undefined,
+): { lists: [string, string][]; categories: string; count: number; leftOut: string[] } {
+    const lists: [string, string][] = [];
+    const cats: string[] = [];
+    const leftOut: string[] = [];
+    for (const page of PAGES) {
+        const children = src.globals.get(qb.checksum(`cas_${page}_children`));
+        if (!Array.isArray(children)) continue;
+        const rows: string[] = [];
+        const dropped: string[] = [];
+        for (const c of children) {
+            if (!(c instanceof qb.Struct)) continue;
+            const text = textOf(c.get("text"));
+            const link = c.get("link");
+            const linked = link instanceof qb.Name ? linkOf(qb.nameText(link.value, src.names)) : undefined;
+            if (text === undefined) continue;
+            if (linked === undefined) {
+                dropped.push(text);
+                continue;
+            }
+            rows.push(
+                `{\n            text=${nsLocal(text)}\n            submenu=${linked.submenu}` +
+                    (linked.colour ? "\n            modifier" : "") +
+                    "\n        }",
+            );
+        }
+        if (dropped.length) leftOut.push(`Edit Skater page ${page}: ${dropped.join(", ")}`);
+        if (!rows.length) continue;
+        const list = `edit_skater_thps3_${page}_options`;
+        lists.push([list, `[\n        ${rows.join("\n        ")}\n    ]`]);
+        const title = page[0]!.toUpperCase() + page.slice(1);
+        cats.push(
+            `{\n            text=${nsLocal(title)}\n            pad_choose_script=edit_skater_create_options_menu\n` +
+                `            pad_choose_params={category=${cats.length + 1} options_array=${list}}\n        }`,
+        );
+    }
+    return { lists, categories: `[\n        ${cats.join("\n        ")}\n    ]`, count: cats.length, leftOut };
+}
+
+void key;
+void fieldOf;

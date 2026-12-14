@@ -22,6 +22,7 @@ import { exitWith } from "thug2-level-converter-core/lib/cli.ts";
 import * as thps3Messages from "thug2-thps3-level-converter/thps3_levels/thps3_career_scripts.ts";
 import { type BuiltAnims, buildAnims, loadScript, SKATER_RIGS, writeAnims } from "./career_anims.ts";
 import { buildCasSet, CAS_RIGS, type CasSet, type Decompile, thug2MenuScripts, writeCasFiles } from "./career_cas.ts";
+import { buildThps3CasSet } from "./career_cas_thps3.ts";
 import {
     auditStarts,
     careerMoves,
@@ -613,18 +614,21 @@ export function addCas(
             continue;
         }
         const scripts = path.join(careerFolder.get(career) ?? "", career.trick_set.scripts);
-        const set = buildCasSet(
-            career.id,
-            scripts,
-            game,
-            install,
-            retarget,
-            decompile,
-            compileScripts,
-            new Set(tricks?.fields.keys() ?? []),
-            rigOf,
-            menus,
-        );
+        // (round T3CAS2: THPS3's CAS translated - career_cas_thps3.ts)
+        const set = rigOf.translate
+            ? buildThps3CasSet(career.id, scripts, install, retarget, decompile)
+            : buildCasSet(
+                  career.id,
+                  scripts,
+                  game,
+                  install,
+                  retarget,
+                  decompile,
+                  compileScripts,
+                  new Set(tricks?.fields.keys() ?? []),
+                  rigOf,
+                  menus,
+              );
         careerCas.set(career, set);
         report.push(`career ${career.id}: its Create-a-Skater - ${set.report.join("; ")}`);
     }
