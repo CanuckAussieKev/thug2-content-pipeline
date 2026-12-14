@@ -984,6 +984,9 @@ function appearanceText(
 
 // master_skater_list as THUG2 reads it: profile -> default_appearance, is_male (the body type's), first_name (the display
 // name's first word), skater_family (withFamilies).
+// THUG2's special slots a skater has (src/game/rider/trick_queue.cpp kSpecialTrickSlots).
+export const SPECIAL_SLOTS = 12;
+
 function rosterText(
     roster: readonly qb.QbValue[],
     bodyOf: ReadonlyMap<number, Body>,
@@ -1003,6 +1006,19 @@ function rosterText(
         if (s.get("is_male") === undefined) s.set("is_male", body?.male === false ? 0 : 1);
         const display = textOf(s.get("display_name"));
         if (s.get("first_name") === undefined && display !== undefined) s.set("first_name", display.split(" ")[0]!);
+        // (THUG2's skater has SPECIAL_SLOTS special slots - the engine reads every one: THPS3's 10 and the rest vacant)
+        const specials = s.get("specials");
+        const slots = specials instanceof qb.Struct ? specials.entries.find(([k]) => k === null)?.[1] : undefined;
+        if (Array.isArray(slots))
+            while (slots.length < SPECIAL_SLOTS) {
+                const unassigned = new qb.Name(qb.checksum("Unassigned"));
+                slots.push(
+                    new qb.Struct([
+                        [new qb.Name(qb.checksum("trickslot")), unassigned],
+                        [new qb.Name(qb.checksum("trickname")), unassigned],
+                    ]),
+                );
+            }
         entries.push(qb.toNs(s, names, 1).trim());
     }
     return withFamilies(`[\n    ${entries.join("\n    ")}\n]`);
