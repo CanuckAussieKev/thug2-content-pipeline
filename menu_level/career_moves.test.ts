@@ -62,6 +62,8 @@ test("a move is the game's when its physics.qb has the move's own tuning, or its
             "focus",
             "projectile",
             "created_trick",
+            "recover_in_air",
+            "turnaround",
             "walking",
             "freak_out",
             "thug2_hud",

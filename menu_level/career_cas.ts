@@ -172,7 +172,9 @@ function readSource(folder: string, decompile: Decompile, game: qb.QbGame): Sour
         } catch {
             parsed = undefined;
         }
-        if (parsed !== undefined) {
+        // (a script held in a structure - THPS4's part lists' disqualify_script - has no value text of the core's:
+        // such a file's globals are NeverScript's)
+        if (parsed !== undefined && !parsed.globals.some(([, v]) => qb.holdsScript(v))) {
             for (const [k, v] of parsed.names) names.set(k, v);
             for (const [k, v] of parsed.globals)
                 text.set(k.value, {
@@ -181,7 +183,7 @@ function readSource(folder: string, decompile: Decompile, game: qb.QbGame): Sour
                     file,
                 });
         } else {
-            // (a file the core's reader can't parse - THPS4's part lists hold scripts inside structures: NeverScript's)
+            // (a file the core's reader can't parse or write as text: NeverScript's)
             for (const g of splitGlobals(decompile(data, file))) {
                 const k = nameKey(g.name);
                 if (!g.name.startsWith("#") && !g.name.startsWith("`")) names.set(k, g.name);

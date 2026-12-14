@@ -118,22 +118,148 @@ export interface HudProfile {
 export const hudScriptName = (game: string, script: string): string =>
     `ported_career_hud_${game.toLowerCase()}_${script.toLowerCase()}`;
 
-// THPS3's .fnt and THPS4's <name>fnt.dat as THUG2's .fnt.xbx (src/formats/font_format.h): the same font, with THUG2's
-// character map format word (1) after the first u32 and each character map entry 6 bytes (u16 baseline, i16 character,
-// 2 bytes of 0) where the older games had 4. The page, its texels, palette and the glyph rectangles follow as they are.
-// (THUG2's own newtimerfont is THPS4's newtimerfontfnt.dat laid out so: 26 bytes longer for its 11 characters.)
-export function nativeFont(data: Buffer): Buffer {
+// A THPS3 / THPS4 font file (<name>.fnt, <name>fnt.dat) read: its header, character map, page and glyph rectangles.
+// The layout: u32 the file's size, u32 the glyph count, u32 height, u32 base; each glyph's map entry (u16 baseline, i16
+// character); the page section - u32 its size, u16 width, u16 height, u16 8 (bits a texel), 6 bytes unread; the texels
+// (one palette index each, the count rounded up to 4); the palette (256 R G B A, PS2 alpha: 0x80 opaque); u32 the glyph
+// count again; each glyph's rectangle (u16 x, y, width, height).
+export interface SourceFont {
+    height: number;
+    base: number;
+    map: Buffer; // the glyphs' map entries (4 bytes each)
+    width: number; // the page's
+    pageHeight: number;
+    texels: Buffer; // width x pageHeight palette indexes
+    palette: Buffer; // 1024 bytes
+    rects: { x: number; y: number; w: number; h: number }[];
+}
+export function readSourceFont(data: Buffer): SourceFont {
+    const bad = (): never => {
+        throw new Error("not a font of THPS3 / THPS4's form");
+    };
+    if (data.length < 16) bad();
     const count = data.readUInt32LE(4);
-    if (count < 0 || count > 256 || data.length < 16 + count * 4) throw new Error("not a font of THPS3 / THPS4's form");
+    if (count > 256 || data.length < 16 + count * 4 + 16) bad();
+    const page = 16 + count * 4;
+    const width = data.readUInt16LE(page + 4);
+    const pageHeight = data.readUInt16LE(page + 6);
+    const texelBytes = (width * pageHeight + 3) & ~3;
+    const rectsAt = page + 16 + texelBytes + 0x400 + 4;
+    if (data.length < rectsAt + count * 8) bad();
+    const rects = [];
+    for (let i = 0; i < count; i++) {
+        const at = rectsAt + i * 8;
+        rects.push({
+            x: data.readUInt16LE(at),
+            y: data.readUInt16LE(at + 2),
+            w: data.readUInt16LE(at + 4),
+            h: data.readUInt16LE(at + 6),
+        });
+    }
+    return {
+        height: data.readUInt32LE(8),
+        base: data.readUInt32LE(12),
+        map: data.subarray(16, page),
+        width,
+        pageHeight,
+        texels: data.subarray(page + 16, page + 16 + width * pageHeight),
+        palette: data.subarray(page + 16 + texelBytes, page + 16 + texelBytes + 0x400),
+        rects,
+    };
+}
+
+// (round FONTFIX) THUG2's mark of a page whose texels are magnified as whole texels (src/formats/font_format.h
+// kSharpPageMark, the page header's +0xC: "SHRP"): the engine scales it up sharply, without the bilinear smear.
+export const SHARP_PAGE_MARK = 0x50524853;
+// The transparent gutter kept round every glyph of a converted page, in texels.
+export const GLYPH_GUTTER = 1;
+
+// THPS3's .fnt and THPS4's <name>fnt.dat as THUG2's .fnt.xbx (src/formats/font_format.h): the same glyphs, with THUG2's
+// character map format word (1) after the first u32 and each character map entry 6 bytes (u16 baseline, i16 character,
+// 2 bytes of 0) where the older games had 4. (THUG2's own newtimerfont is THPS4's newtimerfontfnt.dat laid out so.)
+// (round FONTFIX) The page is packed again, each glyph's texels as they are with a transparent gutter round it, and
+// marked sharp. THUG2 samples a glyph from its rectangle's edges (0x004CF0F0: u = x / width), so a filtered texel at the
+// edge is half the neighbour's; THUG2's and THPS4's pages leave a transparent texel between glyphs for that. THPS3's
+// pages pack them edge to edge (its own reader, THPS3.exe 0x004F5130, samples half a texel inside the rectangle:
+// u = (x + 0.5) / width), so in THUG2 each glyph took a stripe of its neighbour (the mark before the I of NOSEGRIND: the
+// H's last column). Every converted font goes through here, so every one gets the gutter.
+export function nativeFont(data: Buffer): Buffer {
+    const font = readSourceFont(data);
+    const count = font.rects.length;
+    const alpha = (index: number): number => font.palette[index * 4 + 3]!;
+    // the gutter's index: the transparent one the glyphs use most (outside them some pages are opaque), else any
+    const uses = new Map<number, number>();
+    for (const r of font.rects)
+        for (let y = r.y; y < r.y + r.h && y < font.pageHeight; y++)
+            for (let x = r.x; x < r.x + r.w && x < font.width; x++) {
+                const index = font.texels[y * font.width + x]!;
+                if (alpha(index) === 0) uses.set(index, (uses.get(index) ?? 0) + 1);
+            }
+    let clear = [...uses].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0];
+    if (clear === undefined) {
+        clear = 0;
+        for (let i = 1; i < 256; i++) if (alpha(i) < alpha(clear)) clear = i;
+    }
+    // rows, in the glyphs' order: each glyph at a gutter from the page's edge and from its neighbours
+    const gap = GLYPH_GUTTER;
+    let width = font.width;
+    for (const r of font.rects) while (r.w + 2 * gap > width) width *= 2;
+    const placed: { x: number; y: number }[] = [];
+    let x = gap;
+    let y = gap;
+    let row = 0;
+    for (const r of font.rects) {
+        if (r.w === 0 || r.h === 0) {
+            placed.push({ x: 0, y: 0 });
+            continue;
+        }
+        if (x + r.w + gap > width) {
+            x = gap;
+            y += row + gap;
+            row = 0;
+        }
+        placed.push({ x, y });
+        x += r.w + gap;
+        row = Math.max(row, r.h);
+    }
+    let pageHeight = 1;
+    while (pageHeight < y + row + gap) pageHeight *= 2;
+    const texelBytes = (width * pageHeight + 3) & ~3;
+    const texels = Buffer.alloc(texelBytes, clear);
+    font.rects.forEach((r, i) => {
+        const to = placed[i]!;
+        for (let yy = 0; yy < r.h; yy++)
+            for (let xx = 0; xx < r.w; xx++) {
+                const sx = r.x + xx;
+                const sy = r.y + yy;
+                if (sx < font.width && sy < font.pageHeight)
+                    texels[(to.y + yy) * width + to.x + xx] = font.texels[sy * font.width + sx]!;
+            }
+    });
+    const pageSection = 16 + texelBytes + 0x400 + 4 + count * 8;
+    const page = Buffer.alloc(16);
+    page.writeUInt32LE(pageSection, 0);
+    page.writeUInt16LE(width, 4);
+    page.writeUInt16LE(pageHeight, 6);
+    page.writeUInt16LE(8, 8);
+    page.writeUInt32LE(SHARP_PAGE_MARK, 12);
+    const rects = Buffer.alloc(4 + count * 8);
+    rects.writeUInt32LE(count, 0);
+    font.rects.forEach((r, i) => {
+        rects.writeUInt16LE(r.w && r.h ? placed[i]!.x : r.x, 4 + i * 8);
+        rects.writeUInt16LE(r.w && r.h ? placed[i]!.y : r.y, 6 + i * 8);
+        rects.writeUInt16LE(r.w, 8 + i * 8);
+        rects.writeUInt16LE(r.h, 10 + i * 8);
+    });
+    const map = Buffer.alloc(count * 6);
+    for (let i = 0; i < count; i++) font.map.copy(map, i * 6, i * 4, i * 4 + 4);
     const head = Buffer.alloc(0x14);
-    head.writeUInt32LE(data.readUInt32LE(0), 0);
+    head.writeUInt32LE(0x14 + map.length + pageSection, 0);
     head.writeUInt32LE(1, 4);
     head.writeUInt32LE(count, 8);
-    head.writeUInt32LE(data.readUInt32LE(8), 12);
-    head.writeUInt32LE(data.readUInt32LE(12), 16);
-    const map = Buffer.alloc(count * 6);
-    for (let i = 0; i < count; i++) data.copy(map, i * 6, 16 + i * 4, 20 + i * 4);
-    return Buffer.concat([head, map, data.subarray(16 + count * 4)]);
+    head.writeUInt32LE(font.height, 12);
+    head.writeUInt32LE(font.base, 16);
+    return Buffer.concat([head, map, page, texels, font.palette, rects]);
 }
 
 // A PNG (8-bit greyscale, RGB, paletted with its tRNS, greyscale + alpha or RGBA) as BGRA rows top-down - THPS3's
@@ -344,7 +470,7 @@ interface Drawer {
     scale: number;
     rgba: number[];
     spacing: number;
-    shadow: number;
+    shadow: [number, number]; // shadow_off: across, down (0 0: none)
 }
 function drawersOf(frontend: Buffer): Map<number, Drawer> {
     const out = new Map<number, Drawer>();
@@ -362,7 +488,7 @@ function drawersOf(frontend: Buffer): Map<number, Drawer> {
                 values.get("defaultAlpha") === undefined ? 128 : num(values.get("defaultAlpha"), "defaultAlpha"),
             ].map(Math.round),
             spacing: values.get("spacing") === undefined ? 0 : num(values.get("spacing"), "spacing"),
-            shadow: isVec(shadow) ? shadow.values[0]! : 0,
+            shadow: isVec(shadow) ? [shadow.values[0]!, shadow.values[1]!] : [0, 0],
         });
     }
     return out;
@@ -696,18 +822,26 @@ export function thps3Profile(files: Thps3Files): HudProfile {
         profile.pictures.set(thps3Name(name), writeImg32(picture));
     }
     const fontName = (file: string): string => `thps3_${file.replace(/\.fnt$/i, "").toLowerCase()}`;
-    const fontHeight = new Map<string, number>();
+    const firstGlyph = new Map<string, { w: number; h: number }>();
     for (const d of [scoreDrawer, timerDrawer, trickDrawer, potDrawer]) {
         const file = files.fonts.get(d.font.toLowerCase());
         if (file === undefined) throw new Error(`THPS3: no fonts\\${d.font}`);
         profile.fonts.set(fontName(d.font), nativeFont(file));
-        fontHeight.set(fontName(d.font), file.readUInt32LE(8));
+        const first = readSourceFont(file).rects[0];
+        firstGlyph.set(fontName(d.font), { w: first?.w ?? 0, h: first?.h ?? 0 });
     }
-    // A drawer's shadow (frontend.qb shadow_off: a fraction of the font's height) in screen units.
+    // A drawer's shadow in screen units: black at the text's alpha, frontend.qb's shadow_off a fraction of the font's
+    // first glyph - its width across, its height down (THPS3.exe 0x004F8390: the offset is shadow_off times glyph 0's
+    // size at scale 1; 0x004F8560 draws it under the text at the text's scale).
     const shadow = (d: Drawer): string[] => {
-        if (!d.shadow) return [];
-        const offs = Math.round(d.shadow * (fontHeight.get(fontName(d.font)) ?? 16) * d.scale * 2) / 2;
-        return ["shadow", `shadow_offs=${pairText(offs, offs)}`, `shadow_rgba=[0 0 0 ${d.rgba[3]}]`];
+        if (!d.shadow[0] && !d.shadow[1]) return [];
+        const first = firstGlyph.get(fontName(d.font))!;
+        const offs = (fraction: number, size: number): number => fraction * size * d.scale;
+        return [
+            "shadow",
+            `shadow_offs=${pairText(offs(d.shadow[0], first.w), offs(d.shadow[1], first.h))}`,
+            `shadow_rgba=[0 0 0 ${d.rgba[3]}]`,
+        ];
     };
     const half = (n: number): number => n / 2;
     const [bx, by] = THPS3_PANEL.barScale as [number, number];
@@ -1413,6 +1547,77 @@ export function fontGlyphs(data: Buffer, native: boolean): { glyphs: Map<number,
     for (let i = 0; i < count; i++)
         glyphs.set(data.readInt16LE(at + i * size + 2), i * 65536 + data.readUInt16LE(at + i * size));
     return { glyphs, rest: data.subarray(at + count * size) };
+}
+
+// (round FONTFIX) A THUG2 .fnt.xbx read back (nativeFont's output, or any of the game's): its page and rectangles.
+export function readNativeFont(data: Buffer): Omit<SourceFont, "map"> & { sharp: boolean } {
+    const count = data.readUInt32LE(8);
+    const page = 0x14 + count * 6;
+    const width = data.readUInt16LE(page + 4);
+    const pageHeight = data.readUInt16LE(page + 6);
+    const texelBytes = (width * pageHeight + 3) & ~3;
+    const rectsAt = page + 16 + texelBytes + 0x400 + 4;
+    const rects = [];
+    for (let i = 0; i < count; i++) {
+        const at = rectsAt + i * 8;
+        rects.push({
+            x: data.readUInt16LE(at),
+            y: data.readUInt16LE(at + 2),
+            w: data.readUInt16LE(at + 4),
+            h: data.readUInt16LE(at + 6),
+        });
+    }
+    return {
+        height: data.readUInt32LE(12),
+        base: data.readUInt32LE(16),
+        width,
+        pageHeight,
+        texels: data.subarray(page + 16, page + 16 + width * pageHeight),
+        palette: data.subarray(page + 16 + texelBytes, page + 16 + texelBytes + 0x400),
+        rects,
+        sharp: data.readUInt32LE(page + 12) === SHARP_PAGE_MARK,
+    };
+}
+
+// (round FONTFIX) The texels a filtered glyph can take from outside its rectangle: those of the 1-texel ring round it
+// that aren't transparent (0: nothing of a neighbour bleeds in at the glyph's edges).
+export function openRing(font: Omit<SourceFont, "map">): number {
+    let open = 0;
+    const seen = (x: number, y: number): boolean =>
+        x >= 0 &&
+        y >= 0 &&
+        x < font.width &&
+        y < font.pageHeight &&
+        font.palette[font.texels[y * font.width + x]! * 4 + 3]! > 0;
+    for (const r of font.rects) {
+        if (!r.w || !r.h) continue;
+        for (let y = r.y - 1; y <= r.y + r.h; y++) for (const x of [r.x - 1, r.x + r.w]) if (seen(x, y)) open++;
+        for (let x = r.x; x < r.x + r.w; x++) for (const y of [r.y - 1, r.y + r.h]) if (seen(x, y)) open++;
+    }
+    return open;
+}
+
+// (round FONTFIX) A converted font against its source: the glyphs, the texels that differ from the source's in any
+// glyph's rectangle (as colours: the palette is the same), and the converted page's openRing.
+export function fontAudit(source: Buffer, native: Buffer): { glyphs: number; wrongTexels: number; openRing: number } {
+    const from = readSourceFont(source);
+    const to = readNativeFont(native);
+    let wrong = 0;
+    from.rects.forEach((r, i) => {
+        const t = to.rects[i]!;
+        if (t.w !== r.w || t.h !== r.h) {
+            wrong += r.w * r.h;
+            return;
+        }
+        for (let y = 0; y < r.h; y++)
+            for (let x = 0; x < r.w; x++) {
+                if (r.x + x >= from.width || r.y + y >= from.pageHeight) continue;
+                const a = from.texels[(r.y + y) * from.width + r.x + x]!;
+                const b = to.texels[(t.y + y) * to.width + t.x + x]!;
+                if (from.palette.readUInt32LE(a * 4) !== to.palette.readUInt32LE(b * 4)) wrong++;
+            }
+    });
+    return { glyphs: from.rects.length, wrongTexels: wrong, openRing: openRing(to) };
 }
 
 // The profile's scripts as NeverScript: ported_career_hud_<game>_<THUG2 script> for each.
