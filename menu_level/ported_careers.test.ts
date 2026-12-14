@@ -7,6 +7,7 @@ import type { HudProfile } from "./ported_career_hud.ts";
 import {
     addCareerPauseExitMusic,
     addCareerPauseItems,
+    addCasSkaterIdle,
     addCasStatsReturn,
     addHud,
     addToClassicMenu,
@@ -1050,4 +1051,17 @@ test("a career's secrets script runs at the run's end after the levels opened ar
     const career: Career = { ...CAREER, unlock_script: "UnlockNormalLvl", secrets_script: "Goal_UnlockingSecrets" };
     assert.match(careersGlobal([career]), / secrets_script=Goal_UnlockingSecrets /);
     assert.match(addToLevels(LEVELS, [CAREER]), /script ported_career_give_secrets \{[\s\S]*<secrets_script>\n\}/);
+});
+
+test("CasAI's idle loop made cas_skater_idle (round T3CAS6): THUG2's loop as it was, a career's script in its place", () => {
+    const casAi =
+        "script CasAI {\n    if GotParam deck_top {\n        return \n    } \n    while {\n" +
+        "        PlayAnim Blendperiod=0.2 Anim=Ped_M_Idle1 \n        Obj_WaitAnimFinished \n    } \n} \nscript next {\n}\n";
+    const out = addCasSkaterIdle(casAi);
+    assert.equal(
+        out,
+        "script CasAI {\n    if GotParam deck_top {\n        return \n    } \n    cas_skater_idle\n} \n" +
+            "script cas_skater_idle {\n    while {\n        PlayAnim Blendperiod=0.2 Anim=Ped_M_Idle1 \n" +
+            "        Obj_WaitAnimFinished \n    } \n} \nscript next {\n}\n",
+    );
 });

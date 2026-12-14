@@ -266,9 +266,17 @@ export interface SkaterRig {
 // The source games' skater rigs (facts of each game: the skater set its skaters load, and its skater skeleton -
 // retarget/thps3_skater.ts, thps4_skater/convert.ts), by the careers' game ("THPS3"), with the install folder they read.
 export const SKATER_RIGS: Readonly<
-    Record<string, { install: "thps3" | "thps4"; animSet: string; rig: (install: string, thug2: string) => SkaterRig }>
+    Record<
+        string,
+        {
+            install: "thps3" | "thps4";
+            animSet: string;
+            rig: (install: string, thug2: string) => SkaterRig;
+            shopIdle?: string; // (round T3CAS6) its skate shop's skater script (career_tricks.ts CareerRig)
+        }
+    >
 > = {
-    THPS3: { install: "thps3", animSet: thps3Skater.ANIM_SET, rig: thps3Skater.rig },
+    THPS3: { install: "thps3", animSet: thps3Skater.ANIM_SET, rig: thps3Skater.rig, shopIdle: "SkateShopDummyAI" },
     THPS4: { install: "thps4", animSet: thps4Skater.SKATER_SET, rig: thps4Skater.rig },
 };
 

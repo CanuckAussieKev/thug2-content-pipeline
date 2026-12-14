@@ -38,7 +38,7 @@ import {
 import { addCompetitionEnd, pauseEntryText } from "./career_pause.ts";
 import { careerPhysics, ENGINE_DIFFERENCES, type PhysicsProfile, statIndexOf } from "./career_physics.ts";
 import { type CareerSkin, skinEntry } from "./career_skin.ts";
-import { buildTrickSet, type CareerRig, type LayerMessages, type TrickSet } from "./career_tricks.ts";
+import { buildTrickSet, CAS_SKATER_IDLE, type CareerRig, type LayerMessages, type TrickSet } from "./career_tricks.ts";
 import * as compSteps from "./comp_steps.ts";
 import { countOf, replaceFirst } from "./level_select.ts";
 import { FIRST_GAP_MESSAGE, type HudProfile, hudEntry, hudScripts, picturesFolder } from "./ported_career_hud.ts";
@@ -511,7 +511,11 @@ export function addMoves(
             const rig: CareerRig | undefined =
                 rigOf === undefined || install === undefined
                     ? undefined
-                    : { animSet: rigOf.animSet, rig: rigOf.rig(install, game) };
+                    : {
+                          animSet: rigOf.animSet,
+                          rig: rigOf.rig(install, game),
+                          ...(rigOf.shopIdle === undefined ? {} : { shopIdle: rigOf.shopIdle }),
+                      };
             // (round BATCH9: the career's levels' converted scripts - each career level's folder's .qb: the level's
             // own and its career .qb - for the clips of the skater states they send the skater into; career_qb is a
             // data path, from the staging folder the careers folder is in)
@@ -2852,7 +2856,20 @@ const STATS_EXIT_RETURN =
 export function addCasStatsReturn(text: string): string {
     return insertAfterOnce(text, STATS_EXIT_ANCHOR, STATS_EXIT_RETURN, "gamemenu_stats.qb");
 }
+// (round T3CAS6) CasAI's idle loop - THUG2's Create-a-Skater skater standing - made a script of its own, cas_skater_idle
+// (THUG2's loop as it was), so a career whose game had a skate-shop skater script runs that in its place
+// (career_tricks.ts CAS_SKATER_IDLE, installed with the career's skater layer).
+const CAS_AI_IDLE =
+    /(script CasAI \{[\s\S]*?\n)( *)(while \{\n *PlayAnim Blendperiod=0\.2 Anim=Ped_M_Idle1 ?\n *Obj_WaitAnimFinished ?\n *\} ?\n)(\} ?\n)/;
+export function addCasSkaterIdle(text: string): string {
+    const m = CAS_AI_IDLE.exec(text);
+    if (m === null) exitWith("mainmenu_cas.qb: CasAI's idle loop not found");
+    const [all, head, indent, loop, end] = m;
+    const own = `script ${CAS_SKATER_IDLE} {\n${indent}${loop!.trimStart()}${end}`;
+    return text.replace(all, `${head}${indent}${CAS_SKATER_IDLE}\n${end}${own}`);
+}
 export function addCareerMenuReturnCas(text: string): string {
+    text = addCasSkaterIdle(text);
     text = replaceOnce(text, OPTION_LOCK, OPTION_LOCK_CAREER, "mainmenu_cas.qb");
     return insertAfterOnce(text, CAS_EXIT_ANCHOR, CAS_EXIT_RETURN, "mainmenu_cas.qb");
 }

@@ -140,7 +140,11 @@ export interface LayerMessages {
 export interface CareerRig {
     animSet: string;
     rig: SkaterRig;
+    shopIdle?: string; // (round T3CAS6) its skate shop's skater script (SKATER_RIGS)
 }
+// (round T3CAS6) THUG2's Create-a-Skater skater's idle (CasAI's loop, made a script of its own by ported_careers.ts
+// addCareerMenuReturnCas): while a career whose game has a skate-shop skater script runs, that script runs under it
+export const CAS_SKATER_IDLE = "cas_skater_idle";
 
 const isStruct = (v: QbValue | undefined): v is Struct => v instanceof Struct;
 const params = (s: Struct): Struct | undefined => {
@@ -633,6 +637,44 @@ export function scriptDataGlobals(
 // game defines that isn't `taken` (THUG2 has it - installed over it already - or it is defined so already), except the
 // shared level files' kills (`kills`) and the scripts its converted levels define (`levelScripts`) - the game's levels
 // call those in every mode. In order of their checksums.
+// (round T3CAS6) The source scripts a `GotoRandomScript [a b ...]` goes to, in `roots` or in the source scripts they
+// name (followed through): the translator brings what a script calls and goes to, not the scripts GotoRandomScript's
+// list names - THPS3's SkateShopDummyAI's GotoRandomScript [MuskaIdle] went to a script never brought.
+const GOTO_RANDOM = qb.checksum("GotoRandomScript");
+export function randomGotoScripts(
+    files: readonly qb.QbFile[],
+    roots: Iterable<number>,
+    scripts: ReadonlySet<number>,
+): Set<number> {
+    const bodies = new Map<number, qb.Statement[]>();
+    for (const f of files) for (const [k, v] of f.scripts) bodies.set(k, v);
+    const seen = new Set<number>();
+    const found = new Set<number>();
+    const todo = [...roots];
+    while (todo.length) {
+        const s = todo.pop()!;
+        if (seen.has(s)) continue;
+        seen.add(s);
+        for (const st of bodies.get(s) ?? []) {
+            for (let i = 0; i < st.length; i++) {
+                const [t, p] = st[i]!;
+                if (t !== 0x16) continue;
+                const n = p.readUInt32LE(0);
+                if (n === GOTO_RANDOM && st[i + 1]?.[0] === 0x05) {
+                    for (let j = i + 2; j < st.length && st[j]![0] !== 0x06; j++) {
+                        if (st[j]![0] !== 0x16) continue;
+                        const x = st[j]![1].readUInt32LE(0);
+                        if (!scripts.has(x)) continue;
+                        found.add(x);
+                        todo.push(x);
+                    }
+                } else if (scripts.has(n)) todo.push(n);
+            }
+        }
+    }
+    return found;
+}
+
 export function careerOnlyScripts(
     roots: Iterable<number>,
     taken: (script: number) => boolean,
@@ -810,6 +852,14 @@ export function buildTrickSet(
     // (THPS3's FlipGrabBlend, bails and special grinds - Trick_Handstand5050_BS - ran in the THPS4 career with THPS3's
     // clips, which that career never loads). Kept under their own names: the shared level files' kills (killScripts),
     // which the game's levels call in every mode, and the scripts its converted levels define.
+    // (round T3CAS6) the source game's skate-shop skater script (THPS3's SkateShopDummyAI: each pro's own idle, picked
+    // by ProfileEquals) brought as the layer's are, and installed as THUG2's cas_skater_idle while the career runs - the
+    // career's Create-a-Skater skater idles as its game's shop skater did
+    const shopIdle = career?.shopIdle === undefined ? undefined : qb.checksum(career.shopIdle);
+    if (shopIdle !== undefined && scripts.has(shopIdle)) roots.add(shopIdle);
+    // (and the scripts the roots' GotoRandomScript lists go to - randomGotoScripts)
+    const randomGotos = randomGotoScripts(files, roots, scripts);
+    for (const s of randomGotos) roots.add(s);
     const kills = killScripts(files);
     for (const s of careerOnlyScripts(
         roots,
@@ -822,6 +872,10 @@ export function buildTrickSet(
         names.set(qb.checksum(name), name);
         defined.set(s, qb.checksum(name));
         layer.set(s, qb.checksum(name));
+    }
+    if (shopIdle !== undefined && roots.has(shopIdle)) {
+        names.set(qb.checksum(CAS_SKATER_IDLE), CAS_SKATER_IDLE);
+        layer.set(qb.checksum(CAS_SKATER_IDLE), defined.get(shopIdle) ?? shopIdle);
     }
     const missing = [...roots].filter((s) => !t2.scripts.has(s) || defined.has(s));
     // (THUG2 seen without those scripts, so the translator brings the source game's)

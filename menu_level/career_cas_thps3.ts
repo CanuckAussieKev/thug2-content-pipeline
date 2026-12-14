@@ -1222,6 +1222,8 @@ function appearanceText(
     for (const [k, value] of a.entries) {
         if (k === null) continue;
         const cat = qb.nameText(k.value, names);
+        // (round T3CAS6: body_type={value=<type>} kept too - ProfileEquals body_type=<type>, career_moves.h)
+        if (cat === "body_type" && value instanceof qb.Struct) lines.push(`${cat}=${qb.toNs(value, names).trim()}`);
         if (cat === "body_type" || !(value instanceof qb.Struct)) continue;
         const desc = textOf(value.get("desc"));
         if (SCALING_FIELDS.includes(cat.toLowerCase())) {
