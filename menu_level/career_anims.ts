@@ -29,6 +29,7 @@ import { decodeLatin1 } from "thug2-level-converter-core/lib/text.ts";
 import type { Clip, Retarget } from "../retarget/retarget.ts";
 import * as thps3Skater from "../retarget/thps3_skater.ts";
 import * as thps4Skater from "../thps4_skater/convert.ts";
+import type { OwnSkater } from "../thps4_skater/own_skeleton.ts";
 
 // The key a script hands an animation by (PlayAnim Anim=..., the trick scripts' Anim=<OutAnim>).
 export const ANIMATION_KEY = "Anim";
@@ -254,9 +255,12 @@ export function stateAnims(
 
 // A source skater rig: its clips read on its skeleton and the retarget onto THUG2's skater; `unreadable` says why a
 // clip can't be read on the skeleton (undefined: it can).
+// (round T4CAS3) `own`: the rig's game puts the career's skater on its own skeleton (thps4_skater/own_skeleton.ts) - the
+// career's clips are its game's own, not retargeted, and the trick set names them by their own names.
 export interface SkaterRig {
     unreadable(row: AnimRow): string | undefined;
     build(rows: readonly AnimRow[]): { clips: Clip[]; retarget: Retarget };
+    own?(id: string, rows: readonly AnimRow[]): OwnSkater;
 }
 
 // The source games' skater rigs (facts of each game: the skater set its skaters load, and its skater skeleton -
@@ -279,15 +283,24 @@ export function toAnim(clip: Clip, name: string): Buffer {
 
 export interface BuiltAnims {
     files: Map<string, Buffer>; // overlay path (with /) -> bytes
-    retarget: Retarget; // (round CAREERCAS: the rig the clips were retargeted with - the career's CAS parts are re-skinned by it)
+    // (round CAREERCAS: the rig the clips were retargeted with - the career's CAS parts are re-skinned by it; none when
+    // the skater is on its game's own skeleton)
+    retarget: Retarget | undefined;
     script: string; // the load script, NeverScript
     report: string[];
+    own?: OwnSkater; // (round T4CAS3) the career's skater on its game's own skeleton
 }
 
 const ourFile = (id: string, row: AnimRow): string => `${animFolder(id)}\\${row.desc}.ska`;
 
 // The career's clips retargeted (`rig`) and their load script.
 export function buildAnims(id: string, rows: readonly AnimRow[], rig: SkaterRig): BuiltAnims {
+    if (rig.own !== undefined) {
+        // (round T4CAS3) the skater on its game's own skeleton: its skeleton, every clip of its game's skater sets and
+        // THUG2's it hasn't, loaded once with the career (the CAS set's skater_asset_info names them)
+        const own = rig.own(id, rows);
+        return { files: own.files, retarget: undefined, script: own.ns, report: own.report, own };
+    }
     const { clips, retarget } = rig.build(rows);
     const files = new Map<string, Buffer>();
     let worst = 0;

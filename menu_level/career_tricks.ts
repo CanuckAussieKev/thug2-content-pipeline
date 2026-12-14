@@ -851,8 +851,11 @@ export function buildTrickSet(
             if (why !== undefined) unreadable.push(`${r.desc}: ${why}`);
             return why === undefined;
         });
+        // (round T4CAS3: a skater on its game's own skeleton plays its game's clips under their own names - the set's
+        // names stay as they are, and every clip of its game's skater sets is loaded with it, THUG2's states' too)
+        const own = career.rig.own !== undefined;
         const renamed = new Map<number, number>();
-        for (const r of rows) {
+        for (const r of own ? [] : rows) {
             const to = animName(id, r.desc);
             names.set(qb.checksum(to), to);
             renamed.set(qb.checksum(r.desc), qb.checksum(to));
@@ -860,11 +863,13 @@ export function buildTrickSet(
         for (const [k, v] of fields) fields.set(k, renameAnims(v, keys, renamed));
         for (const [k, code] of translatedOut) translatedOut.set(k, renameScriptAnims(code, keys, renamed));
         // (round BATCH9: the clips of THUG2's skater states the career's levels send the skater into - stateAnims)
-        const states = stateAnims(careerCode, t2, animSetRows(files, career.animSet)).rows.filter((r) => {
-            const why = career.rig.unreadable(r);
-            if (why !== undefined) unreadable.push(`${r.desc}: ${why}`);
-            return why === undefined;
-        });
+        const states = own
+            ? []
+            : stateAnims(careerCode, t2, animSetRows(files, career.animSet)).rows.filter((r) => {
+                  const why = career.rig.unreadable(r);
+                  if (why !== undefined) unreadable.push(`${r.desc}: ${why}`);
+                  return why === undefined;
+              });
         anims = { rows: [...rows, ...states], rig: career.rig };
         animCounts = {
             own: rows.length,

@@ -50,6 +50,7 @@ import { findCaseless, resolveInstall } from "thug2-level-converter-core/lib/ins
 import { decodeLatin1 } from "thug2-level-converter-core/lib/text.ts";
 import { type Carry, type Clip, mapByName, Retarget, type Skeleton } from "../retarget/retarget.ts";
 import * as ska from "../thaw_bmx/ska.ts";
+import { buildOwnSkater, type OwnSkater } from "./own_skeleton.ts";
 
 export const STAGING = "thug2-decomp-thps4-skater";
 export const MANIFEST = "thps4_skater.json";
@@ -347,6 +348,7 @@ export function rig(
 ): {
     unreadable(row: { file: string }): string | undefined;
     build(rows: readonly { file: string; desc: string }[]): { clips: Clip[]; retarget: Retarget };
+    own(id: string, rows: readonly { file: string }[]): OwnSkater;
 } {
     const data = findCaseless(thps4, "data");
     if (data === null) throw new FormatError(`${thps4}: no data folder`);
@@ -392,6 +394,8 @@ export function rig(
             const target = thug2Skeleton(readThug2Skeleton(thug2));
             return { clips, retarget: new Retarget(source, target, mapByName(source, target, BONES, CARRIED)) };
         },
+        // (round T4CAS3) the career's skater on THPS4's own skeleton (own_skeleton.ts)
+        own: (id, rows) => buildOwnSkater(id, thps4, thug2, rows),
     };
 }
 
