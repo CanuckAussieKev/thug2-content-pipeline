@@ -1,0 +1,328 @@
+// NOT ORIGINAL - (round T3CAS4) a ported career's own menu rows: what its source game's career menu offers besides
+// playing a level (THPS3's Change Appearance, Change Board, Edit Tricks, Choose Skater, Load Skater; THPS4's skate
+// shop's Clothes and Gear, Edit Stats, Edit Tricks...), read from the game's own scripts, in its order. The new front
+// end's career list (ported_careers.ts newfe_ported_career_menu) adds them after the levels, in the front end only - the
+// source games had them in their front end, not in a level's pause menu.
+//
+// Where they are (facts of each game's data):
+//   - THPS3: mainmenu.qb's `createmenu {id=career_menu ... children=[{text link target} ...]}` (a script's statement - the
+//     file doesn't decompile, so it is read token by token). A row's `link` / `target` says what it opens (LINKS);
+//     "-------" (static) is its divider; Play Level (link cassette_menu) is the career list's own levels; Done (target
+//     go_back) its Back.
+//   - THPS4: skateshop.qb's create_ss_menu: its main_menu_add_item {text pad_choose_params={new_menu_script=...}} calls
+//     as a single-player career game runs them (not a network, split-screen or demo game: CONDITIONS), each row's
+//     new_menu_script saying what it opens.
+// What a row opens is an action; the actions the port runs (RUNS) open THUG2's screen of that job over the career's own
+// data (its Create-a-Skater set, trick set, roster) and come back to the career's list. A row whose action the port
+// doesn't run yet is shown, not focusable, and counted in the report.
+
+import * as fs from "node:fs";
+import * as qb from "thug2-level-converter-core/level_port/qb.ts";
+import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
+
+export type MenuAction =
+    | "levels" // the career's levels (the list itself)
+    | "back" // the menu's Back
+    | "divider"
+    | "appearance" // the skater's looks: Create-a-Skater's pages
+    | "board"
+    | "tricks"
+    | "skater" // choose a skater of the roster
+    | "load" // load a saved skater
+    | "stats"
+    | "progress"
+    | "cash"
+    | "practice";
+export interface MenuRow {
+    text: string;
+    action: MenuAction | undefined; // undefined: a row whose job isn't known (reported)
+    source: string; // the link / script it named
+}
+
+// The actions the port runs (ported_careers.ts ported_career_menu_row).
+// (round T3CAS5: stats - the career's stats screen, the one its pause menu opens: THPS4's Edit Stats)
+export const RUNS: ReadonlySet<MenuAction> = new Set<MenuAction>([
+    "appearance",
+    "tricks",
+    "skater",
+    "progress",
+    "stats",
+    "divider",
+]);
+// What keeps a row the port doesn't run from running (the report and the record): its source screen not ported yet.
+export const NOT_RUN_WHY: Readonly<Partial<Record<MenuAction, string>>> = {
+    board: "THPS3's deck shop (boardselect.qb: a pro's decks by its DeckFlags) has no port - the career's set has no deck choice of its own yet",
+    load: "THPS3's Load Skater loads a saved THPS3 custom skater (its own file format) - no reader for it",
+    cash: "THPS4's Spend Cash screen (skateshop.qb create_secrets_menu) is not ported - the career sells its two cash levels in the level list",
+    practice: "THPS4's Practice (skateshop.qb start_practice_run) skates the skate shop level itself - not ported",
+};
+
+// THPS3's career_menu: a row's link (a menu it opens) or target (a script it runs) - mainmenu.qb's menus of those ids.
+export const THPS3_LINKS: Readonly<Record<string, MenuAction>> = {
+    cassette_menu: "levels", // the level select
+    cas_menu_container: "appearance", // casmenu.qb's Create-a-Skater pages
+    boardshop_menu: "board", // boardselect.qb's deck shop
+    trick_menu_container: "tricks", // the trick bindings
+    pro_menu: "skater", // the skater select
+};
+export const THPS3_TARGETS: Readonly<Record<string, MenuAction>> = {
+    _careermenuloadcas: "load", // a saved custom skater loaded
+    go_back: "back",
+};
+// THPS4's skate shop menu: a row's new_menu_script.
+export const THPS4_SCRIPTS: Readonly<Record<string, MenuAction>> = {
+    launch_level_select_menu: "levels",
+    skateshop_create_cas_menu: "appearance", // Clothes and Gear: its Create-a-Skater
+    create_edit_tricks_menu: "tricks",
+    create_stats_menu: "stats",
+    game_progress_menu_create: "progress",
+    create_secrets_menu: "cash", // Spend Cash
+    start_practice_run: "practice",
+    launch_select_skater_menu: "skater",
+};
+// The conditions create_ss_menu tests, as a single-player career game has them.
+export const CONDITIONS: Readonly<Record<string, boolean>> = {
+    gamemodeequals_is_net: false,
+    insplitscreengame: false,
+    isdemo: false,
+    istrue_demo_build: false,
+    isxbox: false,
+};
+
+// --- tokens as values ------------------------------------------------------------------------------------------------
+
+type Value = string | number | Name | Struct | Value[];
+class Name {
+    readonly value: number;
+    constructor(value: number) {
+        this.value = value;
+    }
+}
+class Struct {
+    readonly entries: [number | null, Value][] = [];
+    get(name: string): Value | undefined {
+        const k = qb.checksum(name);
+        return this.entries.find(([n]) => n === k)?.[1];
+    }
+    has(name: string): boolean {
+        const k = qb.checksum(name);
+        return this.entries.some(([n, v]) => n === null && v instanceof Name && v.value === k);
+    }
+}
+
+interface Tok {
+    t: number;
+    p: Buffer;
+}
+const u32 = (b: Buffer): number => b.readUInt32LE(0);
+
+// A value from tok[i] on (a structure, an array, a name, a number or a string); returns it and the index after it.
+function readValue(toks: readonly Tok[], i: number): [Value, number] {
+    const { t, p } = toks[i]!;
+    if (t === 0x03) {
+        const s = new Struct();
+        i++;
+        while (i < toks.length && toks[i]!.t !== 0x04) {
+            if (toks[i]!.t === 0x16 && toks[i + 1]?.t === 0x07) {
+                const key = u32(toks[i]!.p);
+                const [v, next] = readValue(toks, i + 2);
+                s.entries.push([key, v]);
+                i = next;
+            } else {
+                const [v, next] = readValue(toks, i);
+                s.entries.push([null, v]);
+                i = next;
+            }
+        }
+        return [s, i + 1];
+    }
+    if (t === 0x05) {
+        const a: Value[] = [];
+        i++;
+        while (i < toks.length && toks[i]!.t !== 0x06) {
+            if (toks[i]!.t === 0x09) {
+                i++;
+                continue;
+            }
+            const [v, next] = readValue(toks, i);
+            a.push(v);
+            i = next;
+        }
+        return [a, i + 1];
+    }
+    if (t === 0x16) return [new Name(u32(p)), i + 1];
+    if (t === 0x17) return [p.readInt32LE(0), i + 1];
+    if (t === 0x1a) return [p.readFloatLE(0), i + 1];
+    if (t === 0x1b || t === 0x1c) return [p.subarray(0, Math.max(0, p.length - 1)).toString("latin1"), i + 1];
+    return [new Name(0), i + 1]; // (anything else - a vector, an operator - read past)
+}
+
+function fileTokens(data: Buffer, newlines: boolean): { toks: Tok[]; names: Map<number, string> } {
+    const names = new Map<number, string>();
+    const toks: Tok[] = [];
+    for (const [, t, p] of qb.tokens(data)) {
+        if (t === 0x2b) names.set(u32(p), p.subarray(4, p.length - 1).toString("latin1"));
+        else if (newlines || (t !== 0x01 && t !== 0x02)) toks.push({ t, p });
+    }
+    return { toks, names };
+}
+const nameOf = (v: Value | undefined, names: ReadonlyMap<number, string>): string | undefined =>
+    v instanceof Name ? (names.get(v.value) ?? `0x${v.value.toString(16)}`) : undefined;
+
+// --- THPS3 ---------------------------------------------------------------------------------------------------------
+
+export const THPS3_MENU_QB = "mainmenu.qb";
+export const THPS3_MENU_ID = "career_menu";
+
+export function readThps3Menu(data: Buffer): MenuRow[] {
+    const { toks, names } = fileTokens(data, false);
+    const id = qb.checksum("id");
+    const menu = qb.checksum(THPS3_MENU_ID);
+    const at = toks.findIndex(
+        (x, i) =>
+            x.t === 0x16 &&
+            u32(x.p) === id &&
+            toks[i + 1]?.t === 0x07 &&
+            toks[i + 2]?.t === 0x16 &&
+            u32(toks[i + 2]!.p) === menu,
+    );
+    if (at < 0) throw new Error(`THPS3 ${THPS3_MENU_QB}: the menu ${THPS3_MENU_ID} not found`);
+    // (the structure it is in: back to its open brace)
+    let depth = 0;
+    let start = at;
+    for (; start >= 0; start--) {
+        const t = toks[start]!.t;
+        if (t === 0x04 || t === 0x06) depth++;
+        else if (t === 0x03 || t === 0x05) {
+            if (depth === 0) break;
+            depth--;
+        }
+    }
+    const [value] = readValue(toks, start);
+    const children = value instanceof Struct ? value.get("children") : undefined;
+    if (!Array.isArray(children)) throw new Error(`THPS3 ${THPS3_MENU_QB}: ${THPS3_MENU_ID} has no children`);
+    const rows: MenuRow[] = [];
+    for (const c of children) {
+        if (!(c instanceof Struct)) continue;
+        const text = c.get("text");
+        if (typeof text !== "string") continue;
+        if (nameOf(c.get("drawer"), names)?.toLowerCase() === "title") continue; // (the menu's title)
+        const link = nameOf(c.get("link"), names);
+        const target = c.get("target");
+        let action: MenuAction | undefined;
+        let source: string;
+        if (link !== undefined) {
+            action = THPS3_LINKS[link.toLowerCase()];
+            source = link;
+        } else if (typeof target === "string") {
+            action = THPS3_TARGETS[target.toLowerCase()];
+            source = target;
+        } else if (c.has("static")) {
+            action = "divider";
+            source = "static";
+        } else source = "";
+        rows.push({ text, action, source });
+    }
+    return rows;
+}
+
+// --- THPS4 ---------------------------------------------------------------------------------------------------------
+
+export const THPS4_MENU_QB = "skateshop.qb";
+export const THPS4_MENU_SCRIPT = "create_ss_menu";
+
+export function readThps4Menu(data: Buffer): MenuRow[] {
+    const { toks, names } = fileTokens(data, true);
+    const script = qb.checksum(THPS4_MENU_SCRIPT);
+    const at = toks.findIndex((x, i) => x.t === 0x23 && toks[i + 1]?.t === 0x16 && u32(toks[i + 1]!.p) === script);
+    if (at < 0) throw new Error(`THPS4 ${THPS4_MENU_QB}: ${THPS4_MENU_SCRIPT} not found`);
+    const item = qb.checksum("main_menu_add_item");
+    const rows: MenuRow[] = [];
+    const live: boolean[] = [];
+    const running = (): boolean => live.every((x) => x);
+    let i = at + 2;
+    let lineStart = true;
+    while (i < toks.length && toks[i]!.t !== 0x24) {
+        const { t, p } = toks[i]!;
+        if (t === 0x01 || t === 0x02) {
+            lineStart = true;
+            i++;
+            continue;
+        }
+        if (lineStart && t === 0x25) {
+            // if <condition>: its words up to the line's end, looked up in CONDITIONS (one it hasn't: true)
+            const words: string[] = [];
+            let not = false;
+            i++;
+            while (i < toks.length && toks[i]!.t !== 0x01 && toks[i]!.t !== 0x02) {
+                if (toks[i]!.t === 0x39) not = !not;
+                else if (toks[i]!.t === 0x16) words.push((names.get(u32(toks[i]!.p)) ?? "").toLowerCase());
+                i++;
+            }
+            const known = CONDITIONS[words.join("_")];
+            live.push(known === undefined ? true : known !== not);
+            continue;
+        }
+        if (lineStart && t === 0x26) {
+            live.push(!live.pop()!);
+            i++;
+            continue;
+        }
+        if (lineStart && t === 0x28) {
+            live.pop();
+            i++;
+            continue;
+        }
+        lineStart = false;
+        if (t === 0x16 && u32(p) === item && toks[i + 1]?.t === 0x03) {
+            const [value, next] = readValue(toks, i + 1);
+            i = next;
+            if (!running() || !(value instanceof Struct)) continue;
+            const text = value.get("text");
+            const params = value.get("pad_choose_params");
+            const target = params instanceof Struct ? nameOf(params.get("new_menu_script"), names) : undefined;
+            if (typeof text !== "string" || target === undefined) continue;
+            rows.push({ text, action: THPS4_SCRIPTS[target.toLowerCase()], source: target });
+            continue;
+        }
+        i++;
+    }
+    return rows;
+}
+
+// --- a career's rows -------------------------------------------------------------------------------------------------
+
+// The rows of a game's career menu from its staged scripts folder (none for a game without a reader). The level list
+// and Back are the career list's own: left out here.
+export function careerMenuRows(game: string, scripts: string): MenuRow[] | undefined {
+    const reader =
+        game.toUpperCase() === "THPS3"
+            ? { file: THPS3_MENU_QB, read: readThps3Menu }
+            : game.toUpperCase() === "THPS4"
+              ? { file: THPS4_MENU_QB, read: readThps4Menu }
+              : undefined;
+    if (reader === undefined || !fs.existsSync(scripts)) return undefined;
+    const file = findCaseless(scripts, reader.file);
+    if (file === null) return undefined;
+    return reader.read(fs.readFileSync(file)).filter((r) => r.action !== "levels" && r.action !== "back");
+}
+
+// The rows as the careers entry's `menu=[...]` (NeverScript): text and action (none: `action=unknown`).
+export function menuRowsNs(rows: readonly MenuRow[]): string {
+    const q = (s: string): string => `"${s.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
+    return `menu=[${rows.map((r) => `{text=${q(r.text)} action=${r.action ?? "unknown"}}`).join(" ")}]`;
+}
+
+// A report line: the rows and which the port runs.
+export function menuReport(rows: readonly MenuRow[]): string {
+    return rows
+        .map(
+            (r) =>
+                `${r.text} (${r.action ?? `? ${r.source}`}${
+                    r.action !== undefined && !RUNS.has(r.action)
+                        ? `, not run yet: ${NOT_RUN_WHY[r.action] ?? "no port of its screen"}`
+                        : ""
+                })`,
+        )
+        .join(", ");
+}

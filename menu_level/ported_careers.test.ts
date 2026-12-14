@@ -7,7 +7,10 @@ import type { HudProfile } from "./ported_career_hud.ts";
 import {
     addCareerPauseExitMusic,
     addCareerPauseItems,
+    addCasSkaterIdle,
+    addCasStatsReturn,
     addHud,
+    addShopSkaterScripts,
     addToClassicMenu,
     addToCompetition,
     addToFrontEnd,
@@ -796,7 +799,16 @@ test("cash unlock: a level bought with the career's cash (round C4CASHLVL)", () 
     // the level list: the section's header, a locked cash level's price row, the yes / no, the spend with the flag
     assert.match(
         levels,
-        /ported_career_cash_levels career=<career> back=<back> levels=<levels>\n {4}roundbar_menu_finish/,
+        /ported_career_cash_levels career=<career> back=<back> levels=<levels>\n[\s\S]*?\n {4}roundbar_menu_finish/,
+    );
+    // (round T3CAS4) in the front end, the career's own menu rows after the levels
+    assert.match(
+        levels,
+        /if LevelIs Load_MainMenu \{\n {8}if StructureContains structure=\(ported_careers \[<index>\]\) menu \{\n {12}ported_career_menu_rows /,
+    );
+    assert.match(
+        levels,
+        /script ported_career_menu_row \{[\s\S]*?if \(<action> = appearance\) \{\n {8}ported_career_cas_open/,
     );
     assert.match(levels, /script ported_career_cash_levels \{[\s\S]*?pad_choose_script=ported_career_cash_buy/);
     // (round CAREERLAYOUT: items carry the level's name alone - the totals, goals, locks and costs are drawn from the data)
@@ -1040,4 +1052,63 @@ test("save import: the entry's save_import, the start menu's IMPORT item", () =>
     const run = fe.slice(fe.indexOf("script newfe_ported_career_import {"));
     assert.match(run, /if PortedCareer_ImportSave career=<career> \{[^}]*newfe_ported_career_begin career=<career>/);
     assert.match(run, /title="Import Failed"/);
+});
+
+test("the career list: a row's place comes back with the list, stats opens the career's stats screen, CAS's Stats page and back (T3CAS5)", () => {
+    const text = addToLevels(LEVELS, [CAREER]);
+    assert.match(
+        text,
+        /add_roundbar_menu_item text=\(<row>\.text\) id=<row_id> pad_choose_script=ported_career_menu_row pad_choose_params=\{career=<career> back=<back> action=<action> focus=<row_id>\}/,
+    );
+    assert.match(text, /change ported_career_menu_focus=<focus>/);
+    assert.match(
+        text,
+        /focus_data = \{child_id=<focus>\}[\s\S]*roundbar_menu_finish build_pause_parts=0 data=<focus_data>/,
+    );
+    assert.match(text, /if \(<action> = stats\) \{[\s\S]*?create_classic_stats_menu/);
+    assert.match(
+        text,
+        /script ported_career_cas_stats \{\n\s+ported_career_cas_leave\n\s+change ported_career_cas_stats_open=1\n\s+create_classic_stats_menu/,
+    );
+    const exit = addCasStatsReturn("script stats_menu_exit {\n    UpdateSkaterStats\n}\n");
+    assert.match(
+        exit,
+        /script stats_menu_exit \{\n {4}if \(ported_career_cas_stats_open = 1\) \{[\s\S]*ported_career_cas_open\n {8}return/,
+    );
+});
+
+test("a career's secrets script runs at the run's end after the levels opened are announced (T3CAS5)", () => {
+    const career: Career = { ...CAREER, unlock_script: "UnlockNormalLvl", secrets_script: "Goal_UnlockingSecrets" };
+    assert.match(careersGlobal([career]), / secrets_script=Goal_UnlockingSecrets /);
+    assert.match(addToLevels(LEVELS, [CAREER]), /script ported_career_give_secrets \{[\s\S]*<secrets_script>\n\}/);
+});
+
+test("CasAI's idle loop made cas_skater_idle (round T3CAS6): THUG2's loop as it was, a career's script in its place", () => {
+    const casAi =
+        "script CasAI {\n    if GotParam deck_top {\n        return \n    } \n    while {\n" +
+        "        PlayAnim Blendperiod=0.2 Anim=Ped_M_Idle1 \n        Obj_WaitAnimFinished \n    } \n} \nscript next {\n}\n";
+    const out = addCasSkaterIdle(casAi);
+    assert.equal(
+        out,
+        "script CasAI {\n    if GotParam deck_top {\n        return \n    } \n    cas_skater_idle\n} \n" +
+            "script cas_skater_idle {\n    while {\n        PlayAnim Blendperiod=0.2 Anim=Ped_M_Idle1 \n" +
+            "        Obj_WaitAnimFinished \n    } \n} \nscript next {\n}\n",
+    );
+});
+
+test("SkateshopAI's init and idle made scripts of their own (round T3CAS7): THUG2's as they were", () => {
+    const shopAi =
+        "script SkateshopAI {stopskateshopstreams = 1 \n    no_board = no_board \n" +
+        "    SkaterInit NoEndRun ReturnControl NoAnims no_board=<no_board> \n    skater:unhide \n" +
+        '    printf "skater" \n    stream_freq = 0 \n    PlayAnim Anim=FrontEnd_1 \n    while {\n        wait 1 frame \n    } \n} \n' +
+        "script start_internet_game {\n}\n";
+    assert.equal(
+        addShopSkaterScripts(shopAi),
+        "script SkateshopAI {stopskateshopstreams = 1 \n    no_board = no_board \n" +
+            "    front_end_skater_init NoEndRun ReturnControl NoAnims no_board=<no_board>\n    skater:unhide \n" +
+            '    printf "skater" \n    shop_skater_idle <...>\n} \n' +
+            "script shop_skater_idle {\n    stream_freq = 0 \n    PlayAnim Anim=FrontEnd_1 \n    while {\n        wait 1 frame \n    } \n} \n" +
+            "script front_end_skater_init {\n    SkaterInit <...>\n}\n" +
+            "script start_internet_game {\n}\n",
+    );
 });

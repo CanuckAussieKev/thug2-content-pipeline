@@ -93,7 +93,8 @@ export function careerStatRows(text: string): string {
 }
 
 // The ported career's progress screen: the root the new front end draws as the career's progress (its pad handlers
-// back to YOUR OPTIONS - the screen has nothing to choose).
+// back to YOUR OPTIONS - the screen has nothing to choose; (round T3CAS4) to the career's list when its row opened it -
+// ported_careers.ts ported_career_menu_row).
 export const PROGRESS_SCRIPTS = `script ported_career_progress_menu_create {
     if ObjectExists id=current_menu_anchor {
         DestroyScreenElement id=current_menu_anchor
@@ -122,6 +123,10 @@ script ported_career_progress_menu_exit {
         DestroyScreenElement id=ported_progress_root
     }
     generic_menu_pad_back_sound
+    if (ported_career_menu_open = 1) {
+        ported_career_menu_reopen
+        return
+    }
     create_your_options_menu
 }
 `;
