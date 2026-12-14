@@ -1832,7 +1832,7 @@ script ported_career_cash_levels {
             ported_career_level_open levels=<levels> <level_info>
             if (<open> = 0) {
                 if (<in_shop> = 1) {
-                    add_roundbar_menu_item text=(<level_info>.title) not_focusable
+                    add_roundbar_menu_item text=(<level_info>.title) pad_choose_script=nullscript
                 } else {
                     add_roundbar_menu_item text=(<level_info>.title) pad_choose_script=ported_career_cash_buy pad_choose_params={career=<career> back=<back> flag=(<level_info>.flag) price=(<level_info>.cash_price) title=(<level_info>.title)}
                 }
@@ -1898,11 +1898,13 @@ script ported_career_level_item {
         if GoalManager_HasGoalPoints <price> {
             add_roundbar_menu_item text=<title> pad_choose_script=ported_career_unlock pad_choose_params={career=<career> back=<back> flag=<flag> points=<price>}
         } else {
-            add_roundbar_menu_item text=<title> not_focusable
+            add_roundbar_menu_item text=<title> pad_choose_script=nullscript
         }
         return
     }
-    add_roundbar_menu_item text=<title> not_focusable
+    // (round CAREERUI: a closed level is highlighted as THPS3's / THPS4's level select did, its reasons on the right -
+    // choosing it does nothing)
+    add_roundbar_menu_item text=<title> pad_choose_script=nullscript
 }
 script ported_career_unlock {
     if GoalManager_HasGoalPoints <points> {
@@ -2136,19 +2138,19 @@ script ported_career_quit_to_menu {
 script ported_career_quit_to {
     ported_career_active_index
     if GotParam index {
-        change ported_career_quit_to=<to>
-        change ported_career_quit_career=(ported_careers [<index>].career)
+        change ported_career_after_quit=<to>
+        change ported_career_after_quit_career=(ported_careers [<index>].career)
     }
     level_select_change_level_quit level=<level>
 }
 script ported_career_quit_return {
-    to = ported_career_quit_to
+    to = (ported_career_after_quit)
     if (<to> = none) {
         return
     }
-    change ported_career_quit_to=none
+    change ported_career_after_quit=none
     // (the main menu ended the career - newfe_main_menu_items: begun again, as its CAREER row does)
-    career = ported_career_quit_career
+    career = (ported_career_after_quit_career)
     ported_career_index career=<career>
     if ! GotParam index {
         return
@@ -3205,7 +3207,7 @@ const LAUNCH_SS_RETURN =
     "    if (ported_career_menu_open = 1) {\n        ported_career_menu_reopen\n        return\n    }\n";
 const MENU_GLOBALS =
     "ported_career_menu_open = 0\nported_career_menu_career = none\nported_career_menu_back = none\n" +
-    "ported_career_quit_to = none\nported_career_quit_career = none\n" +
+    "ported_career_after_quit = none\nported_career_after_quit_career = none\n" +
     "ported_career_menu_focus = none\nported_career_cas_stats_open = 0\n";
 const CAS_EXIT_ANCHOR = "script edit_skater_menu_exit {\n";
 const CAS_EXIT_RETURN =
