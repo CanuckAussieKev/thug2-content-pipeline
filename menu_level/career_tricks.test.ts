@@ -14,6 +14,7 @@ import {
     isTrickList,
     killScripts,
     layerBlood,
+    modelScripts,
     padButtons,
     renameCalls,
     scriptDataGlobals,
@@ -270,6 +271,36 @@ test("the skater layer: every script of the skater files and the shared files' k
         names(skaterLayerScripts(files)),
         ids("Ollie", "Manual", "Nutter", "Kill_Water", "Kill_Finish", "Kill_Bail"),
     );
+});
+
+test("the skater model scripts: the model file's scripts that build from the part lists, and theirs (round SKINDARK)", () => {
+    const files = [
+        qbOf("casutils.qb", {
+            create_model_from_appearance: [
+                ["process_cas_command", "ModelAddGeom", "master_editable_list"],
+                ["process_cas_command", "model_hide_geom", "master_editable_list"],
+                ["model_apply_scale"],
+            ],
+            model_apply_scale: [["process_cas_command", "ModelApplyBoneScale", "master_scaling_list"]],
+            scale_model_from_appearance: [["model_apply_scale"]],
+            model_hide_geom: [["ModelHideGeom"]],
+            process_cas_command: [["ForEachIn", "master_editable_list"]],
+            preselect_random_parts: [["PreSelectRandomPedMHeads"]],
+            PreSelectRandomPedMHeads: [["PreselectRandomPedestrians", "ped_m_head"]],
+        }),
+        qbOf("skutils.qb", { other: [["master_editable_list"]] }), // (not the model file)
+    ];
+    const names = (s: Set<number>): number[] => [...s].sort((a, b) => a - b);
+    const ids = (...t: string[]): number[] => t.map(checksum).sort((a, b) => a - b);
+    const want = ids(
+        "create_model_from_appearance",
+        "model_apply_scale",
+        "scale_model_from_appearance",
+        "model_hide_geom",
+        "process_cas_command",
+    );
+    assert.deepEqual(names(modelScripts(files)), want);
+    assert.deepEqual(names(skaterLayerScripts(files)), want);
 });
 
 test("the blood commands: THUG2's blood by THUG2's blood setting, the arguments kept (round BATCH13)", () => {

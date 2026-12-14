@@ -297,10 +297,54 @@ export function killScripts(files: readonly qb.QbFile[]): Set<number> {
     return kills;
 }
 
-// (round CAREERSKATER) The scripts of the source game's skater layer: every script its skater files define, and its
-// skater kills.
+// (round SKINDARK) The file whose scripts build the skater's model from its Create-a-Skater parts (THPS4's casutils.qb,
+// the same file and names as THUG2's: create_model_from_appearance, color_model_from_appearance...), and the part lists
+// they build from (career_cas.ts ROOTS: the parts, the bone scales).
+export const MODEL_FILES = /^casutils\.qb$/i;
+const MODEL_ROOTS = new Set(["master_editable_list", "master_scaling_list"].map(qb.checksum));
+
+// (round SKINDARK) The source game's skater model scripts: every script of its model file that builds from the skater's
+// part lists - names one, or names another of the file's scripts that does - and the file's scripts those name (the
+// commands they hand process_cas_command: model_hide_geom). Not the file's ped scripts (preselect_random_parts and its
+// PreSelectRandomPed*: THUG2's people keep THUG2's). From the scripts' bodies - no script is named. In the layer, the
+// career's skater is built by its game's own steps: THUG2's create_model_from_appearance adds ModelPropagateHeadColor
+// (THUG2's skin colour: the head's colour put on the body), which colours a THPS4 body black - THPS4's heads carry no
+// colour, its skin tone is the body's texture.
+export function modelScripts(files: readonly qb.QbFile[]): Set<number> {
+    const own = new Map<number, Set<number>>();
+    for (const f of files)
+        if (MODEL_FILES.test(path.basename(f.name))) for (const [k, v] of f.scripts) own.set(k, scriptNames(v));
+    const out = new Set<number>();
+    for (let grew = true; grew; ) {
+        grew = false;
+        for (const [k, names] of own)
+            if (!out.has(k) && [...names].some((n) => MODEL_ROOTS.has(n) || out.has(n))) {
+                out.add(k);
+                grew = true;
+            }
+    }
+    const todo = [...out];
+    while (todo.length) {
+        for (const n of own.get(todo.pop()!) ?? [])
+            if (own.has(n) && !out.has(n)) {
+                out.add(n);
+                todo.push(n);
+            }
+    }
+    return out;
+}
+
+// (round SKINDARK) Who runs the model scripts: THUG2's model builder (ModelAssembler, an object of class 00648920 -
+// src/engine/gfx/model_builder.h), which runs the build script on itself - its members (ModelClearAllGeoms,
+// ModelFinalize, ModelResetScale...) are the steps. In the skater's context they were left out: a model never cleared
+// or finished.
+export const MODEL_BUILDER = scriptPort.addContext("modelbuilder", new Set(["object class 00648920"]), new Set());
+
+// (round CAREERSKATER) The scripts of the source game's skater layer: every script its skater files define, its
+// skater kills and (round SKINDARK) its skater model scripts.
 export function skaterLayerScripts(files: readonly qb.QbFile[]): Set<number> {
     const out = killScripts(files);
+    for (const k of modelScripts(files)) out.add(k);
     for (const f of files)
         if (SKATER_LAYER_FILES.test(path.basename(f.name))) for (const k of f.scripts.keys()) out.add(k);
     return out;
@@ -794,6 +838,7 @@ export function buildTrickSet(
     // trick's Scr, THUG2's own scripts - runs the source game's; calls to them are left by name (a name a script calls
     // may also be an animation's or a flag's: only the definition is renamed).
     const layerScripts = skaterLayerScripts(files);
+    const model = modelScripts(files);
     const defined = new Map(renamed);
     const layer = new Map<number, number>();
     for (const s of [...layerScripts].sort((a, b) => a - b)) {
@@ -857,7 +902,15 @@ export function buildTrickSet(
                 auditPart: "career tricks",
                 rewrites,
             });
-            return [tr, tr.run(missing.filter((s) => tr.canBring(s)).map((s) => [s, scriptPort.SKATER]))];
+            // (round SKINDARK: the model scripts as THUG2's model builder runs them - MODEL_BUILDER)
+            return [
+                tr,
+                tr.run(
+                    missing
+                        .filter((s) => tr.canBring(s))
+                        .map((s) => [s, model.has(s) ? MODEL_BUILDER : scriptPort.SKATER]),
+                ),
+            ];
         };
         const [first] = translate([]);
         const keptIn = [...first.leftOut.keys()]
