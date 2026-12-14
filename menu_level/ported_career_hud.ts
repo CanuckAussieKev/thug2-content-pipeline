@@ -465,6 +465,23 @@ export function drawerFonts(frontend: Buffer): Map<string, string> {
     return out;
 }
 
+// (round FONT2) The largest scale THPS3's text drawers draw a font file with (their defaultScale / selectedScale, 1 when
+// a drawer gives none): the biggest the game itself showed that font (undefined: no drawer uses it).
+export function drawerFontScale(frontend: Buffer, font: string): number | undefined {
+    let largest: number | undefined;
+    for (const s of commandStructs(frontend, "Create_Front_End_Props", "setproperty")) {
+        const values = s.get("values");
+        if (!(values instanceof qb.Struct) || String(values.get("font") ?? "").toLowerCase() !== font.toLowerCase())
+            continue;
+        for (const key of ["defaultScale", "selectedScale"]) {
+            const value = values.get(key);
+            const scale = value === undefined ? (key === "defaultScale" ? 1 : undefined) : num(value, key);
+            if (scale !== undefined) largest = Math.max(largest ?? 0, scale);
+        }
+    }
+    return largest;
+}
+
 // --- the parts every profile makes ----------------------------------------------------------------------------------
 
 const HIDDEN = "ported_career_hud_hidden";
@@ -718,6 +735,15 @@ const THPS3_PICTURES = [
 ];
 const thps3Name = (picture: string): string => `thps3_${picture.toLowerCase()}`;
 
+// (round FONT2) THUG2's message for a gap got for the first time ("FOUND GAPS:" and its name, gap_menu.qb
+// got_gap_for_first_time - the engine runs it from the gap checklist's pay-out, src/game/skate/gap_checklist.cpp) is
+// THUG2's own: neither THPS3 nor THPS4 had one (no script of that name in their data, no caller in their exes - their
+// gaps show only in the trick string and the gap list). A career on its game's HUD runs an empty one in its place.
+export const FIRST_GAP_MESSAGE = "got_gap_for_first_time";
+function noFirstGapMessage(profile: HudProfile): void {
+    profile.scripts.set(FIRST_GAP_MESSAGE, `    printf "${profile.game}: no first-gap message (its game had none)"`);
+}
+
 export interface Thps3Files {
     panel: Buffer; // data\scripts\panel.qb
     frontend: Buffer; // data\scripts\frontend.qb
@@ -788,13 +814,17 @@ export function thps3Profile(files: Thps3Files): HudProfile {
     }
     // A drawer's shadow in screen units: black at the text's alpha, frontend.qb's shadow_off a fraction of the font's
     // first glyph - its width across, its height down (THPS3.exe 0x004F8390: the offset is shadow_off times glyph 0's
-    // size at scale 1; 0x004F8560 draws it under the text at the text's scale).
+    // size at scale 1; 0x004F8560 draws it under the text at the text's scale). (round FONT2) Black under every colour:
+    // 0x004F8560 sets the shadow pass's colour to (0, 0, 0, the text's alpha) once, for all its glyphs, so the trick
+    // string's gap and special names (THUG2's \c1 / \c2 - color_tab below) keep a black shadow - `plain_shadow` (the
+    // engine's text element otherwise draws its shadow in the colour codes too: a blue copy beside a blue gap name).
     const shadow = (d: Drawer): string[] => {
         if (!d.shadow[0] && !d.shadow[1]) return [];
         const first = firstGlyph.get(fontName(d.font))!;
         const offs = (fraction: number, size: number): number => fraction * size * d.scale;
         return [
             "shadow",
+            "plain_shadow",
             `shadow_offs=${pairText(offs(d.shadow[0], first.w), offs(d.shadow[1], first.h))}`,
             `shadow_rgba=[0 0 0 ${d.rgba[3]}]`,
         ];
@@ -1144,6 +1174,7 @@ export function thps3Profile(files: Thps3Files): HudProfile {
         ` pot_countdown_frames=${frames.holdFrames}`,
         "}",
     ].join("");
+    noFirstGapMessage(profile);
     return profile;
 }
 
@@ -1407,6 +1438,7 @@ export function thps4Profile(files: Thps4Files): HudProfile {
         ` stance_textures=[${["nollie_icon", "fakie_icon", "switch_icon", "switch_icon"].map(thps4Name).join(" ")} none]`,
         "}",
     ].join("");
+    noFirstGapMessage(profile);
     return profile;
 }
 

@@ -7,7 +7,9 @@
 //       THPS3's trick string and its points as the HUD draws them (the ported career's create_panel_stuff: font, scale,
 //       colour, character spacing, shadow) at 2560x1440 and 1280x720 - before (the source's page, filtered, the old
 //       shadow: shadow_off x the font's height on both axes) and after (nativeFont's page, magnified sharply, the
-//       shadow from glyph 0 as THPS3 drew it) - as PNGs.
+//       shadow from glyph 0 as THPS3 drew it) - as PNGs. (round FONT2) And a trick string with a gap's name in the gap
+//       colour ("\c1": the font's colour table, color_tab) - before (the shadow drawn in the colour codes too, as THUG2's
+//       text element does) and after (plain_shadow: black under every colour, as THPS3.exe 0x004F8560).
 //
 // The pictures follow the game's text drawer (src/render_pc/text.cpp GlyphRun::draw): each glyph a quad of whole pixels
 // from the pen (the glyph's size x the scale x the display factor, truncated), the pen moved by the glyph and the
@@ -80,6 +82,7 @@ interface Text {
     rgba: number[]; // 0 - 255, 128 = 1 (doubled)
     spacing: number;
     shadow: [number, number] | null;
+    table?: number[][]; // (round FONT2) the font's colour table: "\c<n>" draws in table[n - 1], \c0 the text's own
 }
 interface Canvas {
     width: number;
@@ -110,11 +113,20 @@ function drawText(
     y: number,
     factor: number,
     colour: number[],
+    codes = true, // (round FONT2: false - the colour codes ignored, the plain shadow)
 ): void {
     const { map, baselines } = glyphsOf(native);
     const space = font.rects[map.get(73) ?? 0]?.w ?? 0;
     let pen = x * factor;
-    for (const ch of t.text) {
+    const base = colour;
+    for (let i = 0; i < t.text.length; i++) {
+        const ch = t.text[i]!;
+        if (ch === "\\" && t.text[i + 1]?.toLowerCase() === "c") {
+            const n = Number.parseInt(t.text[i + 2] ?? "0", 16);
+            if (codes) colour = n === 0 ? base : (t.table?.[n - 1] ?? [0, 0, 0, 0]);
+            i += 2;
+            continue;
+        }
         if (ch === " ") {
             pen += (space * t.scale + t.spacing * t.scale) * factor;
             continue;
@@ -145,7 +157,13 @@ function drawText(
     }
 }
 
-function render(native: Buffer, sharp: boolean, texts: { t: Text; x: number; y: number }[], factor: number): Canvas {
+function render(
+    native: Buffer,
+    sharp: boolean,
+    texts: { t: Text; x: number; y: number }[],
+    factor: number,
+    plainShadow = true,
+): Canvas {
     const font = readNativeFont(native);
     const page = pageOf(font, sharp ? Math.max(1, Math.floor(factor)) : 1);
     const width = Math.round(480 * factor);
@@ -154,7 +172,18 @@ function render(native: Buffer, sharp: boolean, texts: { t: Text; x: number; y: 
     for (let i = 0; i < width * height; i++) canvas.rgba.set([0.42, 0.42, 0.46, 1], i * 4);
     for (const { t, x, y } of texts) {
         if (t.shadow)
-            drawText(canvas, native, font, page, t, x + t.shadow[0], y + t.shadow[1], factor, [0, 0, 0, t.rgba[3]!]);
+            drawText(
+                canvas,
+                native,
+                font,
+                page,
+                t,
+                x + t.shadow[0],
+                y + t.shadow[1],
+                factor,
+                [0, 0, 0, t.rgba[3]!],
+                !plainShadow,
+            );
         drawText(canvas, native, font, page, t, x, y, factor, t.rgba);
     }
     return canvas;
@@ -244,6 +273,28 @@ function preview(out: string): string[] {
             written.push(file);
         }
     }
+    // (round FONT2) a gap's name in the trick string: the gap colour (\c1) - its shadow in the colour codes (before)
+    // and plain black (after); the page and shadow offset this round's
+    const table = /LoadFont "thps3_trick"[^\n]*color_tab=\[((?:\[[\d ]+\] ?)+)\]/
+        .exec(script)?.[1]
+        ?.match(/\[[\d ]+\]/g)
+        ?.map((c) => c.replace(/[[\]]/g, "").trim().split(/\s+/).map(Number));
+    if (table === undefined) throw new Error("create_panel_stuff: thps3_trick's color_tab not found");
+    for (const [label, factor] of [
+        ["2560x1440", 3],
+        ["1280x720", 1.5],
+    ] as const)
+        for (const [when, plain] of [
+            ["before", false],
+            ["after", true],
+        ] as const) {
+            const text = "FS 50-50 + \\c1WESTERNTREMOR!\\c0";
+            const t: Text = { text, scale: trick.scale, rgba: trick.rgba, spacing, shadow: trick.shadow, table };
+            const canvas = render(nativeFont(source), true, [{ t, x: 20, y: 10 }], factor, plain);
+            const file = path.join(out, `thps3_gap_${label}_${when}.png`);
+            savePng(file, canvas);
+            written.push(file);
+        }
     return written;
 }
 
