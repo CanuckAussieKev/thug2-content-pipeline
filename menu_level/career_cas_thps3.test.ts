@@ -40,6 +40,21 @@ const SCRIPTS = scriptBodies(
         "        } ",
         "    } ",
         "} ",
+        "script possibly_replace_male_skullcap {",
+        "    if GotParam <look_for_param> {",
+        "        VerifyParam param=skullcap_texture func=possibly_replace_male_skullcap <...> ",
+        "        if GotParam light_face {",
+        '            ReplaceSkinTexture replace="cs_nn_face_M_W_01.png" with=<skullcap_texture> image_dir="textures\\\\skater_m" ',
+        "        } else {",
+        "            if GotParam tan_face {",
+        '                ReplaceSkinTexture replace="cs_nn_face_M_A_01.png" with=<skullcap_texture> image_dir="textures\\\\skater_m" ',
+        "            } ",
+        "        } ",
+        "    } ",
+        "} ",
+        "script replace_male_skullcap {",
+        "    ForEachIn male_skullcap_list do=possibly_replace_male_skullcap params=<...> ",
+        "} ",
         "script apply_beard {",
         '    apply_mesh_with_skintone {body_part=jaw light_mesh="models/skater_m/Jaw_M_W_Beard.skn" tan_mesh="models/skater_m/Jaw_M_A_Beard.skn" <...>} ',
         "} ",
@@ -74,6 +89,32 @@ test("evalTarget: a head's target - its face texture, then its skin tone's colou
         { replace: "CS_NH_board.png", with: "textures/boards/deck.png" },
     ]);
     assert.deepEqual(evalTarget(scripts, "not_there", new Map()).dynamic, ["not_there"]);
+});
+
+test("evalTarget: ForEachIn over a list - a hair's skullcap by the head's skin and face flags (round T3CAS3)", () => {
+    const lists = (name: string) =>
+        name === "male_skullcap_list"
+            ? [
+                  new Map<string, string | number | boolean>([
+                      ["look_for_param", "light_skin_1"],
+                      ["skullcap_texture", "cs_nn_face_M_W_H01.png"],
+                  ]),
+                  new Map<string, string | number | boolean>([
+                      ["look_for_param", "tan_skin_2"],
+                      ["skullcap_texture", "cs_nn_face_M_A_H02.png"],
+                  ]),
+              ]
+            : undefined;
+    const head = (...flags: string[]) => new Map<string, string | number | boolean>(flags.map((f) => [f, true]));
+    assert.deepEqual(evalTarget(scripts, "replace_male_skullcap", head("tan_skin_2", "tan_face"), lists).swaps, [
+        { replace: "cs_nn_face_M_A_01.png", with: "textures\\skater_m/cs_nn_face_M_A_H02.png" },
+    ]);
+    assert.deepEqual(evalTarget(scripts, "replace_male_skullcap", head("light_skin_1", "light_face"), lists).swaps, [
+        { replace: "cs_nn_face_M_W_01.png", with: "textures\\skater_m/cs_nn_face_M_W_H01.png" },
+    ]);
+    // no head with a listed skin: nothing; no lists: the ForEachIn is noted as not run
+    assert.deepEqual(evalTarget(scripts, "replace_male_skullcap", head("dark_face"), lists).swaps, []);
+    assert.equal(evalTarget(scripts, "replace_male_skullcap", head("light_skin_1")).dynamic.length, 1);
 });
 
 test("evalMeshes: a meshscript's mesh for each face", () => {

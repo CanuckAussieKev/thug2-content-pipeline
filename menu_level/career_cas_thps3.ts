@@ -17,16 +17,18 @@
 //     -> unlock_flag;
 //   - textures: `texture` (a structure {image_dir replace with}, or a string the option's `target` script is given),
 //     `textures` [...], and the target script (AddMaleHead1, set_male_skintone_2, replace_boardsdown...) run here on
-//     the option's parameters (evalTarget): each ReplaceSkinTexture a THUG2 replace / with / in=all slot (THPS3 replaces
-//     in the whole model), its picture (Data\<image_dir>\<with>) converted; SetSkaterHSV the option's default_h / s / v
+//     the option's parameters (evalTarget): each ReplaceSkinTexture a THUG2 replace / with / in=earlier slot (THPS3
+//     replaces in the model as built so far - the parts before it and its own, the engine's in=earlier), its picture (Data\<image_dir>\<with>) converted; SetSkaterHSV the option's default_h / s / v
 //     (the part's colour while the skater keeps the default) and the body's (its disqualify_script sets the body's
 //     colour to it - SetSkaterHSV colours the skin);
 //   - exceptions (the body type's exception_table: cas_general_exceptions / cas_skaterx_exceptions): one script on the
 //     body's option, run before any part is added (THUG2's ModelRunScript pass), every condition tested against the
 //     appearance as chosen first, then the parts disqualified (THPS3 doesn't cascade them);
-//   - meshscript (a jaw's apply_beard...: ApplyMesh of the light / tan / dark mesh by the head's light_face / tan_face /
-//     dark_face flag): the option a variant per face (`<desc> (light)`... hidden), the body's script choosing the one for
-//     the head chosen;
+//   - by the head (round T3CAS3): THPS3 gives an option's target and meshscript the HEAD option's flags (THPS3.exe
+//     0x004B6F70), so a jaw's apply_beard (ApplyMesh of the light / tan / dark mesh by the head's face flag) and a hair's
+//     replace_male_skullcap (ForEachIn male_skullcap_list: the face texture replaced by the skullcap of the head's skin
+//     flag) come out by the head chosen: each option made once per head option of its set; where the heads' results
+//     differ, a hidden variant per result (`<desc> (n)`), the body's script choosing the one for the head chosen;
 //   - the roster: master_skater_list as THUG2 reads it - profile=<appearance> -> default_appearance, is_male from the
 //     body type's frontenddesc, skater_family (career_cas.withFamilies), first_name from display_name;
 //     the appearances (body_type={value=male} head={desc=...} ...) with THUG2's part names;
@@ -152,6 +154,15 @@ export interface TargetResult {
     dynamic: string[]; // statements it couldn't run here (a script that depends on more than the option: skullcaps...)
 }
 type Params = Map<string, string | number | boolean>;
+// (round T3CAS3) what an option makes for a head (buildThps3CasSet's made): swaps, colour, THPS3 mesh paths
+interface Made {
+    swaps: Swap[];
+    hsv: TargetResult["hsv"];
+    meshes: string[];
+    dynamic: string[];
+}
+// a global list's entries as parameters (ForEachIn's)
+export type Lists = (name: string) => Params[] | undefined;
 
 // A statement's parameters: name=value pairs ("text", numbers, <param>, names) and bare names; `{...}` taken apart.
 export function statementParams(text: string, params: Params): Params {
@@ -175,7 +186,7 @@ export function statementParams(text: string, params: Params): Params {
 // The script `name` run on `params` (lower-case keys; a flag is true): the texture swaps and colour it makes. Commands
 // it knows: ReplaceSkinTexture, SetSkaterHSV, VerifyParam / script_assert (nothing here), `if GotParam x` / else, and
 // calls of the source's scripts; anything else is `dynamic`.
-export function evalTarget(scripts: Scripts, name: string, params: Params): TargetResult {
+export function evalTarget(scripts: Scripts, name: string, params: Params, lists?: Lists): TargetResult {
     const out: TargetResult = { swaps: [], dynamic: [] };
     const run = (script: string, p: Params, depth: number): void => {
         const body = scripts(script);
@@ -215,6 +226,18 @@ export function evalTarget(scripts: Scripts, name: string, params: Params): Targ
             const args = statementParams(word[2]!, p);
             const lower = command.toLowerCase();
             if (lower === "verifyparam" || lower === "script_assert") continue;
+            if (lower === "foreachin") {
+                // ForEachIn <list> do=<script> params=<...>: the script run on each entry with the parameters given
+                const listName = /^\s*([A-Za-z0-9_]+)/.exec(word[2]!)?.[1];
+                const entries = listName === undefined ? undefined : lists?.(listName);
+                const target = args.get("do");
+                if (entries === undefined || typeof target !== "string") {
+                    out.dynamic.push(`${script}: ${line}`);
+                    continue;
+                }
+                for (const e of entries) run(target, new Map([...p, ...e]), depth + 1);
+                continue;
+            }
             if (lower === "replaceskintexture") {
                 const replace = args.get("replace");
                 const w = args.get("with");
@@ -241,6 +264,16 @@ export function evalTarget(scripts: Scripts, name: string, params: Params): Targ
 
 // --- the set --------------------------------------------------------------------------------------------------------
 
+// (round T3CAS3) THUG2's colour menu's range globals and THPS3's (casmenu.qb) of the same meaning
+export const HSV_RANGES: readonly (readonly [string, string])[] = [
+    ["colormenu_min_saturation", "cas_min_saturation"],
+    ["colormenu_max_saturation", "cas_max_saturation"],
+    ["colormenu_min_value", "cas_min_value"],
+    ["colormenu_max_value", "cas_max_value"],
+];
+// the colour byte that leaves a texture as it is (src/engine/gfx/model_geoms.cpp v_in_thug2_scale): RenderWare's 255
+export const COLOUR_UNCHANGED = "cas_colour_unchanged";
+export const THPS3_COLOUR_UNCHANGED = 255;
 export const OPTIONSET_LIST = "full_optionset_list";
 export const EDITABLE = "editable_cas_options";
 
@@ -315,6 +348,25 @@ export function buildThps3CasSet(
     const report: string[] = [];
     const leftOut: string[] = [];
     const dynamicSeen = new Map<string, number>();
+    const listOf: Lists = (name) => {
+        const v = g(name);
+        if (!Array.isArray(v)) return undefined;
+        return v
+            .filter((e): e is qb.Struct => e instanceof qb.Struct)
+            .map((e) => {
+                const p: Params = new Map();
+                for (const [k, x] of e.entries) {
+                    if (k === null) {
+                        if (x instanceof qb.Name) p.set(qb.nameText(x.value, src.names).toLowerCase(), true);
+                        continue;
+                    }
+                    const n = qb.nameText(k.value, src.names).toLowerCase();
+                    if (typeof x === "string" || typeof x === "number") p.set(n, x);
+                    else if (x instanceof qb.Name) p.set(n, qb.nameText(x.value, src.names));
+                }
+                return p;
+            });
+    };
 
     // bodies
     const list = g(OPTIONSET_LIST);
@@ -513,6 +565,16 @@ export function buildThps3CasSet(
         }
         const partsOfSet: { category: number; meshes: Set<string> }[] = [];
         placed.set(b.set, partsOfSet);
+        // the set's head options: each one's desc and flags (what a target / meshscript is given - made() below)
+        const headValue = os.get("head");
+        const headArr = headValue instanceof qb.Name ? src.globals.get(headValue.value) : headValue;
+        const heads: { desc: string; flags: string[] }[] = [];
+        if (Array.isArray(headArr))
+            for (const h of headArr) {
+                if (!(h instanceof qb.Struct)) continue;
+                const d = textOf(h.get("desc"));
+                if (d !== undefined) heads.push({ desc: d, flags: flagsOf(h).map((f) => qb.nameText(f, src.names)) });
+            }
         categories.forEach((c, ci) => {
             const value = os.get(c.name);
             const arr = value instanceof qb.Name ? src.globals.get(value.value) : value;
@@ -526,124 +588,172 @@ export function buildThps3CasSet(
                 if (desc === undefined) continue;
                 optionCount++;
                 const flags = flagsOf(o).map((f) => qb.nameText(f, src.names));
-                const flagSet = new Set(flags.map((f) => f.toLowerCase()));
-                // textures: the option's own, then its target's
-                const swaps: Swap[] = [];
-                const ownTexture = o.get("texture");
-                const textureList = o.get("textures");
-                const direct = [
-                    ...(ownTexture instanceof qb.Struct ? [ownTexture] : []),
-                    ...(Array.isArray(textureList) ? textureList.filter((t) => t instanceof qb.Struct) : []),
-                ] as qb.Struct[];
-                for (const t of direct) {
-                    const replace = textOf(t.get("replace"));
-                    const w = textOf(t.get("with"));
-                    const dir = textOf(t.get("image_dir"));
-                    if (replace !== undefined && w !== undefined)
-                        swaps.push({ replace, with: dir === undefined ? w : `${dir}/${w}` });
-                }
-                let hsv: TargetResult["hsv"];
-                const target = textOf(o.get("target"));
-                if (target !== undefined) {
-                    const params: Params = new Map();
-                    for (const [k, v] of o.entries) {
-                        if (k === null) continue;
-                        const n = qb.nameText(k.value, src.names).toLowerCase();
-                        if (typeof v === "string" || typeof v === "number") params.set(n, v);
-                        else if (v instanceof qb.Name) params.set(n, qb.nameText(v.value, src.names));
+                // (round T3CAS3) what the option makes, as THPS3 makes it for a head: its own textures (texture /
+                // textures), its target script's swaps and colour and its meshes (mesh..., or its meshscript's) - the
+                // target and the meshscript given the option's texture= and params={...} and the HEAD option's flags
+                // (THPS3.exe 0x004B78B0 / 0x004B76C0, the head's flags={...} added by 0x004B6F70), so a hair's
+                // replace_male_skullcap or a jaw's apply_beard comes out by the head chosen.
+                const made = (headFlags: readonly string[]): Made => {
+                    const swaps: Swap[] = [];
+                    const ownTexture = o.get("texture");
+                    const textureList = o.get("textures");
+                    const direct = [
+                        ...(ownTexture instanceof qb.Struct ? [ownTexture] : []),
+                        ...(Array.isArray(textureList) ? textureList.filter((t) => t instanceof qb.Struct) : []),
+                    ] as qb.Struct[];
+                    for (const t of direct) {
+                        const replace = textOf(t.get("replace"));
+                        const w = textOf(t.get("with"));
+                        const dir = textOf(t.get("image_dir"));
+                        if (replace !== undefined && w !== undefined)
+                            swaps.push({ replace, with: dir === undefined ? w : `${dir}/${w}` });
                     }
-                    for (const f of flagSet) params.set(f, true);
-                    const r = evalTarget(src.scripts, target, params);
-                    swaps.push(...r.swaps);
-                    hsv = r.hsv;
-                    for (const d of r.dynamic) dynamicSeen.set(d, (dynamicSeen.get(d) ?? 0) + 1);
+                    const params: Params = new Map();
+                    if (typeof ownTexture === "string") params.set("texture", ownTexture);
+                    const extra = o.get("params");
+                    if (extra instanceof qb.Struct)
+                        for (const [k, v] of extra.entries) {
+                            if (k === null) {
+                                if (v instanceof qb.Name)
+                                    params.set(qb.nameText(v.value, src.names).toLowerCase(), true);
+                                continue;
+                            }
+                            const n = qb.nameText(k.value, src.names).toLowerCase();
+                            if (typeof v === "string" || typeof v === "number") params.set(n, v);
+                            else if (v instanceof qb.Name) params.set(n, qb.nameText(v.value, src.names));
+                        }
+                    for (const f of headFlags) params.set(f.toLowerCase(), true);
+                    let hsv: TargetResult["hsv"];
+                    const dynamic: string[] = [];
+                    const target = textOf(o.get("target"));
+                    if (target !== undefined) {
+                        const r = evalTarget(src.scripts, target, params, listOf);
+                        swaps.push(...r.swaps);
+                        hsv = r.hsv;
+                        dynamic.push(...r.dynamic);
+                    }
+                    const meshValue = o.get("mesh");
+                    const meshscript = textOf(o.get("meshscript"));
+                    const meshList =
+                        meshscript !== undefined
+                            ? evalMeshes(src.scripts, meshscript, params)
+                            : (Array.isArray(meshValue)
+                                  ? meshValue
+                                  : meshValue === undefined
+                                    ? []
+                                    : [meshValue]
+                              ).filter((m): m is string => typeof m === "string");
+                    return { swaps, hsv, meshes: meshList, dynamic };
+                };
+                // by head: the head category's options make theirs with their own flags; any other option once per head
+                // option of its set (all the same: one option, as before; else a hidden variant per different result,
+                // the body's script choosing the head's)
+                const isHead = c.name.toLowerCase() === "head";
+                const byHead =
+                    isHead || heads.length === 0 ? [] : heads.map((h) => ({ head: h.desc, made: made(h.flags) }));
+                const groups = new Map<string, { made: Made; heads: string[] }>();
+                for (const h of byHead) {
+                    const key = JSON.stringify([h.made.swaps, h.made.hsv, h.made.meshes]);
+                    const group = groups.get(key) ?? { made: h.made, heads: [] };
+                    group.heads.push(h.head);
+                    groups.set(key, group);
                 }
-                const lines: string[] = [`desc_id=${nsName(desc)}`, `frontend_desc=${nsLocal(desc)}`];
-                // meshes
-                const meshValue = o.get("mesh");
-                const meshList = Array.isArray(meshValue) ? meshValue : meshValue === undefined ? [] : [meshValue];
-                let mi = 0;
-                for (const m of meshList) {
-                    if (typeof m !== "string") continue;
-                    const mesh = model(m);
-                    if (mesh === undefined) continue;
-                    if (mi < 5) lines.push(`${mi === 0 ? "mesh" : `mesh${mi}`}=${nsString(mesh)}`);
-                    meshes.add(mesh.replace(/\.skin$/, ""));
-                    mi++;
-                }
-                // swaps (THUG2's seven slots)
-                const slots: string[] = [];
-                for (const sw of swaps) {
-                    const pic = picture(sw.with);
-                    if (pic === undefined) continue;
-                    const n = slots.length / 3;
-                    if (n >= 7) continue;
-                    const suffix = n === 0 ? "" : String(n);
-                    slots.push(
-                        `replace${suffix}=${nsString(sw.replace)}`,
-                        `with${suffix}=${nsString(pic)}`,
-                        `in${suffix}=all`,
-                    );
-                    pendingSwaps.push({ set: b.set, category: ci, replace: sw.replace.toLowerCase() });
-                    swapCount++;
-                }
-                if (swaps.length > 7) swapsOverSeven.push(`${part} ${desc} (${swaps.length})`);
-                lines.push(...slots);
-                if (hsv !== undefined) {
-                    lines.push(`default_h=${hsv.h}`, `default_s=${hsv.s}`, `default_v=${hsv.v}`);
+                const ranked = [...groups.values()].sort((a, b) => b.heads.length - a.heads.length);
+                const base = isHead ? made(flags) : (ranked[0]?.made ?? made([]));
+                for (const d of base.dynamic) dynamicSeen.set(d, (dynamicSeen.get(d) ?? 0) + 1);
+                // an option's lines (its meshes, swaps and colour): the base option's, and each variant's
+                const madeLines = (m: Made): string[] => {
+                    const out: string[] = [];
+                    let mi = 0;
+                    for (const mesh0 of m.meshes) {
+                        const mesh = model(mesh0);
+                        if (mesh === undefined) continue;
+                        if (mi < 5) out.push(`${mi === 0 ? "mesh" : `mesh${mi}`}=${nsString(mesh)}`);
+                        meshes.add(mesh.replace(/\.skin$/, ""));
+                        mi++;
+                    }
+                    // swaps (THUG2's seven slots)
+                    let n = 0;
+                    for (const sw of m.swaps) {
+                        const pic = picture(sw.with);
+                        if (pic === undefined) continue;
+                        if (n >= 7) continue;
+                        const suffix = n === 0 ? "" : String(n);
+                        out.push(
+                            `replace${suffix}=${nsString(sw.replace)}`,
+                            `with${suffix}=${nsString(pic)}`,
+                            `in${suffix}=earlier`,
+                        );
+                        pendingSwaps.push({ set: b.set, category: ci, replace: sw.replace.toLowerCase() });
+                        swapCount++;
+                        n++;
+                    }
+                    if (m.swaps.length > 7) swapsOverSeven.push(`${part} ${desc} (${m.swaps.length})`);
+                    if (m.hsv !== undefined)
+                        out.push(`default_h=${m.hsv.h}`, `default_s=${m.hsv.s}`, `default_v=${m.hsv.v}`);
+                    return out;
+                };
+                const lines: string[] = [
+                    `desc_id=${nsName(desc)}`,
+                    `frontend_desc=${nsLocal(desc)}`,
+                    ...madeLines(base),
+                ];
+                if (base.hsv !== undefined) {
                     // (SetSkaterHSV colours the skin: the body's colour when this option is chosen)
                     const colour = bodyColour.get(b.set) ?? [];
                     colour.push(
-                        `if GotPart part=${part} {\n        GetPart part=${part}\n        if ChecksumEquals a=<desc_id> b=${nsName(desc)} {\n            <skin_h> = ${hsv.h}\n            <skin_s> = ${hsv.s}\n            <skin_v> = ${hsv.v}\n        }\n    }`,
+                        `if GotPart part=${part} {\n        GetPart part=${part}\n        if ChecksumEquals a=<desc_id> b=${nsName(desc)} {\n            <skin_h> = ${base.hsv.h}\n            <skin_s> = ${base.hsv.s}\n            <skin_v> = ${base.hsv.v}\n        }\n    }`,
                     );
                     bodyColour.set(b.set, colour);
                 }
-                for (const f of flags) lines.push(nsName(f));
+                const tail: string[] = [];
+                for (const f of flags) tail.push(nsName(f));
                 const only = o.get("onlywith") ?? o.get("OnlyWith");
                 const not = o.get("notwith");
-                if (only instanceof qb.Name) lines.push(`only_with=[${nsName(qb.nameText(only.value, src.names))}]`);
+                if (only instanceof qb.Name) tail.push(`only_with=[${nsName(qb.nameText(only.value, src.names))}]`);
                 else if (not instanceof qb.Name) {
-                    const n = qb.nameText(not.value, src.names).toLowerCase();
-                    lines.push(
+                    const nm = qb.nameText(not.value, src.names).toLowerCase();
+                    tail.push(
                         `only_with=[${skaterNames
-                            .filter((s) => s.toLowerCase() !== n)
+                            .filter((s) => s.toLowerCase() !== nm)
                             .map(nsName)
                             .join(", ")}]`,
                     );
                 }
                 const unlock = o.get("UnlockFlag");
-                if (unlock instanceof qb.Name)
-                    lines.push(`unlock_flag=${nsName(qb.nameText(unlock.value, src.names))}`);
-                // a meshscript: a variant per face
-                const meshscript = textOf(o.get("meshscript"));
-                if (meshscript !== undefined) {
-                    const faces = ["light_face", "tan_face", "dark_face"];
+                if (unlock instanceof qb.Name) tail.push(`unlock_flag=${nsName(qb.nameText(unlock.value, src.names))}`);
+                lines.push(...tail);
+                // the variants: one per other result, hidden, the body's script choosing by the head's desc_id
+                const variantOptions: string[] = [];
+                if (ranked.length > 1) {
+                    const names = [desc, ...ranked.slice(1).map((_, k) => `${desc} (${k + 1})`)];
                     const choose: string[] = [];
-                    for (const face of faces) {
-                        const r = evalMeshes(src.scripts, meshscript, new Map([[face, true]]));
-                        const vdesc = `${desc} (${face.replace("_face", "")})`;
-                        const vlines = [`desc_id=${nsName(vdesc)}`, `frontend_desc=${nsLocal(desc)}`, "hidden"];
-                        let vi = 0;
-                        for (const m of r) {
-                            const mesh = model(m);
-                            if (mesh === undefined) continue;
-                            if (vi < 5) vlines.push(`${vi === 0 ? "mesh" : `mesh${vi}`}=${nsString(mesh)}`);
-                            meshes.add(mesh.replace(/\.skin$/, ""));
-                            vi++;
+                    ranked.forEach((g2, k) => {
+                        const vdesc = names[k]!;
+                        if (k > 0) {
+                            const vlines = [
+                                `desc_id=${nsName(vdesc)}`,
+                                `frontend_desc=${nsLocal(desc)}`,
+                                "hidden",
+                                ...madeLines(g2.made),
+                                ...tail.filter((t) => !t.startsWith("unlock_flag=")),
+                            ];
+                            variantOptions.push(`{\n            ${vlines.join("\n            ")}\n        }`);
+                            variants++;
                         }
-                        options.push(`{\n            ${vlines.join("\n            ")}\n        }`);
-                        variants++;
+                        const test = g2.heads.map((h) => `(ChecksumEquals a=<head_desc> b=${nsName(h)})`).join(" or ");
                         choose.push(
-                            `if PartGotFlag part=${partName(b.set, "head")} flag=${face} {\n            SetPart part=${part} desc_id=${nsName(vdesc)} use_default_hsv=<use_default_hsv> h=<h> s=<s> v=<v>\n        }`,
+                            `if (${test}) {\n            SetPart part=${part} desc_id=${nsName(vdesc)} use_default_hsv=<use_default_hsv> h=<h> s=<s> v=<v>\n        }`,
                         );
-                    }
+                    });
+                    const mine = names.map((nm) => `(ChecksumEquals a=<desc_id> b=${nsName(nm)})`).join(" or ");
                     const lines2 = meshscriptLines.get(b.set) ?? [];
                     lines2.push(
-                        `if GotPart part=${part} {\n        GetPart part=${part}\n        if ChecksumEquals a=<desc_id> b=${nsName(desc)} {\n        ${choose.join("\n        ")}\n        }\n    }`,
+                        `if GotPart part=${part} {\n        GetPart part=${part}\n        if (${mine}) {\n        ${choose.join("\n        ")}\n        }\n    }`,
                     );
                     meshscriptLines.set(b.set, lines2);
                 }
-                options.push(`{\n            ${lines.join("\n            ")}\n        }`);
+                options.push(`{\n            ${lines.join("\n            ")}\n        }`, ...variantOptions);
             }
             fields.push([part, `[\n        ${options.join("\n        ")}\n    ]`]);
             partsOfSet.push({ category: ci, meshes });
@@ -661,6 +771,20 @@ export function buildThps3CasSet(
         ),
     ];
     fields.push(["master_editable_list", `[\n        ${ordered.join("\n        ")}\n    ]`]);
+    // (round T3CAS3) THPS3's colours: its colour menus' ranges (casmenu.qb cas_min / max_saturation, cas_min / max_value)
+    // under the names THUG2's colour menu reads (colormenu.qb colormenu_min / max_saturation, _value), and the colour
+    // that leaves a texture as it is - RenderWare's material colour 255 (THPS3.exe 0x004FAF80: HSV x 255 into the
+    // material colour; the engine's rgba_from_hsv scales it to THUG2's 0x80)
+    const casRange = (name: string): number | undefined => {
+        const v = g(name);
+        return typeof v === "number" ? v : undefined;
+    };
+    for (const [thug2, thps3] of HSV_RANGES) {
+        const v = casRange(thps3);
+        if (v === undefined) leftOut.push(`${thps3}: not found`);
+        else fields.push([thug2, String(v)]);
+    }
+    fields.push([COLOUR_UNCHANGED, String(THPS3_COLOUR_UNCHANGED)]);
 
     // the swaps' audit: a texture a part added later has too (THPS3 replaced it only on the parts before)
     let reachingLater = 0;
@@ -681,7 +805,15 @@ export function buildThps3CasSet(
             lines.push(made.text);
             exceptionCount += made.conditions;
         }
-        lines.push(...(meshscriptLines.get(b.set) ?? []));
+        const chosen = meshscriptLines.get(b.set) ?? [];
+        if (chosen.length) {
+            // (the head's desc_id, which each variant is chosen by)
+            const head = partName(b.set, "head");
+            lines.push(
+                `<head_desc> = None\n    if GotPart part=${head} {\n        GetPart part=${head}\n        <head_desc> = <desc_id>\n    }`,
+                ...chosen,
+            );
+        }
         const colour = bodyColour.get(b.set);
         if (colour?.length) {
             lines.push(
@@ -756,7 +888,6 @@ export function buildThps3CasSet(
     leftOut.push(...pages.leftOut);
     leftOut.push(
         "body scaling (appearances' height_scale / weight_scale, scaling_mode, apply_kid_mode / apply_normal_mode): THUG2's",
-        "the skullcaps (replace_male_skullcap / replace_female_skullcap: a hat's face texture by the head's skin flag)",
         "onlywith / notwith while the model is built (only the menus' only_with)",
     );
 
@@ -790,7 +921,7 @@ export function buildThps3CasSet(
         `THPS3's Create-a-Skater: ${counts.bodies} bodies, ${counts.parts} parts, ${counts.options} options ` +
             `(${counts.variants} face variants), ${counts.swaps} texture swaps` +
             (swapsOverSeven.length ? ` (over THUG2's seven: ${swapsOverSeven.join("; ")})` : "") +
-            `, ${reachingLater} swaps whose texture a later part has too, ${counts.exceptions} exception conditions, ` +
+            `, ${reachingLater} swaps whose texture a later part has too (kept off it: in=earlier), ${counts.exceptions} exception conditions, ` +
             `${counts.appearances} appearances, a roster of ${pros}, ${counts.categories} Edit Skater pages`,
         `${meshes} models re-skinned onto THUG2's skater (${counts.rebind.vertices} vertices moved mean ` +
             `${counts.rebind.mean.toFixed(2)}, worst ${counts.rebind.worst.toFixed(2)} units; ${duplicates} duplicate ` +
