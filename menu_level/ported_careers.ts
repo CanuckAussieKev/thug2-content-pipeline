@@ -22,6 +22,15 @@ import { exitWith } from "thug2-level-converter-core/lib/cli.ts";
 import * as thps3Messages from "thug2-thps3-level-converter/thps3_levels/thps3_career_scripts.ts";
 import { type BuiltAnims, buildAnims, loadScript, SKATER_RIGS, writeAnims } from "./career_anims.ts";
 import { buildCasSet, CAS_RIGS, type CasSet, type Decompile, thug2MenuScripts, writeCasFiles } from "./career_cas.ts";
+import { buildThps3CasSet } from "./career_cas_thps3.ts";
+import {
+    careerMenuRows,
+    careerPracticeLevel,
+    RUNS as MENU_RUNS,
+    type MenuRow,
+    menuReport,
+    menuRowsNs,
+} from "./career_menu.ts";
 import {
     auditStarts,
     careerMoves,
@@ -36,7 +45,15 @@ import {
 import { addCompetitionEnd, pauseEntryText } from "./career_pause.ts";
 import { careerPhysics, ENGINE_DIFFERENCES, type PhysicsProfile, statIndexOf } from "./career_physics.ts";
 import { type CareerSkin, skinEntry } from "./career_skin.ts";
-import { buildTrickSet, type CareerRig, type LayerMessages, type TrickSet } from "./career_tricks.ts";
+import {
+    buildTrickSet,
+    CAS_SKATER_IDLE,
+    type CareerRig,
+    FRONT_END_SKATER_INIT,
+    type LayerMessages,
+    SHOP_SKATER_IDLE,
+    type TrickSet,
+} from "./career_tricks.ts";
 import * as compSteps from "./comp_steps.ts";
 import { countOf, replaceFirst } from "./level_select.ts";
 import { FIRST_GAP_MESSAGE, type HudProfile, hudEntry, hudScripts, picturesFolder } from "./ported_career_hud.ts";
@@ -91,6 +108,44 @@ export interface CareerLevel {
     // (round THPS3PAUSE) the level is a competition level (THPS3's IsCompetition: its level byte): the pause menu's
     // Restart Comp / End Competition and the goal lists it leaves out are tests of it
     competition?: boolean;
+    // (round CAREERUI) what the source game's level screens showed of the level: the goals of each goal tier after the
+    // main one (goal_tiers' order - THPS4's pro challenges and Master goals: its level select counted the main goals
+    // until the skater turned pro, then the Master goals with them), its stat point pick-ups' and cash icons' career
+    // flags (THPS3's five stat points, THPS4's cash icons - got / total), its deck icon's flag (THPS3's level screen
+    // "Deck: Yes / No"), and the source game's own words for a level waiting for others (THPS4's PreReq_message)
+    tier_goals?: string[][];
+    stat_points?: string[];
+    cash_icons?: string[];
+    deck_flag?: string;
+    locked_text?: string;
+}
+
+// (round CAREERUI) THPS4's secrets shop (secrets_menu.qb): its lists in order, each item's name, price, description and
+// what buying it does - a level (its career flag: the level opens), a skater (made selectable - the roster's is_hidden
+// cleared; name2 its name until total_cash has been earned), a cheat (its career flag), a movie (played at once, then in
+// the shop's list to watch again) or nothing (an empty list's line). A bought item's flag is the career's own
+// (shop_<list>_<n>), kept per career.
+export interface ShopItem {
+    name: string;
+    price: number;
+    description: string;
+    kind: "level" | "skater" | "cheat" | "movie" | "none";
+    level?: string; // kind level: the career level's name
+    skater?: string; // kind skater: the roster's name
+    name2?: string;
+    total_cash?: number;
+    cheat?: string; // kind cheat: the cheat flag it turns on (the source game's CHEAT_*)
+    cheat_off?: string; // ... and the one it turns off
+    movie?: string; // kind movie: the movie's path ("movies\\homiesp1")
+}
+export interface ShopList {
+    title: string;
+    items: ShopItem[];
+}
+export interface CareerShop {
+    title: string;
+    lists: ShopList[];
+    source?: string;
 }
 
 export interface Career {
@@ -123,18 +178,30 @@ export interface Career {
     // are announced by it where the source game did, at the run's end and after a competition's medal
     // (ported_career_show_unlocks), never mid-run. A career without one says "<title> UNLOCKED!" when the level opens.
     unlock_script?: string;
+    // (round T3CAS5) the source game's script that gives its secrets (THPS3's Goal_UnlockingSecrets - its own test: every
+    // competition's gold and the goals; in the career's .qb files), run at the run's end after the levels opened are
+    // announced (ported_career_give_secrets), as THPS3's EndGame runs it.
+    secrets_script?: string;
     // (round C4MUSIC) the career's soundtrack - the source game's songs, its playlist: played in place of THUG2's while
     // the career runs (shuffled or in order as the player's sound options say). `path` names the song as THUG2's
     // playlist_tracks does ("music\thps4_acdc": its file is Data\streams\music\<checksum of thps4_acdc>.bik - the
     // converter puts it in its staging folder's streams\music, installed into the data overlay with the levels). A
     // career without it plays THUG2's music.
     music?: CareerSong[];
-    // (round PROGOALS) the goal tiers after a level's main goals, in the order they open (THPS4's: its pro challenges -
+    // (rounds PROGOALS, PERSKATER) the goal tiers after a level's main goals (THPS4's: its pro challenges -
     // pro_specific_challenge -, then its Master goals - pro_goal): a goal is of the first tier whose flag its registration
-    // carries. Within a level each tier opens once every goal of the one before is won (the engine's
-    // ported_career::open_goal_tiers); a tier that isn't `spendable` gives its goals' points to the won count only (the
-    // total goal points), not to the points that buy levels. A career without them has only main goals.
+    // carries. A tier's goals start locked and open when the career's flag `open_flag` is set (the source game's own
+    // scripts set it: PortedCareer_OpenGoalTier) - with `skater_param`, only the goals that are the skater's own (the
+    // goal's parameter of that name, looked up in the global struct `skater_names`, is the skater chosen's name); a goal
+    // won before stays open (the engine's ported_career::open_goal_tiers). A tier that isn't `spendable` gives its goals'
+    // points to the won count only (the total goal points), not to the points that buy levels. A career without them has
+    // only main goals.
     goal_tiers?: GoalTier[];
+    // (round PERSKATER) what the career keeps per skater, as its source game did (the engine's ported_career.h): `progress`
+    // each skater its own goals, points, rewards, cash and flags but `shared_flags`; `stats` each skater its own stats and
+    // stat points, a new one starting from `start.<skater>` (else the career's `stats`); `points_to_all` a stat point given
+    // to every skater. A career without it keeps one career for every skater.
+    per_skater?: PerSkater;
     // (round CAREERMOVES) the source game's tricks: the converter stages its scripts (careers/<scripts>/*.qb), and
     // career_tricks.ts makes the career's trick set from them - its tricks, trick lists, key maps and Edit Tricks list
     // (one global, `<id>_trick_set`, in Levels.qb with ported_careers). The engine puts the set's fields in THUG2's globals' place while the career runs
@@ -151,6 +218,8 @@ export interface Career {
     // src/game/skate/career_import.h, the format in the decomp's docs/careers/save-import.md). A career without it has
     // no import.
     save_import?: CareerSaveImport;
+    // (round CAREERUI) the source game's shop where its cash is spent (THPS4's secrets shop)
+    shop?: CareerShop;
     levels: CareerLevel[];
     left_out: { what: string; reason: string; source: string }[];
 }
@@ -199,6 +268,23 @@ export interface GoalTier {
     flag: string;
     title: string;
     spendable: boolean;
+    open_flag: string;
+    skater_param?: string;
+    skater_names?: string;
+    // (round CAREERUI) a skater_param tier's opening as the source game's level select told it: the goal points that open
+    // it (THPS4's points_to_pro_challenge, 90) and where each skater's own goal is (level_select_pro_challenge_info:
+    // skater name -> "In the College")
+    points_to_open?: number;
+    places?: Record<string, string>;
+    source?: string;
+}
+
+export interface PerSkater {
+    progress: boolean;
+    stats: boolean;
+    points_to_all: boolean;
+    shared_flags?: string[];
+    start?: Record<string, Record<string, number>>;
     source?: string;
 }
 
@@ -268,6 +354,38 @@ const DATA_PATH = /^[A-Za-z0-9_\\]+\.qb$/;
 // (THUG2's music player: 80 tracks a playlist - the decomp's engine/audio/music_player.h kPlaylistTracks)
 const MAX_SONGS = 80;
 const SONG_PATH = /^music\\[A-Za-z0-9_]+$/;
+
+// (round PERSKATER) A career's per_skater checked: its start's skaters' stats the career's stats, 0..STAT_MAX.
+function checkPerSkater(per: PerSkater, career: Career, bad: (why: string) => void): void {
+    const whole = (v: unknown, most: number): boolean =>
+        Number.isInteger(v) && (v as number) >= 0 && (v as number) <= most;
+    for (const key of ["progress", "stats", "points_to_all"] as const)
+        if (typeof per[key] !== "boolean") bad(`per_skater.${key} isn't true or false`);
+    for (const flag of per.shared_flags ?? [])
+        if (!NAME.test(flag)) bad(`per_skater.shared_flags: "${flag}" isn't a flag`);
+    const own = new Set([...(career.stats?.names?.map((n) => n.name) ?? STAT_NAMES), "points_available"]);
+    for (const [skater, stats] of Object.entries(per.start ?? {})) {
+        if (!NAME.test(skater)) bad(`per_skater.start: "${skater}" isn't a skater name`);
+        for (const [stat, value] of Object.entries(stats)) {
+            if (!own.has(stat)) bad(`per_skater.start.${skater}.${stat} isn't one of the career's stats`);
+            if (!whole(value, stat === "points_available" ? 1000 : STAT_MAX))
+                bad(`per_skater.start.${skater}.${stat} ${String(value)} is out of range`);
+        }
+    }
+}
+
+// The career entry's per_skater (the engine's ported_career.h).
+export function perSkaterNs(per: PerSkater): string {
+    const start = Object.entries(per.start ?? {})
+        .map(
+            ([skater, stats]) =>
+                `${nsKey(skater)}={${Object.entries(stats)
+                    .map(([k, v]) => `${nsKey(k)}=${v}`)
+                    .join(" ")}}`,
+        )
+        .join(" ");
+    return `per_skater={progress=${per.progress ? 1 : 0} stats=${per.stats ? 1 : 0} points_to_all=${per.points_to_all ? 1 : 0}${per.shared_flags?.length ? ` shared_flags=[${per.shared_flags.join(" ")}]` : ""}${start ? ` start={${start}}` : ""}}`;
+}
 
 // (round SAVEIMPORT) a save_import the engine can read: names that are names, numbers that are whole, a path without
 // quotes.
@@ -389,7 +507,14 @@ function checkCareer(career: Career, file: string): void {
         if (!NAME.test(tier.flag)) bad(`goal_tiers: "${tier.flag}" isn't a goal flag`);
         if (typeof tier.title !== "string" || !tier.title) bad(`goal_tiers: ${tier.flag} has no title`);
         if (typeof tier.spendable !== "boolean") bad(`goal_tiers: ${tier.flag}'s spendable isn't true or false`);
+        if (!NAME.test(tier.open_flag))
+            bad(`goal_tiers: ${tier.flag}'s open_flag "${tier.open_flag}" isn't a flag name`);
+        if ((tier.skater_param === undefined) !== (tier.skater_names === undefined))
+            bad(`goal_tiers: ${tier.flag} has one of skater_param / skater_names without the other`);
+        for (const name of [tier.skater_param, tier.skater_names])
+            if (name !== undefined && !NAME.test(name)) bad(`goal_tiers: ${tier.flag}'s "${name}" isn't a name`);
     }
+    if (career.per_skater !== undefined) checkPerSkater(career.per_skater, career, bad);
     if (career.script_prefix !== undefined && !NAME.test(career.script_prefix))
         bad(`script_prefix "${career.script_prefix}" isn't a name prefix`);
     for (const level of career.levels) {
@@ -505,7 +630,11 @@ export function addMoves(
             const rig: CareerRig | undefined =
                 rigOf === undefined || install === undefined
                     ? undefined
-                    : { animSet: rigOf.animSet, rig: rigOf.rig(install, game) };
+                    : {
+                          animSet: rigOf.animSet,
+                          rig: rigOf.rig(install, game),
+                          ...(rigOf.shopIdle === undefined ? {} : { shopIdle: rigOf.shopIdle }),
+                      };
             // (round BATCH9: the career's levels' converted scripts - each career level's folder's .qb: the level's
             // own and its career .qb - for the clips of the skater states they send the skater into; career_qb is a
             // data path, from the staging folder the careers folder is in)
@@ -591,6 +720,12 @@ export function addMoves(
 }
 // (round CAREERCAS) each career's Create-a-Skater set (addCas)
 const careerCas = new WeakMap<Career, CasSet>();
+// (round T3CAS4) each career's own menu rows (addCas)
+const careerMenu = new WeakMap<Career, MenuRow[]>();
+// (round T3CAS8) each career's practice level - the load script of the converted level its menu's Practice skates
+// (career_menu.ts careerPracticeLevel: THPS4's front-end level, the skate shop; THPS4's own load script of a level is
+// Load_<its folder> - the thps4 converter's levels.json `folder`)
+const careerPractice = new WeakMap<Career, string>();
 
 // (round CAREERCAS) The careers' Create-a-Skater sets (career_cas.ts): a career whose game has a CAS rig (CAS_RIGS), is
 // installed and has its tricks' clips (the rig they're retargeted with re-skins its parts) gets its game's parts, pros
@@ -607,6 +742,32 @@ export function addCas(
     const menus = thug2MenuScripts(game);
     for (const career of careers) {
         if (career.trick_set === undefined) continue;
+        // (round T3CAS4) its game's own career menu rows (career_menu.ts)
+        const rows = careerMenuRows(career.game, path.join(careerFolder.get(career) ?? "", career.trick_set.scripts));
+        if (rows !== undefined) {
+            careerMenu.set(career, rows);
+            report.push(`career ${career.id}: its menu's rows - ${menuReport(rows)}`);
+        }
+        if (rows?.some((r) => r.action === "practice")) {
+            const source = careerPracticeLevel(
+                career.game,
+                path.join(careerFolder.get(career) ?? "", career.trick_set.scripts),
+            );
+            const entry =
+                source === undefined
+                    ? undefined
+                    : portedLevels
+                          .loadManifest(game)
+                          ?.levels.find(
+                              (e) =>
+                                  e.game?.toUpperCase() === career.game.toUpperCase() &&
+                                  `load_${e.folder ?? e.level}`.toLowerCase() === source.toLowerCase(),
+                          );
+            if (entry !== undefined) careerPractice.set(career, `Load_${portedLevels.loadOf(entry)}`);
+            report.push(
+                `career ${career.id}: its Practice - ${entry === undefined ? `no converted level of ${source ?? "its game's front end"}: not run` : `${source}, the converted level Load_${portedLevels.loadOf(entry)}`}`,
+            );
+        }
         const rigOf = CAS_RIGS[career.game.toUpperCase()];
         const install = rigOf === undefined ? undefined : installs[rigOf.install];
         const tricks = careerTricks.get(career);
@@ -626,18 +787,28 @@ export function addCas(
             continue;
         }
         const scripts = path.join(careerFolder.get(career) ?? "", career.trick_set.scripts);
-        const set = buildCasSet(
-            career.id,
-            scripts,
-            game,
-            install,
-            skin,
-            decompile,
-            compileScripts,
-            new Set(tricks?.fields.keys() ?? []),
-            rigOf,
-            menus,
-        );
+        // (round T3CAS2: THPS3's CAS translated - career_cas_thps3.ts; round T3CAS8: its parts on THPS3's own skeleton)
+        if (rigOf.translate && !("own" in skin)) {
+            report.push(
+                `career ${career.id}: its Create-a-Skater: THUG2's (THPS3's translated CAS needs its own skeleton)`,
+            );
+            continue;
+        }
+        const set =
+            rigOf.translate && "own" in skin
+                ? buildThps3CasSet(career.id, scripts, install, skin.own, decompile)
+                : buildCasSet(
+                      career.id,
+                      scripts,
+                      game,
+                      install,
+                      skin,
+                      decompile,
+                      compileScripts,
+                      new Set(tricks?.fields.keys() ?? []),
+                      rigOf,
+                      menus,
+                  );
         careerCas.set(career, set);
         report.push(`career ${career.id}: its Create-a-Skater - ${set.report.join("; ")}`);
     }
@@ -899,6 +1070,50 @@ export function skaterProfileText(profile: CareerSkaterProfile | undefined): str
 export const GAMES_PAUSE_RESUMES_MUSIC: ReadonlySet<string> = new Set(["THPS3", "THPS4"]);
 export const pauseResumesMusic = (career: Career): boolean => GAMES_PAUSE_RESUMES_MUSIC.has(career.game.toUpperCase());
 
+// (round CAREERUI) A tier's points_to_open / places (CareerTier), a level's level-screen data (CareerLevel), the shop.
+function tierOpening(tier: GoalTier): string {
+    const places = Object.entries(tier.places ?? {});
+    return (
+        (tier.points_to_open !== undefined ? ` points_to_open=${tier.points_to_open}` : "") +
+        (places.length ? ` places={${places.map(([s, where]) => `${nsKey(s)}=${quoted(where)}`).join(" ")}}` : "")
+    );
+}
+export function levelScreenText(level: CareerLevel): string {
+    const list = (key: string, names: readonly string[] | undefined): string =>
+        names?.length ? ` ${key}=[${names.map(nsKey).join(" ")}]` : "";
+    return [
+        level.tier_goals?.length
+            ? ` tier_goals=[${level.tier_goals.map((ids) => `{goals=[${ids.join(" ")}]}`).join(" ")}]`
+            : "",
+        list("stat_points", level.stat_points),
+        list("cash_icons", level.cash_icons),
+        level.deck_flag !== undefined ? ` deck_flag=${nsKey(level.deck_flag)}` : "",
+        level.locked_text !== undefined ? ` locked_text=${quoted(level.locked_text)}` : "",
+    ].join("");
+}
+// The shop's items, each with its career flag (shop_<list>_<n>) and what buying it does, as the overlay's shop scripts
+// read them (ported_career_shop_*).
+export function shopText(shop: CareerShop | undefined): string {
+    if (shop === undefined) return "";
+    const item = (it: ShopItem, list: number, n: number): string => {
+        const parts = [
+            `name=${quoted(it.name)} price=${it.price} description=${quoted(it.description)} kind=${it.kind}`,
+            it.kind === "none" ? "" : ` flag=shop_${list}_${n}`,
+            it.level !== undefined ? ` level_flag=ported_career_open_${it.level.toLowerCase()}` : "",
+            it.skater !== undefined ? ` skater=${nsKey(it.skater)}` : "",
+            it.name2 !== undefined ? ` name2=${quoted(it.name2)}` : "",
+            it.total_cash !== undefined ? ` total_cash=${it.total_cash}` : "",
+            it.cheat !== undefined ? ` cheat=${nsKey(it.cheat)}` : "",
+            it.cheat_off !== undefined ? ` cheat_off=${nsKey(it.cheat_off)}` : "",
+            it.movie !== undefined ? ` movie=${quoted(it.movie.replaceAll("\\", "/"))}` : "",
+        ];
+        return `{${parts.join("")}}`;
+    };
+    return ` shop={title=${quoted(shop.title)} lists=[${shop.lists
+        .map((l, k) => `{title=${quoted(l.title)} items=[${l.items.map((it, n) => item(it, k, n)).join(" ")}]}`)
+        .join(" ")}]}`;
+}
+
 // The careers as NeverScript: `ported_careers = [ {career=<id> title=".." per_goal=N levels=[ {..} ] } ]`.
 export function careersGlobal(careers: readonly Career[]): string {
     const lines = ["ported_careers = ["];
@@ -933,7 +1148,9 @@ export function careersGlobal(careers: readonly Career[]): string {
                       .map(([goal, amount]) => `${goal}=${amount}`)
                       .join(" ")}}`;
         const prefix = career.script_prefix === undefined ? "" : ` script_prefix=${quoted(career.script_prefix)}`;
-        const unlockScript = career.unlock_script === undefined ? "" : ` unlock_script=${career.unlock_script}`;
+        const unlockScript =
+            (career.unlock_script === undefined ? "" : ` unlock_script=${career.unlock_script}`) +
+            (career.secrets_script === undefined ? "" : ` secrets_script=${career.secrets_script}`);
         // (round C4MUSIC: music - the career's playlist, as THUG2's playlist_tracks; genre -1: none of THUG2's three,
         // the source games had none)
         const music = career.music?.length
@@ -947,9 +1164,14 @@ export function careersGlobal(careers: readonly Career[]): string {
         // (round PROGOALS: goal_tiers - the engine reads each goal's tier from its flags, the tier's points and title)
         const tiers = career.goal_tiers?.length
             ? ` goal_tiers=[${career.goal_tiers
-                  .map((t) => `{flag=${t.flag} title=${quoted(t.title)} spendable=${t.spendable ? 1 : 0}}`)
+                  .map(
+                      (t) =>
+                          `{flag=${t.flag} title=${quoted(t.title)} spendable=${t.spendable ? 1 : 0} open_flag=${t.open_flag}${t.skater_param !== undefined ? ` skater_param=${t.skater_param} skater_names=${t.skater_names!}` : ""}${tierOpening(t)}}`,
+                  )
                   .join(" ")}]`
             : "";
+        // (round PERSKATER: per_skater - the engine's ported_career.h)
+        const perSkater = career.per_skater === undefined ? "" : ` ${perSkaterNs(career.per_skater)}`;
         // (round CAREERMOVES: moves - which of THUG2's moves its game had, career_moves.ts; trick_set - the global of
         // its game's tricks, career_tricks.ts)
         const moveRecords = careerMoveRecords.get(career);
@@ -962,6 +1184,11 @@ export function careersGlobal(careers: readonly Career[]): string {
         // (round CAREERCAS: cas_set - the global of its game's Create-a-Skater, career_cas.ts)
         const casSet = careerCas.get(career);
         const cas = casSet === undefined ? "" : ` cas_set=${casSet.global}`;
+        // (round T3CAS4: menu - its game's own career menu rows, career_menu.ts; newfe_ported_career_menu adds them)
+        const menuRows = careerMenu.get(career);
+        const menu = menuRows?.length ? ` ${menuRowsNs(menuRows)}` : "";
+        const practiceLevel = careerPractice.get(career);
+        const practice = practiceLevel === undefined ? "" : ` practice=${practiceLevel}`;
         const skaterProfile = skaterProfileText(career.skater_profile);
         const saveImport = saveImportText(career.save_import); // (round SAVEIMPORT)
         // (round THPS3PAUSE: the pause menu's lists - the source game's items, career_pause.ts)
@@ -991,7 +1218,7 @@ export function careersGlobal(careers: readonly Career[]): string {
         );
         const rules = ruleText ? ` ${ruleText}` : "";
         lines.push(
-            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${unlockScript}${music}${tiers}${moves}${pauseMusic}${pictures}${tricks}${cas}${skaterProfile}${saveImport}${hud}${rules} levels=[`,
+            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${unlockScript}${music}${tiers}${perSkater}${moves}${pauseMusic}${pictures}${tricks}${cas}${menu}${practice}${skaterProfile}${saveImport}${hud}${rules} levels=[`,
         );
         for (const level of career.levels) {
             const extra = [
@@ -999,6 +1226,7 @@ export function careersGlobal(careers: readonly Career[]): string {
                 level.career_nodes !== undefined ? ` career_nodes=${level.career_nodes}` : "",
                 level.start_goal !== undefined ? ` start_goal=${level.start_goal}` : "",
                 level.competition ? " competition=1" : "",
+                levelScreenText(level),
             ].join("");
             lines.push(
                 `        {level=${quoted(level.level)} load_script=${level.load_script} title=${quoted(level.title)} ` +
@@ -1011,7 +1239,7 @@ export function careersGlobal(careers: readonly Career[]): string {
                     `${unlockText(level.unlock)} goals=[${level.goals.join(" ")}]${extra}}`,
             );
         }
-        lines.push(`    ]${pauseLists}${movies}${skin}}`);
+        lines.push(`    ]${pauseLists}${movies}${skin}${shopText(career.shop)}}`);
     }
     lines.push("]");
     // (the level's start goal while its level is up: activated again by classic's retry - ported_career_retry)
@@ -1039,8 +1267,7 @@ export function careersGlobal(careers: readonly Career[]): string {
 // (CAREER3's R4). ported_career_goal_won (the engine, a career's goal won): the career's points - per_goal of them (THPS4:
 // one, as its CGoal::Win 0x004E6470 -> 0x004E9A10; THPS3: none) - spendable ones unless the goal's tier pays none
 // (`spendable` 0, round PROGOALS: PortedCareer_CountWonGoal - only the won count, THPS4's TOTAL GOALS).
-// ported_career_goal_tier_opened (the engine, round PROGOALS: a level's next goal tier opened - its goals unlocked):
-// "<title> UNLOCKED!", as a level opened by goals says. THUG2's own point for every won goal
+// THUG2's own point for every won goal
 // (Objective::get_prize_struct 0x00555DF0 -> GoalManager::show_goal_points 0x00557E40) is not given in a ported career
 // (the engine, round CAREER3e), so these are all it gets - then the levels it opens.
 // (round T3COMP) A level opened by goals in a career with an unlock script (Career.unlock_script - THPS3's
@@ -1051,7 +1278,8 @@ export function careersGlobal(careers: readonly Career[]): string {
 // The career's level list (newfe_ported_career_menu career=<id> [back=<script>]: open levels to play, locked ones with
 // their price; Back runs `back`, the front end's CAREER menu unless given) is here too, not with the front end's
 // scripts: the pause menus open it in a level (ported_career_change_level_menu - addToLevelSelect).
-// ported_career_level_allowed: whether a level may be loaded in the active career (one of its levels, or the main menu).
+// ported_career_level_allowed: whether a level may be loaded in the active career (one of its levels, its practice
+// level - round T3CAS8 - or the main menu).
 // ported_career_comp_results (round C3COMP; goal_competition.qb's goal_comp_show_results in a ported career -
 // a goal with its own final results - comp_steps' end_<place>, round COMPS - runs them in place of all this, then the
 // same actions -
@@ -1087,6 +1315,26 @@ export function careersGlobal(careers: readonly Career[]): string {
 // THPS4's picture is the overlay's images\PanelSprites\thps4_cash_goal (ported_career_hud.ts). The cash sound
 // (Shared\Goals\Cash, which THUG2 has but loads nowhere) is loaded with it. The icons' messages are THPS4's: its small
 // font (THUG2's create_panel_message defaults to its testtitle) and its goal_message_got_money / _money2 styles.
+// (round T3CAS4) newfe_ported_career_menu's career rows (career_menu.ts): in the front end, after the levels, its game's own
+// career menu rows (the careers entry's menu) - a row the port runs (MENU_RUNS) opens THUG2's screen of its job over the
+// career's own data (ported_career_menu_row: appearance - Create-a-Skater's pages on the career's skater; tricks - Edit
+// Tricks; skater - the skater select over the career's roster; progress - its GAME PROGRESS), the others shown, not
+// focusable (round T3CAS8: an action is tested by ChecksumEquals - in an expression a bare name that is also a global
+// - board - stands for the global's value, so (<action> = board) was never true). The screen opened comes back to the career's list (ported_career_menu_reopen, saving the career - its
+// profile holds the skater chosen, its looks and bindings): each screen's way back to THUG2's skate shop menu goes to
+// the career's while ported_career_menu_open is set (skateshop.qb launch_ss_menu, mainmenu_cas.qb edit_skater_menu_exit,
+// the progress screen's exit - addCareerMenuReturns), as the career's list is its game's skate shop menu.
+const MENU_RUN_TESTS = [...MENU_RUNS]
+    .filter((a) => a !== "divider")
+    .map((a) =>
+        a === "practice"
+            ? // (round T3CAS8: a career with a practice level - careerPractice)
+              `            if ChecksumEquals a=<action> b=${a} {\n                ported_career_index career=<career>\n` +
+              `                if StructureContains structure=(ported_careers [<index>]) practice {\n` +
+              `                    runs = 1\n                }\n            }\n`
+            : `            if ChecksumEquals a=<action> b=${a} {\n                runs = 1\n            }\n`,
+    )
+    .join("");
 const LEVEL_SCRIPTS = `script ported_career_index {
     GetArraySize ported_careers
     num_careers = <array_size>
@@ -1125,13 +1373,6 @@ script ported_career_level_qb {
     ported_career_level load_script=<load_script>
     if ! GotParam level_info {
         return
-    }
-    if StructureContains structure=(ported_careers [<career>]) trick_anims {
-        trick_anims = (ported_careers [<career>].trick_anims)
-        if ScriptExists <trick_anims> {
-            printf "ported career: its tricks' animations"
-            <trick_anims>
-        }
     }
     LoadQB "${COMPETITION_QB}" LevelSpecific
     if StructureContains structure=<level_info> career_qb {
@@ -1407,10 +1648,6 @@ script ported_career_goal_won {
         l = (<l> + 1)
     } repeat <num_levels>
 }
-script ported_career_goal_tier_opened {
-    FormatText TextName=tier_text "%t UNLOCKED!" t=<title>
-    create_panel_message id=ported_career_tier_opened text=<tier_text> time=4000
-}
 script ported_career_show_cash {
     update_goal_points_display refresh
 }
@@ -1456,7 +1693,23 @@ script ported_career_show_unlocks {
         l = (<l> + 1)
     } repeat <num_levels>
 }
+script ported_career_give_secrets {
+    ported_career_active_index
+    if ! GotParam index {
+        return
+    }
+    if ! StructureContains structure=(ported_careers [<index>]) secrets_script {
+        return
+    }
+    secrets_script = (ported_careers [<index>].secrets_script)
+    if ! ScriptExists <secrets_script> {
+        printf "ported career: the career's secrets script isn't loaded - no secrets given"
+        return
+    }
+    <secrets_script>
+}
 script newfe_ported_career_menu {
+    change ported_career_menu_open=0
     if ! GotParam back {
         back = newfe_career_menu
     }
@@ -1477,12 +1730,168 @@ script newfe_ported_career_menu {
         l = (<l> + 1)
     } repeat <num_levels>
     ported_career_cash_levels career=<career> back=<back> levels=<levels>
-    roundbar_menu_finish build_pause_parts=0
+    if LevelIs Load_MainMenu {
+        if StructureContains structure=(ported_careers [<index>]) menu {
+            ported_career_menu_rows career=<career> back=<back> rows=(ported_careers [<index>].menu)
+        }
+    }
+    // (round T3CAS5: back from a row's screen, that row selected - roundbar_menu_finish's focus with its data: the
+    // row's id, the menu's child_id)
+    focus_data = {}
+    if GotParam focus {
+        if ObjectExists id=<focus> {
+            focus_data = {child_id=<focus>}
+        }
+    }
+    roundbar_menu_finish build_pause_parts=0 data=<focus_data>
+}
+script ported_career_menu_rows {
+    GetArraySize <rows>
+    num_rows = <array_size>
+    r = 0
+    while {
+        row = (<rows> [<r>])
+        action = (<row>.action)
+        if ChecksumEquals a=<action> b=divider {
+            add_roundbar_menu_item text="" not_focusable
+        } else {
+            runs = 0
+${MENU_RUN_TESTS}            if (<runs> = 1) {
+                FormatText ChecksumName=row_id "ported_career_menu_row_%r" r=<r>
+                add_roundbar_menu_item text=(<row>.text) id=<row_id> pad_choose_script=ported_career_menu_row pad_choose_params={career=<career> back=<back> action=<action> focus=<row_id>}
+            } else {
+                add_roundbar_menu_item text=(<row>.text) not_focusable
+            }
+        }
+        r = (<r> + 1)
+    } repeat <num_rows>
+}
+script ported_career_menu_row {
+    change ported_career_menu_open=1
+    change ported_career_menu_career=<career>
+    change ported_career_menu_back=<back>
+    change ported_career_menu_focus=<focus>
+    if ObjectExists id=current_menu_anchor {
+        DestroyScreenElement id=current_menu_anchor
+    }
+    if ChecksumEquals a=<action> b=appearance {
+        ported_career_cas_open
+        return
+    }
+    if ChecksumEquals a=<action> b=tricks {
+        create_edit_tricks_menu from_ss_menu
+        return
+    }
+    if ChecksumEquals a=<action> b=skater {
+        launch_select_skater_menu callback=ported_career_menu_reopen
+        return
+    }
+    if ChecksumEquals a=<action> b=progress {
+        ported_career_progress_menu_create
+        return
+    }
+    if ChecksumEquals a=<action> b=cash {
+        ported_career_shop
+        return
+    }
+    if ChecksumEquals a=<action> b=stats {
+        ported_career_index career=<career>
+        if StructureContains structure=(ported_careers [<index>]) stats {
+            create_classic_stats_menu
+        } else {
+            create_stats_menu
+        }
+        return
+    }
+    // (round T3CAS8: Change Board - Create-a-Skater's Deck page, its rows the set's - THPS3's boardshop, career_cas_thps3.ts
+    // BOARDSHOP - back to the career's list; THPS3's boardshop is a screen of its own, no page tabs: the tabs' anchor made
+    // (Create-a-Skater's skater and camera seen through the menus) and the tabs put away)
+    if ChecksumEquals a=<action> b=board {
+        ported_career_board_open
+        return
+    }
+    // (round T3CAS8: Practice - its game's practice level skated, as THPS4's start_practice_run did in its skate shop)
+    if ChecksumEquals a=<action> b=practice {
+        change ported_career_menu_open=0
+        ported_career_index career=<career>
+        ported_career_play level=(ported_careers [<index>].practice)
+        return
+    }
+    ported_career_menu_reopen
+}
+script ported_career_menu_reopen {
+    change ported_career_menu_open=0
+    PortedCareer_Save
+    if ObjectExists id=current_menu_anchor {
+        DestroyScreenElement id=current_menu_anchor
+    }
+    newfe_ported_career_menu career=(ported_career_menu_career) back=(ported_career_menu_back) focus=(ported_career_menu_focus)
+    change ported_career_menu_focus=none
+}
+script ported_career_cas_open {
+    GoalManager_HidePoints
+    GoalManager_HideGoalPoints
+    select_skater_get_current_skater_name
+    load_pro_skater profile=0 skater=0 name=<current_skater>
+    load_skater_stickers_to_main_memory
+    skater:add_skater_to_world
+    init_cas_skater_and_cam
+    build_cas_category_menu
+    change main_menu_jump_to_cas=1
+    change current_cas_category=0
+    create_edit_skater_menu came_from_main_menu
+}
+script ported_career_board_open {
+    GoalManager_HidePoints
+    GoalManager_HideGoalPoints
+    select_skater_get_current_skater_name
+    load_pro_skater profile=0 skater=0 name=<current_skater>
+    load_skater_stickers_to_main_memory
+    skater:add_skater_to_world
+    init_cas_skater_and_cam
+    build_cas_category_menu
+    hide_cas_category_menu
+    change main_menu_jump_to_cas=1
+    edit_skater_create_options_menu options_array=edit_skater_deck_options cam_anim=Deck show_deck pad_back_script=ported_career_cas_close
+}
+script ported_career_cas_close {
+    ported_career_cas_leave
+    ported_career_menu_reopen
+}
+script ported_career_cas_stats {
+    ported_career_cas_leave
+    change ported_career_cas_stats_open=1
+    create_classic_stats_menu
+}
+script ported_career_cas_leave {
+    KillSpawnedScript name=cas_rotate_skater
+    kill_cas_pull_back_camera
+    killskatercamanim all
+    if ObjectExists id=current_menu_anchor {
+        DestroyScreenElement id=current_menu_anchor
+    }
+    if ScreenElementExists id=cas_category_anchor {
+        DestroyScreenElement id=cas_category_anchor
+    }
+    load_skater_stickers_to_main_memory unload
+    change main_menu_jump_to_cas=0
+    UnPauseSkaters
+    MakeSkaterGoto SkateshopAI params={BlendOk}
+    cas_setup_rotating_camera cam_anim=careerCam
 }
 // (round CAREERLAYOUT: the list is one item per level, its words the level's name alone - the new front end draws the
 // goals won, the lock and its cost, the group and the career's totals from the career's data, src/frontend
 // career_list_view; the items keep the keys. The levels still to be bought with cash come last.)
 script ported_career_cash_levels {
+    // (round CAREERUI: a career with its game's shop sells its levels there - THPS4's level select showed them closed,
+    // "Buy this level in the secrets shop.")
+    ported_career_index career=<career>
+    in_shop = 0
+    if GotParam index {
+        if StructureContains structure=(ported_careers [<index>]) shop {
+            in_shop = 1
+        }
+    }
     GetArraySize <levels>
     num_levels = <array_size>
     l = 0
@@ -1491,7 +1900,11 @@ script ported_career_cash_levels {
         if ((<level_info>.unlock) = cash) {
             ported_career_level_open levels=<levels> <level_info>
             if (<open> = 0) {
-                add_roundbar_menu_item text=(<level_info>.title) pad_choose_script=ported_career_cash_buy pad_choose_params={career=<career> back=<back> flag=(<level_info>.flag) price=(<level_info>.cash_price) title=(<level_info>.title)}
+                if (<in_shop> = 1) {
+                    add_roundbar_menu_item text=(<level_info>.title) pad_choose_script=nullscript
+                } else {
+                    add_roundbar_menu_item text=(<level_info>.title) pad_choose_script=ported_career_cash_buy pad_choose_params={career=<career> back=<back> flag=(<level_info>.flag) price=(<level_info>.cash_price) title=(<level_info>.title)}
+                }
             }
         }
         l = (<l> + 1)
@@ -1554,11 +1967,13 @@ script ported_career_level_item {
         if GoalManager_HasGoalPoints <price> {
             add_roundbar_menu_item text=<title> pad_choose_script=ported_career_unlock pad_choose_params={career=<career> back=<back> flag=<flag> points=<price>}
         } else {
-            add_roundbar_menu_item text=<title> not_focusable
+            add_roundbar_menu_item text=<title> pad_choose_script=nullscript
         }
         return
     }
-    add_roundbar_menu_item text=<title> not_focusable
+    // (round CAREERUI: a closed level is highlighted as THPS3's / THPS4's level select did, its reasons on the right -
+    // choosing it does nothing)
+    add_roundbar_menu_item text=<title> pad_choose_script=nullscript
 }
 script ported_career_unlock {
     if GoalManager_HasGoalPoints <points> {
@@ -1627,6 +2042,239 @@ script ported_career_stat_point_got {
     FormatText TextName=stat_text "%g of %n Stat Points" g=<got> n=<num_flags>
     create_panel_message id=ported_career_stat_point text=<stat_text> time=2000
     Die
+}
+script ported_career_deck_icon {
+    if PortedCareer_GetFlag flag=<flag> {
+        Die
+    }
+    Obj_RotY speed=200
+    Obj_SetInnerRadius 8
+    Obj_SetException ex=ObjectInRadius scr=ported_career_deck_icon_got params={flag=<flag>}
+}
+script ported_career_deck_icon_got {
+    Obj_ClearExceptions
+    PortedCareer_SetFlag flag=<flag>
+    PlaySound gapsound vol=100
+    create_panel_message id=ported_career_deck_icon text="New Deck" time=2000
+    Die
+}
+script ported_career_shop {
+    ported_career_active_index
+    if ! GotParam index {
+        ported_career_menu_reopen
+        return
+    }
+    if ! StructureContains structure=(ported_careers [<index>]) shop {
+        ported_career_menu_reopen
+        return
+    }
+    if ObjectExists id=current_menu_anchor {
+        DestroyScreenElement id=current_menu_anchor
+    }
+    shop = (ported_careers [<index>].shop)
+    lists = (<shop>.lists)
+    make_new_roundbar_menu title=(<shop>.title) pos=(130.0, 100.0) spacing=6 pad_back_script=generic_menu_pad_back pad_back_params={callback=ported_career_menu_reopen} vmenu_id=newfe_ported_shop_vmenu
+    GetArraySize <lists>
+    num_lists = <array_size>
+    k = 0
+    while {
+        add_roundbar_menu_item text=((<lists> [<k>]).title) pad_choose_script=ported_career_shop_list pad_choose_params={list=<k>}
+        k = (<k> + 1)
+    } repeat <num_lists>
+    add_roundbar_menu_item text="Done" pad_choose_script=ported_career_menu_reopen
+    roundbar_menu_finish build_pause_parts=0
+}
+script ported_career_shop_list {
+    ported_career_active_index
+    if ObjectExists id=current_menu_anchor {
+        DestroyScreenElement id=current_menu_anchor
+    }
+    the_list = ((ported_careers [<index>].shop).lists [<list>])
+    items = (<the_list>.items)
+    make_new_roundbar_menu title=(<the_list>.title) pos=(130.0, 100.0) spacing=6 pad_back_script=generic_menu_pad_back pad_back_params={callback=ported_career_shop} vmenu_id=newfe_ported_shop_list_vmenu
+    PortedCareer_GetCash total
+    earned = <cash>
+    GetArraySize <items>
+    num_items = <array_size>
+    n = 0
+    while {
+        item = (<items> [<n>])
+        if ((<item>.kind) = none) {
+            add_roundbar_menu_item text=(<item>.name) not_focusable
+        } else {
+            if PortedCareer_GetFlag flag=(<item>.flag) {
+                add_roundbar_menu_item text=(<item>.name) not_focusable
+            } else {
+                available = 1
+                if StructureContains structure=<item> total_cash {
+                    if ((<item>.total_cash) > <earned>) {
+                        available = 0
+                    }
+                }
+                if (<available> = 1) {
+                    add_roundbar_menu_item text=(<item>.name) pad_choose_script=ported_career_shop_buy pad_choose_params={list=<list> item=<n>}
+                } else {
+                    add_roundbar_menu_item text=(<item>.name2) pad_choose_script=ported_career_shop_unavailable
+                }
+            }
+        }
+        n = (<n> + 1)
+    } repeat <num_items>
+    roundbar_menu_finish build_pause_parts=0
+}
+script ported_career_shop_unavailable {
+    PlaySound CheatBad vol=100
+}
+script ported_career_shop_buy {
+    ported_career_active_index
+    item_info = (((ported_careers [<index>].shop).lists [<list>]).items [<item>])
+    price = (<item_info>.price)
+    PortedCareer_GetCash
+    FireEvent type=unfocus target=current_menu_anchor
+    DoScreenElementMorph id=newfe_ported_shop_list_vmenu alpha=0 time=0.1
+    if (<cash> > (<price> - 1)) {
+        FormatText TextName=dialog_text "Are you sure you want to spend $%p?" p=<price>
+        create_snazzy_dialog_box {
+            title="Buy this item?"
+            text=<dialog_text>
+            text_dims=(400.0, 0.0)
+            no_bg
+            pad_back_script=ported_career_shop_back
+            pad_back_params={list=<list>}
+            buttons=[{font=small text="Yes" pad_choose_script=ported_career_shop_bought pad_choose_params={list=<list> item=<item>}}
+                {font=small text="No" pad_choose_script=ported_career_shop_back pad_choose_params={list=<list>}}
+            ]
+        }
+    } else {
+        create_snazzy_dialog_box {
+            title="Sorry"
+            text="You don't have enough Cash!"
+            text_dims=(400.0, 0.0)
+            no_bg
+            pad_back_script=ported_career_shop_back
+            pad_back_params={list=<list>}
+            buttons=[{font=small text="Ok" pad_choose_script=ported_career_shop_back pad_choose_params={list=<list>}}]
+        }
+    }
+}
+script ported_career_shop_back {
+    dialog_box_exit
+    ported_career_shop_list list=<list>
+}
+script ported_career_shop_bought {
+    dialog_box_exit
+    ported_career_active_index
+    item_info = (((ported_careers [<index>].shop).lists [<list>]).items [<item>])
+    if ! PortedCareer_SpendCash (<item_info>.price) flag=(<item_info>.flag) {
+        ported_career_shop_list list=<list>
+        return
+    }
+    kind = (<item_info>.kind)
+    if (<kind> = level) {
+        PortedCareer_SetFlag flag=(<item_info>.level_flag)
+    }
+    if (<kind> = skater) {
+        SetSkaterProfileInfoByName name=(<item_info>.skater) params={is_hidden=0}
+    }
+    if (<kind> = cheat) {
+        if GlobalExists name=(<item_info>.cheat) {
+            SetGlobalFlag flag=(<item_info>.cheat)
+        } else {
+            printf "ported career: the shop's cheat isn't one THUG2 has - bought, nothing turned on"
+        }
+        if StructureContains structure=<item_info> cheat_off {
+            if GlobalExists name=(<item_info>.cheat_off) {
+                UnSetGlobalFlag flag=(<item_info>.cheat_off)
+            }
+        }
+    }
+    if (<kind> = movie) {
+        PlayMovie (<item_info>.movie)
+    }
+    ported_career_shop_list list=<list>
+}
+// (round CAREERUI) THPS4's Options menu's Change Skater and Spend Cash (gamemenu.qb): "QUIT?" - "Are you sure you want
+// to quit to change skaters?" / "...to go spend cash?" -, yes quits to the front end, where the career's skater select /
+// shop opens (ported_career_quit_return, after the main menu is made) - THPS4 went to its skate shop's.
+script ported_career_quit_to_menu {
+    if (<to> = skater) {
+        text = "Are you sure you want to quit to change skaters?"
+    } else {
+        text = "Are you sure you want to quit to go spend cash?"
+    }
+    menu_confirm_quit title="QUIT?" text=<text> text_dims=(400.0, 0.0) yes_script=ported_career_quit_to params={to=<to>}
+}
+script ported_career_quit_to {
+    ported_career_active_index
+    if GotParam index {
+        change ported_career_after_quit=<to>
+        change ported_career_after_quit_career=(ported_careers [<index>].career)
+    }
+    level_select_change_level_quit level=<level>
+}
+script ported_career_quit_return {
+    to = (ported_career_after_quit)
+    if (<to> = none) {
+        return
+    }
+    change ported_career_after_quit=none
+    // (the main menu ended the career - newfe_main_menu_items: begun again, as its CAREER row does)
+    career = (ported_career_after_quit_career)
+    ported_career_index career=<career>
+    if ! GotParam index {
+        return
+    }
+    if ObjectExists id=current_menu_anchor {
+        DestroyScreenElement id=current_menu_anchor
+    }
+    PortedCareer_Begin career=<career>
+    ported_career_shop_skaters
+    change_gamemode_portedcareer mode=(ported_careers [<index>].mode)
+    change ported_career_menu_open=1
+    change ported_career_menu_career=<career>
+    change ported_career_menu_back=newfe_career_menu
+    change ported_career_menu_focus=none
+    if (<to> = skater) {
+        launch_select_skater_menu callback=ported_career_menu_reopen
+    } else {
+        if (<to> = cash) {
+            ported_career_shop
+        } else {
+            // (round CAREERFIX: to=menu - THPS4's Quit Practice, back to its skate shop's menu: the career's)
+            ported_career_menu_reopen
+        }
+    }
+}
+// (round CAREERUI) the skaters bought in the career's shop made selectable again when it begins (its roster is made
+// new from its game's list, the skaters it hides hidden)
+script ported_career_shop_skaters {
+    ported_career_active_index
+    if ! GotParam index {
+        return
+    }
+    if ! StructureContains structure=(ported_careers [<index>]) shop {
+        return
+    }
+    lists = ((ported_careers [<index>].shop).lists)
+    GetArraySize <lists>
+    num_lists = <array_size>
+    k = 0
+    while {
+        items = ((<lists> [<k>]).items)
+        GetArraySize <items>
+        num_items = <array_size>
+        n = 0
+        while {
+            item = (<items> [<n>])
+            if ((<item>.kind) = skater) {
+                if PortedCareer_GetFlag flag=(<item>.flag) {
+                    SetSkaterProfileInfoByName name=(<item>.skater) params={is_hidden=0}
+                }
+            }
+            n = (<n> + 1)
+        } repeat <num_items>
+        k = (<k> + 1)
+    } repeat <num_lists>
 }
 script ported_career_goal_points_panel {
     if GotParam kill {
@@ -1837,6 +2485,15 @@ script ported_career_stats_item {
 script ported_career_level_allowed {
     if (<level> = Load_MainMenu) {
         return allowed=1
+    }
+    // (round T3CAS8: the career's practice level - its menu's Practice)
+    ported_career_active_index
+    if GotParam index {
+        if StructureContains structure=(ported_careers [<index>]) practice {
+            if ((ported_careers [<index>].practice) = <level>) {
+                return allowed=1
+            }
+        }
     }
     ported_career_level load_script=<level>
     if GotParam level_info {
@@ -2089,11 +2746,12 @@ const PAUSE_STATS_ITEM = (indent: string): string =>
 const CHOOSE_END_RUN_ANCHOR = "script classic_mode_choose_end_run {\n";
 // (round T3COMP) The run's end announces the levels the run opened (ported_career_show_unlocks - THPS3's EndGame runs
 // EndRun_CheckForLevelsOpen after the goals' cameras, before its end-of-run menu): classic's end-of-run goals screen
-// (classic_mode_view_goals end_run, after the goals' cameras) runs it first.
+// (classic_mode_view_goals end_run, after the goals' cameras) runs it first. (round CAREERUI: after the run's records are
+// kept in the level's - PortedCareer_RecordRun, as THPS3's EndGame's UpdateRecords - its level screen's records)
 const VIEW_GOALS_ANCHOR = "script classic_mode_view_goals {\n";
 const VIEW_GOALS_UNLOCKS =
-    "    if GotParam end_run {\n        if GameModeEquals is_ported_career {\n            ported_career_show_unlocks\n" +
-    "        }\n    }\n";
+    "    if GotParam end_run {\n        if GameModeEquals is_ported_career {\n            PortedCareer_RecordRun\n            ported_career_show_unlocks\n" +
+    "            ported_career_give_secrets\n        }\n    }\n";
 const CHOOSE_END_RUN_GATE =
     "    if GameModeEquals is_ported_career {\n        if GoalManager_IsInCompetition {\n" +
     "            ported_career_comp_end_heat goal_id=<goal_id>\n            return\n        }\n    }\n";
@@ -2599,6 +3257,7 @@ script newfe_ported_career_open {
 }
 script newfe_ported_career_begin {
     PortedCareer_Begin career=<career>
+    ported_career_shop_skaters
     ported_career_index career=<career>
     if GotParam index {
         change_gamemode_portedcareer mode=(ported_careers [<index>].mode)
@@ -2621,12 +3280,127 @@ export const GAME_RELEASE_YEAR: Readonly<Record<string, number>> = {
     THPG: 2008,
 };
 
+// (round T3CAS4) The ways back to THUG2's skate shop menu, sent to the career's list while a career row's screen is up
+// (ported_career_menu_open - MENU_SCRIPTS' ported_career_menu_row): skateshop.qb's launch_ss_menu (the skater select's
+// choice, Edit Tricks' exit in the front end) and mainmenu_cas.qb's edit_skater_menu_exit (Create-a-Skater's DONE / Back
+// from its pages - the career's Create-a-Skater closed: ported_career_cas_close). The globals with skateshop.qb's.
+export const SKATESHOP_QB = "scripts\\game\\menu\\skateshop.qb";
+const LAUNCH_SS_ANCHOR = "script launch_ss_menu {\n";
+const LAUNCH_SS_RETURN =
+    "    if (ported_career_menu_open = 1) {\n        ported_career_menu_reopen\n        return\n    }\n";
+const MENU_GLOBALS =
+    "ported_career_menu_open = 0\nported_career_menu_career = none\nported_career_menu_back = none\n" +
+    "ported_career_after_quit = none\nported_career_after_quit_career = none\n" +
+    "ported_career_menu_focus = none\nported_career_cas_stats_open = 0\n";
+const CAS_EXIT_ANCHOR = "script edit_skater_menu_exit {\n";
+const CAS_EXIT_RETURN =
+    "    if (ported_career_menu_open = 1) {\n        if ! GotParam just_exit {\n            ported_career_cas_close\n        }\n        return\n    }\n";
+
+function insertAfterOnce(text: string, anchor: string, insert: string, file: string): string {
+    const at = text.indexOf(anchor);
+    if (at < 0 || text.indexOf(anchor, at + 1) >= 0) exitWith(`${file}: "${anchor.trim()}" not found once`);
+    return text.slice(0, at + anchor.length) + insert + text.slice(at + anchor.length);
+}
+// (round T3CAS4) A ported career's locks are its own progress's: a roster skater's or a Create-a-Skater option's
+// unlock_flag (THPS3's SKATER_UNLOCKED_MAUL...: its game's flag, by name - the career's flags keep its game's flags by
+// their names, as its save import does) is the career's flag of that name while a career runs (PortedCareer_GetFlag),
+// THUG2's global flag otherwise - the skater select's lock (select_skater_menu_add_hmenu_items) and an option's
+// (mainmenu_cas.qb cas_item_is_visible).
+const SKATER_LOCK = "        if ! GetGlobalFlag flag=(<unlock_flag> + 0) {\n";
+const SKATER_LOCK_CAREER =
+    "        <locked> = 0\n        if PortedCareer_Active {\n            if ! PortedCareer_GetFlag flag=<unlock_flag> {\n" +
+    "                <locked> = 1\n            }\n        } else {\n            if ! GetGlobalFlag flag=(<unlock_flag> + 0) {\n" +
+    "                <locked> = 1\n            }\n        }\n        if (<locked> = 1) {\n";
+const OPTION_LOCK = "        if GetGlobalFlag flag=<unlock_flag> {\n";
+const OPTION_LOCK_CAREER =
+    "        <unlocked> = 0\n        if PortedCareer_Active {\n            if PortedCareer_GetFlag flag=<unlock_flag> {\n" +
+    "                <unlocked> = 1\n            }\n        } else {\n            if GetGlobalFlag flag=<unlock_flag> {\n" +
+    "                <unlocked> = 1\n            }\n        }\n        if (<unlocked> = 1) {\n";
+function replaceOnce(text: string, from: string, to: string, file: string): string {
+    const at = text.indexOf(from);
+    if (at < 0 || text.indexOf(from, at + 1) >= 0) exitWith(`${file}: "${from.trim()}" not found once`);
+    return text.slice(0, at) + to + text.slice(at + from.length);
+}
+export function addCareerMenuReturnSkateshop(text: string): string {
+    text = addShopSkaterScripts(text);
+    text = insertAfterOnce(text, LAUNCH_SS_ANCHOR, LAUNCH_SS_RETURN, "skateshop.qb");
+    text = replaceOnce(text, SKATER_LOCK, SKATER_LOCK_CAREER, "skateshop.qb");
+    const register = text.indexOf("\n__register_checksums__");
+    const at = register >= 0 ? register + 1 : text.length;
+    return text.slice(0, at) + MENU_GLOBALS + text.slice(at);
+}
+// (round T3CAS5) A career Create-a-Skater's Stats page (THPS3's - career_cas_thps3.ts STATS_SCRIPT) opens the career's
+// stats screen (create_classic_stats_menu, as its pause menu's EDIT STATS) with Create-a-Skater's screen put away
+// (ported_career_cas_stats); the screen's way out (gamemenu_stats.qb stats_menu_exit) brings Create-a-Skater's pages back
+// (ported_career_cas_open), as THPS3's Stats page was one of its pages.
+const STATS_EXIT_ANCHOR = "script stats_menu_exit {\n";
+const STATS_EXIT_RETURN =
+    "    if (ported_career_cas_stats_open = 1) {\n        change ported_career_cas_stats_open=0\n" +
+    "        UpdateSkaterStats player=0\n        ported_career_cas_open\n        return\n    }\n";
+export function addCasStatsReturn(text: string): string {
+    return insertAfterOnce(text, STATS_EXIT_ANCHOR, STATS_EXIT_RETURN, "gamemenu_stats.qb");
+}
+// (round T3CAS6) CasAI's idle loop - THUG2's Create-a-Skater skater standing - made a script of its own, cas_skater_idle
+// (THUG2's loop as it was), so a career whose game had a skate-shop skater script runs that in its place
+// (career_tricks.ts CAS_SKATER_IDLE, installed with the career's skater layer).
+const CAS_AI_IDLE =
+    /(script CasAI \{[\s\S]*?\n)( *)(while \{\n *PlayAnim Blendperiod=0\.2 Anim=Ped_M_Idle1 ?\n *Obj_WaitAnimFinished ?\n *\} ?\n)(\} ?\n)/;
+export function addCasSkaterIdle(text: string): string {
+    const m = CAS_AI_IDLE.exec(text);
+    if (m === null) exitWith("mainmenu_cas.qb: CasAI's idle loop not found");
+    const [all, head, indent, loop, end] = m;
+    const own = `script ${CAS_SKATER_IDLE} {\n${indent}${loop!.trimStart()}${end}`;
+    return text.replace(all, `${head}${indent}${CAS_SKATER_IDLE}\n${end}${own}`);
+}
+// (round T3CAS7) THUG2's front end's skater init - `SkaterInit ... ReturnControl` in SkateshopAI and CasAI - made a call
+// of front_end_skater_init (skateshop.qb's, THUG2's statement as it was: addShopSkaterScripts), and SkateshopAI's idle
+// after its placement a script of its own, shop_skater_idle - a career whose game had a skate-shop skater script runs
+// none / that in their places (career_tricks.ts SHOP_SKATER_IDLE, FRONT_END_SKATER_INIT).
+const FRONT_END_INIT = (script: string): RegExp =>
+    new RegExp(
+        `(script ${script} \\{[^\\n]*\\n(?: [^\\n]*\\n)*?)( *)SkaterInit ([^\\n]*\\bReturnControl\\b[^\\n]*?) ?\\n`,
+    );
+function addFrontEndInit(text: string, script: string, file: string): string {
+    const m = FRONT_END_INIT(script).exec(text);
+    if (m === null) exitWith(`${file}: ${script}'s SkaterInit ... ReturnControl not found`);
+    const [all, head, indent, args] = m;
+    return text.replace(all, `${head}${indent}${FRONT_END_SKATER_INIT} ${args}\n`);
+}
+const SHOP_AI_IDLE = /(script SkateshopAI \{[\s\S]*?\n)( *)(stream_freq = 0 ?\n[\s\S]*?\n)(\} ?\n)/;
+export function addShopSkaterScripts(text: string): string {
+    text = addFrontEndInit(text, "SkateshopAI", "skateshop.qb");
+    const m = SHOP_AI_IDLE.exec(text);
+    if (m === null) exitWith("skateshop.qb: SkateshopAI's idle (from stream_freq = 0) not found");
+    const [all, head, indent, idle, end] = m;
+    const own = `script ${SHOP_SKATER_IDLE} {\n${indent}${idle}${end}`;
+    const init = `script ${FRONT_END_SKATER_INIT} {\n    SkaterInit <...>\n}\n`;
+    return text.replace(all, `${head}${indent}${SHOP_SKATER_IDLE} <...>\n${end}${own}${init}`);
+}
+export function addCareerMenuReturnCas(text: string): string {
+    text = addCasSkaterIdle(text);
+    text = addFrontEndInit(text, "CasAI", "mainmenu_cas.qb");
+    text = replaceOnce(text, OPTION_LOCK, OPTION_LOCK_CAREER, "mainmenu_cas.qb");
+    return insertAfterOnce(text, CAS_EXIT_ANCHOR, CAS_EXIT_RETURN, "mainmenu_cas.qb");
+}
+
 export function releaseYear(career: Career): number {
     const year = career.released ?? GAME_RELEASE_YEAR[career.game.toUpperCase()];
     if (year === undefined) exitWith(`career ${career.id}: no release year for the game "${career.game}"`);
     return year;
 }
 
+// (round CAREERUI) The main menu, made after a quit from a career's Change Skater / Spend Cash, gives way to the career's
+// skater select / shop (ported_career_quit_return - LEVEL_SCRIPTS): the call at the end of create_main_menu.
+export function mainMenuQuitReturn(text: string, careers: readonly Career[]): string {
+    if (!careers.length) return text;
+    const start = text.indexOf("script create_main_menu {\n");
+    if (start < 0 || text.indexOf("script create_main_menu {\n", start + 1) >= 0)
+        exitWith("front end: create_main_menu not found once");
+    const next = text.indexOf("\nscript ", start + 1);
+    const close = text.lastIndexOf("\n}\n", next < 0 ? text.length : next);
+    if (close < start) exitWith("front end: create_main_menu's end not found");
+    return text.slice(0, close + 1) + "    ported_career_quit_return\n" + text.slice(close + 1);
+}
 export function addToFrontEnd(text: string, careers: readonly Career[]): string {
     if (!careers.length) return text;
     const divider = '    add_roundbar_menu_item text="EXTRAS" id=menu_newfe_extras not_focusable\n';

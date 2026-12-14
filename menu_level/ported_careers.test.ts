@@ -7,7 +7,10 @@ import type { HudProfile } from "./ported_career_hud.ts";
 import {
     addCareerPauseExitMusic,
     addCareerPauseItems,
+    addCasSkaterIdle,
+    addCasStatsReturn,
     addHud,
+    addShopSkaterScripts,
     addToClassicMenu,
     addToCompetition,
     addToFrontEnd,
@@ -21,7 +24,9 @@ import {
     careersGlobal,
     foreignBindings,
     gapMenuChanged,
+    mainMenuQuitReturn,
     PAUSE_EXIT_MUSIC_SCRIPT,
+    perSkaterNs,
     REPLAY_SCRIPTS,
     saveImportText,
     unlockText,
@@ -244,15 +249,22 @@ test("a career's default bindings must all name its trick set's tricks (SPECIALS
     );
 });
 
-test("goal tiers: the career's entry carries them in order; the won goal's points spendable or only counted (round PROGOALS)", () => {
+test("goal tiers: the career's entry carries them in order, with what opens them; the won goal's points spendable or only counted (rounds PROGOALS, PERSKATER)", () => {
     const tiers = [
-        { flag: "pro_specific_challenge", title: "PRO GOALS", spendable: false },
-        { flag: "pro_goal", title: "MASTER GOALS", spendable: false },
+        {
+            flag: "pro_specific_challenge",
+            title: "PRO GOALS",
+            spendable: true,
+            open_flag: "PRO_CHALLENGES_UNLOCKED",
+            skater_param: "pro_challenge_pro_name",
+            skater_names: "thps4_goal_pro_last_name_checksums",
+        },
+        { flag: "pro_goal", title: "MASTER GOALS", spendable: false, open_flag: "TURNED_PRO" },
     ];
     const global = careersGlobal([{ ...CAREER, goal_tiers: tiers }]);
     assert.ok(
         global.includes(
-            'goal_tiers=[{flag=pro_specific_challenge title="PRO GOALS" spendable=0} {flag=pro_goal title="MASTER GOALS" spendable=0}]',
+            'goal_tiers=[{flag=pro_specific_challenge title="PRO GOALS" spendable=1 open_flag=PRO_CHALLENGES_UNLOCKED skater_param=pro_challenge_pro_name skater_names=thps4_goal_pro_last_name_checksums} {flag=pro_goal title="MASTER GOALS" spendable=0 open_flag=TURNED_PRO}]',
         ),
     );
     // (none: nothing written)
@@ -260,7 +272,28 @@ test("goal tiers: the career's entry carries them in order; the won goal's point
     const text = addToLevels(LEVELS, [CAREER]);
     assert.match(text, /if \(<spendable> = 1\) \{\s+while \{\s+GoalManager_AddGoalPoint/);
     assert.match(text, /PortedCareer_CountWonGoal/);
-    assert.match(text, /script ported_career_goal_tier_opened \{/);
+    // (round PERSKATER: the source game's own scripts announce a tier opened - no message of the career's own)
+    assert.doesNotMatch(text, /ported_career_goal_tier_opened/);
+});
+
+test("per_skater: what a career keeps per skater, in its entry (round PERSKATER)", () => {
+    const per = {
+        progress: true,
+        stats: true,
+        points_to_all: false,
+        shared_flags: ["SKATER_UNLOCKED_WOLVERINE", "CHEAT_UNLOCKED_1"],
+        start: { hawk: { air: 7, switch: 5, points_available: 0 } },
+    };
+    assert.equal(
+        perSkaterNs(per),
+        "per_skater={progress=1 stats=1 points_to_all=0 shared_flags=[SKATER_UNLOCKED_WOLVERINE CHEAT_UNLOCKED_1] start={hawk={air=7 `switch`=5 points_available=0}}}",
+    );
+    assert.ok(careersGlobal([{ ...CAREER, per_skater: per }]).includes("per_skater={progress=1"));
+    assert.ok(!careersGlobal([CAREER]).includes("per_skater"));
+    assert.equal(
+        perSkaterNs({ progress: false, stats: true, points_to_all: true }),
+        "per_skater={progress=0 stats=1 points_to_all=1}",
+    );
 });
 
 test("unlock rules as the scripts read them (CAREER3's R1), points none and classic's flow", () => {
@@ -767,7 +800,16 @@ test("cash unlock: a level bought with the career's cash (round C4CASHLVL)", () 
     // the level list: the section's header, a locked cash level's price row, the yes / no, the spend with the flag
     assert.match(
         levels,
-        /ported_career_cash_levels career=<career> back=<back> levels=<levels>\n {4}roundbar_menu_finish/,
+        /ported_career_cash_levels career=<career> back=<back> levels=<levels>\n[\s\S]*?\n {4}roundbar_menu_finish/,
+    );
+    // (round T3CAS4) in the front end, the career's own menu rows after the levels
+    assert.match(
+        levels,
+        /if LevelIs Load_MainMenu \{\n {8}if StructureContains structure=\(ported_careers \[<index>\]\) menu \{\n {12}ported_career_menu_rows /,
+    );
+    assert.match(
+        levels,
+        /script ported_career_menu_row \{[\s\S]*?if ChecksumEquals a=<action> b=appearance \{\n {8}ported_career_cas_open/,
     );
     assert.match(levels, /script ported_career_cash_levels \{[\s\S]*?pad_choose_script=ported_career_cash_buy/);
     // (round CAREERLAYOUT: items carry the level's name alone - the totals, goals, locks and costs are drawn from the data)
@@ -952,7 +994,7 @@ test("a career's unlock script announces the levels its goals opened at the run'
     const classic = addToClassicMenu(CLASSIC, [career]);
     assert.match(
         classic,
-        /script classic_mode_view_goals \{\n {4}if GotParam end_run \{\n {8}if GameModeEquals is_ported_career \{\n {12}ported_career_show_unlocks\n/,
+        /script classic_mode_view_goals \{\n {4}if GotParam end_run \{\n {8}if GameModeEquals is_ported_career \{\n {12}PortedCareer_RecordRun\n {12}ported_career_show_unlocks\n/,
     );
 });
 
@@ -1011,4 +1053,70 @@ test("save import: the entry's save_import, the start menu's IMPORT item", () =>
     const run = fe.slice(fe.indexOf("script newfe_ported_career_import {"));
     assert.match(run, /if PortedCareer_ImportSave career=<career> \{[^}]*newfe_ported_career_begin career=<career>/);
     assert.match(run, /title="Import Failed"/);
+});
+
+test("the career list: a row's place comes back with the list, stats opens the career's stats screen, CAS's Stats page and back (T3CAS5)", () => {
+    const text = addToLevels(LEVELS, [CAREER]);
+    assert.match(
+        text,
+        /add_roundbar_menu_item text=\(<row>\.text\) id=<row_id> pad_choose_script=ported_career_menu_row pad_choose_params=\{career=<career> back=<back> action=<action> focus=<row_id>\}/,
+    );
+    assert.match(text, /change ported_career_menu_focus=<focus>/);
+    assert.match(
+        text,
+        /focus_data = \{child_id=<focus>\}[\s\S]*roundbar_menu_finish build_pause_parts=0 data=<focus_data>/,
+    );
+    assert.match(text, /if ChecksumEquals a=<action> b=stats \{[\s\S]*?create_classic_stats_menu/);
+    assert.match(
+        text,
+        /script ported_career_cas_stats \{\n\s+ported_career_cas_leave\n\s+change ported_career_cas_stats_open=1\n\s+create_classic_stats_menu/,
+    );
+    const exit = addCasStatsReturn("script stats_menu_exit {\n    UpdateSkaterStats\n}\n");
+    assert.match(
+        exit,
+        /script stats_menu_exit \{\n {4}if \(ported_career_cas_stats_open = 1\) \{[\s\S]*ported_career_cas_open\n {8}return/,
+    );
+});
+
+test("a career's secrets script runs at the run's end after the levels opened are announced (T3CAS5)", () => {
+    const career: Career = { ...CAREER, unlock_script: "UnlockNormalLvl", secrets_script: "Goal_UnlockingSecrets" };
+    assert.match(careersGlobal([career]), / secrets_script=Goal_UnlockingSecrets /);
+    assert.match(addToLevels(LEVELS, [CAREER]), /script ported_career_give_secrets \{[\s\S]*<secrets_script>\n\}/);
+});
+
+test("CasAI's idle loop made cas_skater_idle (round T3CAS6): THUG2's loop as it was, a career's script in its place", () => {
+    const casAi =
+        "script CasAI {\n    if GotParam deck_top {\n        return \n    } \n    while {\n" +
+        "        PlayAnim Blendperiod=0.2 Anim=Ped_M_Idle1 \n        Obj_WaitAnimFinished \n    } \n} \nscript next {\n}\n";
+    const out = addCasSkaterIdle(casAi);
+    assert.equal(
+        out,
+        "script CasAI {\n    if GotParam deck_top {\n        return \n    } \n    cas_skater_idle\n} \n" +
+            "script cas_skater_idle {\n    while {\n        PlayAnim Blendperiod=0.2 Anim=Ped_M_Idle1 \n" +
+            "        Obj_WaitAnimFinished \n    } \n} \nscript next {\n}\n",
+    );
+});
+
+test("SkateshopAI's init and idle made scripts of their own (round T3CAS7): THUG2's as they were", () => {
+    const shopAi =
+        "script SkateshopAI {stopskateshopstreams = 1 \n    no_board = no_board \n" +
+        "    SkaterInit NoEndRun ReturnControl NoAnims no_board=<no_board> \n    skater:unhide \n" +
+        '    printf "skater" \n    stream_freq = 0 \n    PlayAnim Anim=FrontEnd_1 \n    while {\n        wait 1 frame \n    } \n} \n' +
+        "script start_internet_game {\n}\n";
+    assert.equal(
+        addShopSkaterScripts(shopAi),
+        "script SkateshopAI {stopskateshopstreams = 1 \n    no_board = no_board \n" +
+            "    front_end_skater_init NoEndRun ReturnControl NoAnims no_board=<no_board>\n    skater:unhide \n" +
+            '    printf "skater" \n    shop_skater_idle <...>\n} \n' +
+            "script shop_skater_idle {\n    stream_freq = 0 \n    PlayAnim Anim=FrontEnd_1 \n    while {\n        wait 1 frame \n    } \n} \n" +
+            "script front_end_skater_init {\n    SkaterInit <...>\n}\n" +
+            "script start_internet_game {\n}\n",
+    );
+});
+
+test("career UI (round CAREERUI): the shop row runs, the main menu gives way to a quit's skater select / shop", () => {
+    const menu = "script create_main_menu {\n    make_it\n}\nscript other {\n}\n";
+    const out = mainMenuQuitReturn(menu, [CAREER]);
+    assert.match(out, /make_it\n {4}ported_career_quit_return\n\}\nscript other/);
+    assert.equal(mainMenuQuitReturn(menu, []), menu);
 });

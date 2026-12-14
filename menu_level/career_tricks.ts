@@ -140,7 +140,24 @@ export interface LayerMessages {
 export interface CareerRig {
     animSet: string;
     rig: SkaterRig;
+    shopIdle?: string; // (round T3CAS6) its skate shop's skater script (SKATER_RIGS)
 }
+// (round T3CAS6) THUG2's Create-a-Skater skater's idle (CasAI's loop, made a script of its own by ported_careers.ts
+// addCareerMenuReturnCas): while a career whose game has a skate-shop skater script runs, that script runs under it
+export const CAS_SKATER_IDLE = "cas_skater_idle";
+// (round T3CAS7) and the skate shop's (SkateshopAI's idle after its placement, made a script of its own by
+// ported_careers.ts addShopSkaterScripts: the skater select's skater, the shop's) - the same script under it; and THUG2's
+// front end's skater init (SkateshopAI's and CasAI's `SkaterInit ... ReturnControl`, a script of its own): while such a
+// career runs, none - the source game's shop skater was given no SkaterInit (THPS3 mainmenu.qb reset_skateshop_skater:
+// MakeSkaterGoto SkateShopDummyAI), and its game's SkaterInit, the layer's, takes the skater (THPS3's ends in Idle and
+// Goto OnGroundAI - the skater select's skater pushed along on the floor)
+export const SHOP_SKATER_IDLE = "shop_skater_idle";
+export const FRONT_END_SKATER_INIT = "front_end_skater_init";
+// (round T3CAS8) and THUG2's skater select's reaction on choosing a skater - skateshop.qb select_skater_hmenu_choose:
+// `skater:Obj_SpawnScript SkateshopGO`, the pro's "go" voice line (PlaySkaterStream type="SSGo"): while such a career
+// runs, the source game's own script of the name if its game had one (THPS4's skateshop.qb has), else none - THPS3's
+// skater select played no line on choosing (promenu.qb: PlayChooseSkaterSound on moving between pros, go_back on choose)
+export const SHOP_SKATER_GO = "SkateshopGO";
 
 const isStruct = (v: QbValue | undefined): v is Struct => v instanceof Struct;
 const params = (s: Struct): Struct | undefined => {
@@ -677,6 +694,44 @@ export function scriptDataGlobals(
 // game defines that isn't `taken` (THUG2 has it - installed over it already - or it is defined so already), except the
 // shared level files' kills (`kills`) and the scripts its converted levels define (`levelScripts`) - the game's levels
 // call those in every mode. In order of their checksums.
+// (round T3CAS6) The source scripts a `GotoRandomScript [a b ...]` goes to, in `roots` or in the source scripts they
+// name (followed through): the translator brings what a script calls and goes to, not the scripts GotoRandomScript's
+// list names - THPS3's SkateShopDummyAI's GotoRandomScript [MuskaIdle] went to a script never brought.
+const GOTO_RANDOM = qb.checksum("GotoRandomScript");
+export function randomGotoScripts(
+    files: readonly qb.QbFile[],
+    roots: Iterable<number>,
+    scripts: ReadonlySet<number>,
+): Set<number> {
+    const bodies = new Map<number, qb.Statement[]>();
+    for (const f of files) for (const [k, v] of f.scripts) bodies.set(k, v);
+    const seen = new Set<number>();
+    const found = new Set<number>();
+    const todo = [...roots];
+    while (todo.length) {
+        const s = todo.pop()!;
+        if (seen.has(s)) continue;
+        seen.add(s);
+        for (const st of bodies.get(s) ?? []) {
+            for (let i = 0; i < st.length; i++) {
+                const [t, p] = st[i]!;
+                if (t !== 0x16) continue;
+                const n = p.readUInt32LE(0);
+                if (n === GOTO_RANDOM && st[i + 1]?.[0] === 0x05) {
+                    for (let j = i + 2; j < st.length && st[j]![0] !== 0x06; j++) {
+                        if (st[j]![0] !== 0x16) continue;
+                        const x = st[j]![1].readUInt32LE(0);
+                        if (!scripts.has(x)) continue;
+                        found.add(x);
+                        todo.push(x);
+                    }
+                } else if (scripts.has(n)) todo.push(n);
+            }
+        }
+    }
+    return found;
+}
+
 export function careerOnlyScripts(
     roots: Iterable<number>,
     taken: (script: number) => boolean,
@@ -855,6 +910,26 @@ export function buildTrickSet(
     // (THPS3's FlipGrabBlend, bails and special grinds - Trick_Handstand5050_BS - ran in the THPS4 career with THPS3's
     // clips, which that career never loads). Kept under their own names: the shared level files' kills (killScripts),
     // which the game's levels call in every mode, and the scripts its converted levels define.
+    // (round T3CAS6) the source game's skate-shop skater script (THPS3's SkateShopDummyAI: each pro's own idle, picked
+    // by ProfileEquals) brought as the layer's are, and installed as THUG2's cas_skater_idle while the career runs - the
+    // career's Create-a-Skater skater idles as its game's shop skater did
+    const shopIdle = career?.shopIdle === undefined ? undefined : qb.checksum(career.shopIdle);
+    if (shopIdle !== undefined && scripts.has(shopIdle)) roots.add(shopIdle);
+    // (round T3CAS8: its skater select's reaction on choosing - SHOP_SKATER_GO - its game's own when it had one, brought
+    // and installed as the layer's are)
+    const shopGo = qb.checksum(SHOP_SKATER_GO);
+    if (shopIdle !== undefined && scripts.has(shopIdle) && scripts.has(shopGo)) {
+        roots.add(shopGo);
+        if (t2.scripts.has(shopGo) && !defined.has(shopGo)) {
+            const name = `${id}_set_${SHOP_SKATER_GO}`;
+            names.set(qb.checksum(name), name);
+            defined.set(shopGo, qb.checksum(name));
+            layer.set(shopGo, qb.checksum(name));
+        }
+    }
+    // (and the scripts the roots' GotoRandomScript lists go to - randomGotoScripts)
+    const randomGotos = randomGotoScripts(files, roots, scripts);
+    for (const s of randomGotos) roots.add(s);
     const kills = killScripts(files);
     for (const s of careerOnlyScripts(
         roots,
@@ -868,6 +943,19 @@ export function buildTrickSet(
         defined.set(s, qb.checksum(name));
         layer.set(s, qb.checksum(name));
     }
+    const noInit = `${id}_set_${FRONT_END_SKATER_INIT}`;
+    const shopRuns = shopIdle !== undefined && roots.has(shopIdle);
+    if (shopRuns) {
+        for (const n of [CAS_SKATER_IDLE, SHOP_SKATER_IDLE]) {
+            names.set(qb.checksum(n), n);
+            layer.set(qb.checksum(n), defined.get(shopIdle) ?? shopIdle);
+        }
+        names.set(qb.checksum(FRONT_END_SKATER_INIT), FRONT_END_SKATER_INIT);
+        names.set(qb.checksum(noInit), noInit);
+        names.set(shopGo, SHOP_SKATER_GO);
+    }
+    // (none when its game had no such script: the empty script the front end's skater init gets)
+    const shopGoNone = shopRuns && !layer.has(shopGo);
     const missing = [...roots].filter((s) => !t2.scripts.has(s) || defined.has(s));
     // (THUG2 seen without those scripts, so the translator brings the source game's)
     const view: scriptPort.Thug2 = defined.size
@@ -1026,7 +1114,10 @@ export function buildTrickSet(
         };
     }
     const scriptsNs =
-        (translatedOut.size ? compileScripts(translatedOut, names) : "") + (written?.ns() ?? "") + blood.ns;
+        (translatedOut.size ? compileScripts(translatedOut, names) : "") +
+        (written?.ns() ?? "") +
+        blood.ns +
+        (shopRuns ? `script ${noInit} {\n}\n` : "");
 
     const unknown = new Set<number>();
     for (const v of fields.values()) triggerKinds(v, unknown);
@@ -1042,6 +1133,8 @@ export function buildTrickSet(
     const struct = new Struct([...fields].map(([k, v]) => [new Name(k), v]));
     // (round CAREERSKATER) the layer's install: each of THUG2's names its translated script
     const installs = [...layer].filter(([, to]) => translatedOut.has(to));
+    if (shopRuns) installs.push([qb.checksum(FRONT_END_SKATER_INIT), qb.checksum(noInit)]);
+    if (shopGoNone) installs.push([shopGo, qb.checksum(noInit)]);
     const notBrought = [...layerScripts]
         .filter((s) => !translatedOut.has(layer.get(s) ?? s))
         .map((s) => nameText(s, names))

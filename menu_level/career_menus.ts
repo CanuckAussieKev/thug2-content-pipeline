@@ -6,7 +6,7 @@
 // flags, not by game:
 //   - GAME PROGRESS (game_progress_menu_create): THUG2's story / classic its own screen (THUG2's story points, classic
 //     goals, completion and gaps); a ported career its own progress - its levels open or locked, goals won of each, its
-//     points and stat points - on the new front end's progress screen (ported_progress_root: the game's
+//     points and stat points - on the new front end's progress screen (newfe_ported_progress_vmenu: the game's
 //     src/frontend new_frontend.cpp reads it from ported_career::read_progress). Before: only in is_career / is_classic,
 //     so the THPS3 career (portedclassic) showed THUG2's classic progress and the THPS4 career (portedcareer) none.
 //   - VIEW STATS (create_stats_menu): THUG2's story / classic as ever; a ported career only when it owns stats (its
@@ -92,36 +92,53 @@ export function careerStatRows(text: string): string {
         .join("");
 }
 
-// The ported career's progress screen: the root the new front end draws as the career's progress (its pad handlers
-// back to YOUR OPTIONS - the screen has nothing to choose).
+// The ported career's progress screen: (round CAREERUI) a menu of its levels - and PRO CHALLENGES for a career whose goal
+// tier is each skater's own (THPS4's) - whose rows choose nothing: the new front end draws it as the career's progress,
+// the selected row's details on the right (src/frontend career_list_view); back to YOUR OPTIONS; (round T3CAS4) to the career's list when its row opened it -
+// ported_careers.ts ported_career_menu_row).
 export const PROGRESS_SCRIPTS = `script ported_career_progress_menu_create {
     if ObjectExists id=current_menu_anchor {
         DestroyScreenElement id=current_menu_anchor
     }
     GoalManager_HidePoints
     GoalManager_HideGoalPoints
-    SetScreenElementLock id=root_window off
-    CreateScreenElement {
-        type=ContainerElement
-        parent=root_window
-        id=ported_progress_root
-        not_focusable
+    ported_career_active_index
+    if ! GotParam index {
+        ported_career_progress_menu_exit
+        return
     }
-    SetScreenElementProps {
-        id=ported_progress_root
-        event_handlers=[
-            {pad_back ported_career_progress_menu_exit}
-            {pad_choose ported_career_progress_menu_exit}
-        ]
-        replace_handlers
+    levels = (ported_careers [<index>].levels)
+    make_new_roundbar_menu title="GAME PROGRESS" pos=(130.0, 100.0) spacing=6 pad_back_script=ported_career_progress_menu_exit vmenu_id=newfe_ported_progress_vmenu
+    GetArraySize <levels>
+    num_levels = <array_size>
+    l = 0
+    while {
+        add_roundbar_menu_item text=((<levels> [<l>]).title) pad_choose_script=nullscript
+        l = (<l> + 1)
+    } repeat <num_levels>
+    if StructureContains structure=(ported_careers [<index>]) goal_tiers {
+        tiers = (ported_careers [<index>].goal_tiers)
+        GetArraySize <tiers>
+        num_tiers = <array_size>
+        t = 0
+        while {
+            if StructureContains structure=(<tiers> [<t>]) skater_param {
+                add_roundbar_menu_item text="PRO CHALLENGES" pad_choose_script=nullscript
+            }
+            t = (<t> + 1)
+        } repeat <num_tiers>
     }
-    FireEvent type=focus target=ported_progress_root
+    roundbar_menu_finish build_pause_parts=0
 }
 script ported_career_progress_menu_exit {
-    if ObjectExists id=ported_progress_root {
-        DestroyScreenElement id=ported_progress_root
+    if ObjectExists id=current_menu_anchor {
+        DestroyScreenElement id=current_menu_anchor
     }
     generic_menu_pad_back_sound
+    if (ported_career_menu_open = 1) {
+        ported_career_menu_reopen
+        return
+    }
     create_your_options_menu
 }
 `;

@@ -241,7 +241,8 @@ function swizzleOrder(width: number, height: number): Uint32Array {
 // THUG2's picture file (images\<name>.img.xbx): the header of its own loadscrn_*.img.xbx (u32 2, u32 8, 640, 448,
 // format 0, ..., u16 640, 448), then the rows bottom-up, 32-bit, the alpha made opaque - swizzled, as the game stores
 // them, when both sides are powers of two (the level editor's piece pictures).
-export function nativeImg(picture: Picture): Buffer {
+// (round T3CAS2: `alpha` keeps the picture's alpha - a Create-a-Skater texture's; else opaque)
+export function nativeImg(picture: Picture, alpha = false): Buffer {
     const { width, height } = picture;
     const head = Buffer.alloc(32);
     head.writeUInt32LE(2, 0);
@@ -254,7 +255,7 @@ export function nativeImg(picture: Picture): Buffer {
     for (let y = 0; y < height; y++) {
         picture.bgra.copy(rows, (height - 1 - y) * width * 4, y * width * 4, (y + 1) * width * 4);
     }
-    for (let i = 3; i < rows.length; i += 4) rows[i] = 255;
+    if (!alpha) for (let i = 3; i < rows.length; i += 4) rows[i] = 255;
     if (!storedSwizzled(width, height)) return Buffer.concat([head, rows]);
     const order = swizzleOrder(width, height);
     const stored = Buffer.alloc(rows.length);

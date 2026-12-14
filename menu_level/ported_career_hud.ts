@@ -262,8 +262,10 @@ export function nativeFont(data: Buffer): Buffer {
     return Buffer.concat([head, map, page, texels, font.palette, rects]);
 }
 
-// A PNG (8-bit greyscale, RGB, paletted with its tRNS, greyscale + alpha or RGBA; not interlaced) as BGRA rows top-down -
-// THPS3's PanelSprites are paletted and RGBA ones.
+// A PNG (8-bit greyscale, RGB, paletted with its tRNS, greyscale + alpha or RGBA) as BGRA rows top-down - THPS3's
+// PanelSprites are paletted and RGBA ones. (round T3CAS2) Paletted and greyscale ones of 1, 2 or 4 bits a pixel and
+// interlaced ones (Adam7) too - THPS3's Create-a-Skater textures (Data\Textures\skater_m, Boards, Logos: 178 of 4 bits,
+// 3 of 1, 43 interlaced).
 export function readPngBgra(data: Buffer): { width: number; height: number; bgra: Buffer } {
     const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     if (!data.subarray(0, 8).equals(SIGNATURE)) throw new Error("not a PNG");
@@ -271,6 +273,8 @@ export function readPngBgra(data: Buffer): { width: number; height: number; bgra
     let width = 0;
     let height = 0;
     let colour = 0;
+    let depth = 8;
+    let interlaced = false;
     let palette: Buffer = Buffer.alloc(0);
     let alphas: Buffer = Buffer.alloc(0);
     const idat: Buffer[] = [];
@@ -281,9 +285,12 @@ export function readPngBgra(data: Buffer): { width: number; height: number; bgra
         if (type === "IHDR") {
             width = body.readUInt32BE(0);
             height = body.readUInt32BE(4);
+            depth = body[8]!;
             colour = body[9]!;
-            if (body[8] !== 8 || body[12] !== 0 || ![0, 2, 3, 4, 6].includes(colour))
-                throw new Error("only 8-bit PNGs without interlacing");
+            interlaced = body[12] === 1;
+            const packed = (colour === 0 || colour === 3) && [1, 2, 4].includes(depth);
+            if ((depth !== 8 && !packed) || body[12]! > 1 || ![0, 2, 3, 4, 6].includes(colour))
+                throw new Error("only 8-bit PNGs (1, 2 or 4 bits for paletted and greyscale ones)");
         } else if (type === "PLTE") palette = body;
         else if (type === "tRNS") alphas = body;
         else if (type === "IDAT") idat.push(body);
@@ -292,25 +299,62 @@ export function readPngBgra(data: Buffer): { width: number; height: number; bgra
     }
     const channels = colour === 0 || colour === 3 ? 1 : colour === 4 ? 2 : colour === 2 ? 3 : 4;
     const raw = zlib.inflateSync(Buffer.concat(idat));
-    const stride = width * channels;
-    const pixels = Buffer.alloc(stride * height);
-    for (let y = 0; y < height; y++) {
-        const filter = raw[y * (stride + 1)]!;
-        const line = y * (stride + 1) + 1;
-        const row = y * stride;
-        for (let x = 0; x < stride; x++) {
-            const a = x >= channels ? pixels[row + x - channels]! : 0;
-            const b = y > 0 ? pixels[row - stride + x]! : 0;
-            const c = x >= channels && y > 0 ? pixels[row - stride + x - channels]! : 0;
-            const p = a + b - c;
-            const pa = Math.abs(p - a);
-            const pb = Math.abs(p - b);
-            const pc = Math.abs(p - c);
-            const paeth = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
-            const predicted =
-                filter === 0 ? 0 : filter === 1 ? a : filter === 2 ? b : filter === 3 ? (a + b) >> 1 : paeth;
-            pixels[row + x] = (raw[line + x]! + predicted) & 0xff;
+    // each pixel's samples (8 bits each: a smaller one unpacked - the first in a byte's high bits -, a greyscale one
+    // scaled to 0 - 255), the whole picture or, interlaced, its seven passes' sub-pictures put in place
+    const pixels = Buffer.alloc(width * height * channels);
+    const passes = interlaced
+        ? [
+              [0, 0, 8, 8],
+              [4, 0, 8, 8],
+              [0, 4, 4, 8],
+              [2, 0, 4, 4],
+              [0, 2, 2, 4],
+              [1, 0, 2, 2],
+              [0, 1, 1, 2],
+          ]
+        : [[0, 0, 1, 1]];
+    const step = Math.max(1, (channels * depth) / 8); // (the filters' bytes per pixel: at least one)
+    const mask = (1 << depth) - 1;
+    const scale = colour === 0 && depth < 8 ? 255 / mask : 1;
+    let offset = 0;
+    for (const [x0, y0, dx, dy] of passes as [number, number, number, number][]) {
+        const w = Math.ceil((width - x0) / dx);
+        const h = Math.ceil((height - y0) / dy);
+        if (w <= 0 || h <= 0) continue;
+        const stride = Math.ceil((w * channels * depth) / 8);
+        const bytes = Buffer.alloc(stride * h);
+        for (let y = 0; y < h; y++) {
+            const filter = raw[offset + y * (stride + 1)]!;
+            const line = offset + y * (stride + 1) + 1;
+            const row = y * stride;
+            for (let x = 0; x < stride; x++) {
+                const a = x >= step ? bytes[row + x - step]! : 0;
+                const b = y > 0 ? bytes[row - stride + x]! : 0;
+                const c = x >= step && y > 0 ? bytes[row - stride + x - step]! : 0;
+                const p = a + b - c;
+                const pa = Math.abs(p - a);
+                const pb = Math.abs(p - b);
+                const pc = Math.abs(p - c);
+                const paeth = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+                const predicted =
+                    filter === 0 ? 0 : filter === 1 ? a : filter === 2 ? b : filter === 3 ? (a + b) >> 1 : paeth;
+                bytes[row + x] = (raw[line + x]! + predicted) & 0xff;
+            }
         }
+        offset += h * (stride + 1);
+        for (let y = 0; y < h; y++)
+            for (let x = 0; x < w; x++) {
+                const to = ((y0 + y * dy) * width + x0 + x * dx) * channels;
+                for (let k = 0; k < channels; k++) {
+                    if (depth === 8) {
+                        pixels[to + k] = bytes[y * stride + x * channels + k]!;
+                        continue;
+                    }
+                    const bit = x * depth;
+                    const v = (bytes[y * stride + (bit >> 3)]! >> (8 - depth - (bit & 7))) & mask;
+                    pixels[to + k] = Math.round(v * scale);
+                }
+            }
     }
     const bgra = Buffer.alloc(width * height * 4);
     for (let i = 0; i < width * height; i++) {

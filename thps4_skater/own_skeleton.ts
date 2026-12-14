@@ -58,9 +58,16 @@ export const SKATER_SETS: readonly string[] = [
     "animload_skateshop",
 ];
 // THUG2's skater's animation reference, and the archives its clips are in (a packed game; an unpacked one has them
-// loose under Data\anims).
+// loose under Data\anims). (round T3CAS8) mainmenu_scripts.prx: the front-end level's archive, which holds
+// anims\THPS6_FrontEnd (animload_THPS6_FrontEnd, loaded by levels\mainmenu - Create-a-Skater's CasAI board holds,
+// the main menu's idles): without it a career's skater held its pose on the Deck pages.
 export const THUG2_REFERENCE = "THPS6_human";
-export const THUG2_ARCHIVES: readonly string[] = ["anims.prx", "unloadableanims.prx", "netanims.prx"];
+export const THUG2_ARCHIVES: readonly string[] = [
+    "anims.prx",
+    "unloadableanims.prx",
+    "netanims.prx",
+    "mainmenu_scripts.prx",
+];
 
 export const skeletonName = (id: string): string => `${id}_skater`;
 export const loadScriptName = (id: string): string => `load_${id}_skater`;
@@ -113,7 +120,7 @@ export function referenceRows(file: QbFile, reference: string, scripts?: readonl
 }
 
 // A clip's name as a NeverScript name (a keyword - THPS4's `default` - or a name it can't spell as its checksum).
-const descText = (desc: string): string => nameText(checksum(desc), new Map([[checksum(desc), desc]]));
+export const descText = (desc: string): string => nameText(checksum(desc), new Map([[checksum(desc), desc]]));
 
 // THUG2's .ske.xbx from bone ids (the names' checksums): u32 2, u32 0, u32 count, the ids, their parents' (0: none),
 // their mirror bones' (0: none), then per bone its rest rotation (the stored form: conjugated) and translation (w 1) -
@@ -366,6 +373,97 @@ const why = (e: unknown): string => {
     throw e;
 };
 
+// (round T3CAS8, from buildOwnSkater) THUG2's skater clips a career's own skeleton (`target`) has no clip of the name of
+// (`have`: the names it has - each clip converted here is added) retargeted onto it: THUG2's skater set (every LoadAnim
+// under THUG2_REFERENCE in THUG2's allanims.qb) by `names` (target bone -> THUG2 bone, kept in the limbs' order -
+// keepOrder) and `carry` (by target bone), keys thinned (reduceKeys), partial clips kept partial (withPartial). Each
+// clip's overlay file is `ourFile(THUG2's file)` and its LoadAnim line is in `loads`. `game` names the skeleton's game
+// in the report.
+export interface Thug2Onto {
+    files: Map<string, Buffer>;
+    loads: string[];
+    retargeted: number;
+    shadowed: number;
+    worst: number;
+    mean: number;
+    errors: OwnSkater["counts"]["errors"];
+    thug2Unread: string[];
+}
+export function thug2ClipsOnto(
+    thug2: string,
+    target: Skeleton,
+    names: Readonly<Record<string, string>>,
+    carry: Readonly<Record<string, Carry>>,
+    game: string,
+    have: Set<number>,
+    ourFile: (file: string) => string,
+): Thug2Onto {
+    const source = thug2Skeleton(readThug2Skeleton(thug2));
+    const retarget = new Retarget(source, target, mapByName(source, target, keepOrder(source, target, names), carry));
+    const thug2Rows = referenceRows(thug2Allanims(thug2), THUG2_REFERENCE);
+    const thug2Files = thug2ClipFiles(thug2);
+    const thug2Keys = thug2Tables(thug2);
+    const files = new Map<string, Buffer>();
+    const loads: string[] = [];
+    const thug2Unread: string[] = [];
+    let retargeted = 0;
+    let shadowed = 0;
+    let worst = 0;
+    let mean = 0;
+    const errors: OwnSkater["counts"]["errors"] = [];
+    for (const row of thug2Rows) {
+        if (have.has(checksum(row.desc))) {
+            shadowed++;
+            continue;
+        }
+        const bytes = thug2Files.get(row.file);
+        if (bytes === null) {
+            thug2Unread.push(`${row.desc}: no file of ${row.file}`);
+            continue;
+        }
+        let clip: Clip;
+        let partial: boolean[] | undefined;
+        try {
+            ({ clip, partial } = readThug2Clip(bytes, thug2Keys, source.rest, row.file));
+            if (clip.rotations.length !== source.ids.length)
+                throw new FormatError(`${clip.rotations.length} bones, not ${source.ids.length}`);
+        } catch (e) {
+            thug2Unread.push(`${row.desc}: ${why(e)}`);
+            continue;
+        }
+        const out = reduceKeys(retarget.clip(clip));
+        // (a partial clip: the target bones mapped from its bones; none - THUG2's cloth bones only - can't be one)
+        const mask =
+            partial === undefined
+                ? undefined
+                : retarget.map.rules.map((r) => r.kind === "map" && partial[r.source] === true);
+        if (mask !== undefined) {
+            if (!mask.some((m) => m)) {
+                thug2Unread.push(`${row.desc}: a partial animation of bones ${game}'s skeleton hasn't`);
+                continue;
+            }
+            mask.forEach((m, b) => {
+                if (!m) {
+                    out.rotations[b] = [];
+                    out.translations[b] = [];
+                }
+            });
+        }
+        const e = retarget.poseError(clip, out);
+        errors.push({ desc: row.desc, ...e });
+        worst = Math.max(worst, e.worst);
+        if (Number.isFinite(e.mean)) mean += e.mean;
+        const ours = ourFile(row.file);
+        const anim = toAnim(out, row.file);
+        files.set(`${ours.replaceAll("\\", "/")}.xbx`, mask === undefined ? anim : withPartial(anim, mask));
+        loads.push(`    LoadAnim name="${ours.replaceAll("\\", "\\\\")}" descChecksum=${descText(row.desc)}\n`);
+        have.add(checksum(row.desc));
+        retargeted++;
+    }
+    mean /= Math.max(1, retargeted);
+    return { files, loads, retargeted, shadowed, worst, mean, errors, thug2Unread };
+}
+
 // The career `id`'s skater on THPS4's skeleton: THPS4's install (`thps4`, the resolved Game folder) and THUG2's game
 // folder (`thug2`, packed). `proportionRows`: the THPS4 skater clips whose bone offsets are the skater's proportions
 // (the career's trick clips - convert.ts skaterProportions): the rest THUG2's clips are retargeted onto.
@@ -443,7 +541,6 @@ export function buildOwnSkater(
         }
     }
     skaterProportions(target, proportionClips);
-    const source = thug2Skeleton(readThug2Skeleton(thug2));
     const names: Record<string, string> = {};
     for (const [to, from] of Object.entries(BONES)) if (typeof from === "string") names[from] = to;
     const carry: Record<string, Carry> = {};
@@ -451,66 +548,10 @@ export function buildOwnSkater(
         const from = BONES[to];
         if (typeof from === "string") carry[from] = c;
     }
-    const retarget = new Retarget(source, target, mapByName(source, target, keepOrder(source, target, names), carry));
-    const thug2Rows = referenceRows(thug2Allanims(thug2), THUG2_REFERENCE);
-    const thug2Files = thug2ClipFiles(thug2);
-    const thug2Keys = thug2Tables(thug2);
-    const thug2Unread: string[] = [];
-    let retargeted = 0;
-    let shadowed = 0;
-    let worst = 0;
-    let mean = 0;
-    const errors: OwnSkater["counts"]["errors"] = [];
-    for (const row of thug2Rows) {
-        if (have.has(checksum(row.desc))) {
-            shadowed++;
-            continue;
-        }
-        const bytes = thug2Files.get(row.file);
-        if (bytes === null) {
-            thug2Unread.push(`${row.desc}: no file of ${row.file}`);
-            continue;
-        }
-        let clip: Clip;
-        let partial: boolean[] | undefined;
-        try {
-            ({ clip, partial } = readThug2Clip(bytes, thug2Keys, source.rest, row.file));
-            if (clip.rotations.length !== source.ids.length)
-                throw new FormatError(`${clip.rotations.length} bones, not ${source.ids.length}`);
-        } catch (e) {
-            thug2Unread.push(`${row.desc}: ${why(e)}`);
-            continue;
-        }
-        const out = reduceKeys(retarget.clip(clip));
-        // (a partial clip: the target bones mapped from its bones; none - THUG2's cloth bones only - can't be one)
-        const mask =
-            partial === undefined
-                ? undefined
-                : retarget.map.rules.map((r) => r.kind === "map" && partial[r.source] === true);
-        if (mask !== undefined) {
-            if (!mask.some((m) => m)) {
-                thug2Unread.push(`${row.desc}: a partial animation of bones THPS4's skeleton hasn't`);
-                continue;
-            }
-            mask.forEach((m, b) => {
-                if (!m) {
-                    out.rotations[b] = [];
-                    out.translations[b] = [];
-                }
-            });
-        }
-        const e = retarget.poseError(clip, out);
-        errors.push({ desc: row.desc, ...e });
-        worst = Math.max(worst, e.worst);
-        if (Number.isFinite(e.mean)) mean += e.mean;
-        const ours = ourFile("THUG2\\", row.file);
-        const anim = toAnim(out, row.file);
-        files.set(`${ours.replaceAll("\\", "/")}.xbx`, mask === undefined ? anim : withPartial(anim, mask));
-        loads.push(`    LoadAnim name="${ours.replaceAll("\\", "\\\\")}" descChecksum=${descText(row.desc)}\n`);
-        have.add(checksum(row.desc));
-        retargeted++;
-    }
-    mean /= Math.max(1, retargeted);
+    const onto = thug2ClipsOnto(thug2, target, names, carry, "THPS4", have, (file) => ourFile("THUG2\\", file));
+    for (const [k, v] of onto.files) files.set(k, v);
+    loads.push(...onto.loads);
+    const { retargeted, shadowed, worst, mean, errors, thug2Unread } = onto;
     const script = loadScriptName(id);
     const ns =
         `script ${script} {\n    LoadSkeleton name="skeletons/${skeleton}.ske" ${skeleton}\n` +

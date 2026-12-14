@@ -73,11 +73,19 @@ export const textureFolder = (id: string): string => `textures/${id}_cas`;
 
 // The games with a CAS rig: the install the parts and textures are read from, and (round CAREERCAS2) its Edit Skater
 // top level - the script that makes it and the command it adds a category with (THPS4's skateshop.qb).
+// (round T3CAS2) `translate`: the game's CAS isn't THUG2-shaped - its set is made by career_cas_thps3.ts, not copied.
 export interface CasRig {
-    install: "thps4";
+    install: "thps3" | "thps4";
     menu: { script: string; item: string };
+    translate?: true;
 }
 export const CAS_RIGS: Readonly<Record<string, CasRig>> = {
+    THPS3: {
+        install: "thps3",
+        // (THPS3's pages: casmenu.qb's cas_<page>_children - career_cas_thps3.ts; no top-level script of calls)
+        menu: { script: "attach_new_cas_multi_menu", item: "attach_new_cas_page_menu" },
+        translate: true,
+    },
     THPS4: {
         install: "thps4",
         menu: { script: "edit_skater_create_main_menu", item: "edit_skater_menu_add_item" },
@@ -395,6 +403,24 @@ export function withFamilies(roster: string): string {
     );
 }
 
+// (round T3CAS7) The roster with each skater's last_name, which THUG2 reads as required of a pro - its voice
+// (PlaySkaterStream, 0x005B4AF0: without one a null text was copied - the crash on choosing a pro in a ported career)
+// and GetSkaterLastName: the last word of its display_name (THPS3's roster has display_name only, THPS4's first_name
+// too). A roster that has them keeps its own.
+export function withLastNames(roster: string): string {
+    if (/\blast_name=/.test(roster)) return roster;
+    return roster.replace(
+        /^(\s*)display_name="([^"\n]*)"[ \t]*$/gm,
+        (line: string, pad: string, display: string) =>
+            `${line}\n${pad}last_name="${display.trim().split(/\s+/).at(-1) ?? ""}"`,
+    );
+}
+
+// The source game's roster in THUG2's form (withFamilies, withLastNames).
+export function thug2Roster(roster: string): string {
+    return withLastNames(withFamilies(roster));
+}
+
 // --- the set ------------------------------------------------------------------------------------------------------------
 
 export function buildCasSet(
@@ -458,7 +484,7 @@ export function buildCasSet(
         let value = g.value;
         if (isBodyShape(value, isBone)) value = renameShape(value, bones, dropped);
         else value = renameBoneList(value, bones, isBone, dropped) ?? value;
-        if (k === qb.checksum("master_skater_list")) value = withFamilies(value);
+        if (k === qb.checksum("master_skater_list")) value = thug2Roster(value);
         if (/^\[\s*\{[\s\S]*\bdesc_id=/.test(value)) parts++;
         value = value.replace(/"(models[\\/][^"]+\.skin)"/gi, (_, p: string) => {
             const rel = p.replaceAll("\\", "/").replace(/^models\//i, "");
