@@ -541,6 +541,7 @@ export function addMoves(
             report.push(
                 `career ${career.id}: its game's tricks - ${c.tricks} tricks, ${c.lists} trick lists, ${c.keyMaps} key maps, ` +
                     `${c.data} other trick data, ${c.scripts} scripts THUG2 hasn't; ` +
+                    `data only its scripts name (round T4SKIN): ${c.scriptData.join(" ") || "none"}; ` +
                     `THUG2's move tables emptied (${c.thug2TableEntries} entries): ${c.emptied.join(" ") || "none"}; ` +
                     `THUG2's trick structures absent: ${c.lacks}; ` +
                     `its skater layer (round CAREERSKATER): ${c.layer.scripts} scripts, ${c.layer.installed} installed over THUG2's, ` +

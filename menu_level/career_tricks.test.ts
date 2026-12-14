@@ -15,6 +15,7 @@ import {
     layerBlood,
     padButtons,
     renameCalls,
+    scriptDataGlobals,
     shortTriggers,
     skaterLayerScripts,
     THUG2_TRIGGERS,
@@ -294,4 +295,36 @@ test("the blood commands: THUG2's blood by THUG2's blood setting, the arguments 
         ),
     );
     assert.ok(blood.ns.includes("script thps3_layer_blood_off {\n    BloodParticlesOff\n}"));
+});
+
+test("the source globals only the brought scripts name come with the set, closed over their names (round T4SKIN: THPS4's grind aliases)", () => {
+    // script Trick_5050_FS / grind ExtraTricks=Extra_5050_FS GrindBail=FiftyFiftyFall / endscript - as name tokens
+    const name = (t: string): Buffer => {
+        const b = Buffer.alloc(5);
+        b[0] = 0x16;
+        b.writeUInt32LE(checksum(t) >>> 0, 1);
+        return b;
+    };
+    const code = Buffer.concat([
+        Buffer.from([0x23]),
+        name("Trick_5050_FS"),
+        Buffer.from([0x01]),
+        name("grind"),
+        name("Extra_5050_FS"),
+        name("FiftyFiftyFall"),
+        name("GRINDTAP_TIME"),
+        Buffer.from([0x01, 0x24]),
+    ]);
+    const list = [struct(["Trigger", struct([null, n("InOrder")])], ["Scr", n("Trick_5050_FS")])];
+    const globals = new Map<number, QbValue>([
+        [checksum("Extra_5050_FS"), n("Extra_FS_Grinds")], // an alias
+        [checksum("Extra_FS_Grinds"), list],
+        [checksum("FiftyFiftyFall"), [n("Bail_A")]], // THUG2 has one of the name: not taken
+        [checksum("GRINDTAP_TIME"), 300], // already in the set: not taken
+    ]);
+    const taken = new Set([checksum("FiftyFiftyFall"), checksum("GRINDTAP_TIME"), checksum("Trick_5050_FS")]);
+    assert.deepEqual(
+        scriptDataGlobals([code], globals, (k) => taken.has(k)),
+        [checksum("Extra_5050_FS"), checksum("Extra_FS_Grinds")],
+    );
 });

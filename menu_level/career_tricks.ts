@@ -93,6 +93,8 @@ export interface TrickSet {
         lists: number;
         keyMaps: number;
         data: number;
+        // (round T4SKIN) the source game's data globals only its brought scripts name (THUG2 has none of the name)
+        scriptData: string[];
         emptied: string[]; // THUG2's move tables the source game had none of (isMoveTable)
         thug2TableEntries: number; // (round CAREERTRICKS) their entries: THUG2's table moves reachable before
         lacks: number; // (round CAREERTRICKS) THUG2's trick structures absent while the career runs
@@ -601,6 +603,29 @@ export function renameCalls(code: Uint8Array, renamed: ReadonlyMap<number, numbe
     return copy;
 }
 
+// (round T4SKIN) The source globals compiled scripts (`codes`, THUG2's format) name - a name token whose checksum is a
+// global of `globals` and not `taken` - closed over the globals their values name (not taken either), in the order found.
+export function scriptDataGlobals(
+    codes: Iterable<Uint8Array>,
+    globals: ReadonlyMap<number, QbValue>,
+    taken: (name: number) => boolean,
+): number[] {
+    const out: number[] = [];
+    const seen = new Set<number>();
+    const take = (n: number): void => {
+        if (seen.has(n) || !globals.has(n) || taken(n)) return;
+        seen.add(n);
+        out.push(n);
+    };
+    for (const code of codes) for (const [, t, p] of qb.tokens(code, true)) if (t === 0x16) take(p.readUInt32LE(0));
+    for (let i = 0; i < out.length; i++) {
+        const named = new Set<number>();
+        namesIn(globals.get(out[i]!)!, named);
+        for (const n of named) take(n);
+    }
+    return out;
+}
+
 // The career `id`'s trick set from its staged source scripts (`folder`) and THUG2's (`game`). `compileScripts` turns
 // translated scripts into NeverScript text (make_menu_level: appendScripts onto an empty file, decompiled by ns).
 export function buildTrickSet(
@@ -830,6 +855,22 @@ export function buildTrickSet(
         translatedOut = out;
     }
 
+    // (round T4SKIN) the source game's data globals the brought scripts read that THUG2 has none of: with the set, closed
+    // over the globals they name - a name only the source game defines resolves to nothing otherwise. THPS4's grinds
+    // (Trick_5050_FS: `grind {... ExtraTricks=Extra_5050_FS}`) name their extra-trick lists by aliases
+    // (grindscripts.qb `Extra_5050_FS = Extra_FS_Grinds`), which no trick's data names: SetExtraTricks read the list
+    // through null in a grind.
+    const fromScripts = scriptDataGlobals(
+        translatedOut.values(),
+        globals,
+        (n) => chosen.has(n) || thug2.globals.has(n) || scripts.has(n),
+    );
+    for (const k of fromScripts) chosen.add(k);
+    const scriptTriggers = triggerGlobals(new Map(fromScripts.map((k) => [k, globals.get(k)!])));
+    for (const k of fromScripts)
+        fields.set(k, renameNames(withKeyedRepeats(globals.get(k)!, scriptTriggers.has(k))[0], renamed));
+    const scriptData = fromScripts.map((k) => nameText(k, names)).sort();
+
     // (round CAREERANIMS) triggers written in the translated scripts with a repeated button: none may be
     const kindsKnown = new Set(THUG2_TRIGGERS.map(qb.checksum));
     let inlineTriggers = 0;
@@ -920,7 +961,8 @@ export function buildTrickSet(
             tricks,
             lists,
             keyMaps: keyMaps.size,
-            data: chosen.size - tricks - lists,
+            data: chosen.size - tricks - lists - scriptData.length,
+            scriptData,
             emptied,
             thug2TableEntries,
             lacks: lacks.length,
