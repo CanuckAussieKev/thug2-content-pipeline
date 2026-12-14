@@ -55,7 +55,7 @@ import {
     modelFolder,
     setGlobal,
     textureFolder,
-    withFamilies,
+    thug2Roster,
 } from "./career_cas.ts";
 import {
     BODY_SHAPE,
@@ -1243,7 +1243,7 @@ function appearanceText(
 const SCALING_FIELDS: readonly string[] = ["height_scale", "weight_scale", "scaling_mode"];
 
 // master_skater_list as THUG2 reads it: profile -> default_appearance, is_male (the body type's), first_name (the display
-// name's first word), skater_family (withFamilies).
+// name's first word), skater_family and last_name (thug2Roster).
 // THUG2's special slots a skater has (src/game/rider/trick_queue.cpp kSpecialTrickSlots).
 export const SPECIAL_SLOTS = 12;
 
@@ -1281,7 +1281,7 @@ function rosterText(
             }
         entries.push(qb.toNs(s, names, 1).trim());
     }
-    return withFamilies(`[\n    ${entries.join("\n    ")}\n]`);
+    return thug2Roster(`[\n    ${entries.join("\n    ")}\n]`);
 }
 
 // THPS3's Edit Skater pages (casmenu.qb's cas_<page>_children: rows of text and link) as edit_skater_categories and an

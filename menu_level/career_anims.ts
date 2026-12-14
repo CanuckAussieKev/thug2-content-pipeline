@@ -17,8 +17,9 @@
 //     data and in its translated scripts;
 //   - a name under an animation key that the source game's skater set doesn't load is reported (`missing`: the source
 //     game played nothing for it either - THPS3's Maul / Darth tricks name clips its PC data hasn't).
-// The clips load with the career's level: its entry's `trick_anims` (ported_careers.ts) names the load script, which
-// ported_career_level_qb runs in load_level (outside network games, as THUG2's level animations).
+// The clips load with the career: its entry's `trick_anims` (ported_careers.ts) names the load script, which the engine
+// runs once as the career's skater layer is installed (round T3CAS7: src/game/skate/career_moves.cpp load_trick_anims -
+// permanent, so the layer's scripts find them in the skate shop too; was: with each of the career's levels).
 
 import * as fs from "node:fs";
 import * as path from "node:path";

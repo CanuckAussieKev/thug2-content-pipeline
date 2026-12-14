@@ -14,6 +14,7 @@ import {
     splitGlobals,
     textureFile,
     withFamilies,
+    withLastNames,
 } from "./career_cas.ts";
 
 test("splitGlobals: each top-level global's text; scripts and the checksum list end one", () => {
@@ -175,4 +176,13 @@ test("categoriesMenu: the categories become the list and a loop; DONE stays", ()
     assert.doesNotMatch(out.text, /text="HEAD OPTIONS" \n/);
     assert.match(out.text, /is_enabled_script=check_if_group_editable\n\s*is_enabled_params=\{group=scaling_options\}/);
     assert.ok(out.text.indexOf(`${CATEGORIES} = [`) < out.text.indexOf("__register_checksums__"));
+});
+
+test("withLastNames: each skater's last_name from its display name's last word; a roster with them kept", () => {
+    const roster =
+        '[\n    {\n        display_name="Tony Hawk"\n        name=hawk\n    }\n    {\n        display_name="Wolverine"\n    }\n]';
+    const out = withLastNames(roster);
+    assert.match(out, /display_name="Tony Hawk"\n {8}last_name="Hawk"\n {8}name=hawk/);
+    assert.match(out, /display_name="Wolverine"\n {8}last_name="Wolverine"/);
+    assert.equal(withLastNames(out), out);
 });

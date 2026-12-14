@@ -145,6 +145,14 @@ export interface CareerRig {
 // (round T3CAS6) THUG2's Create-a-Skater skater's idle (CasAI's loop, made a script of its own by ported_careers.ts
 // addCareerMenuReturnCas): while a career whose game has a skate-shop skater script runs, that script runs under it
 export const CAS_SKATER_IDLE = "cas_skater_idle";
+// (round T3CAS7) and the skate shop's (SkateshopAI's idle after its placement, made a script of its own by
+// ported_careers.ts addShopSkaterScripts: the skater select's skater, the shop's) - the same script under it; and THUG2's
+// front end's skater init (SkateshopAI's and CasAI's `SkaterInit ... ReturnControl`, a script of its own): while such a
+// career runs, none - the source game's shop skater was given no SkaterInit (THPS3 mainmenu.qb reset_skateshop_skater:
+// MakeSkaterGoto SkateShopDummyAI), and its game's SkaterInit, the layer's, takes the skater (THPS3's ends in Idle and
+// Goto OnGroundAI - the skater select's skater pushed along on the floor)
+export const SHOP_SKATER_IDLE = "shop_skater_idle";
+export const FRONT_END_SKATER_INIT = "front_end_skater_init";
 
 const isStruct = (v: QbValue | undefined): v is Struct => v instanceof Struct;
 const params = (s: Struct): Struct | undefined => {
@@ -873,9 +881,15 @@ export function buildTrickSet(
         defined.set(s, qb.checksum(name));
         layer.set(s, qb.checksum(name));
     }
-    if (shopIdle !== undefined && roots.has(shopIdle)) {
-        names.set(qb.checksum(CAS_SKATER_IDLE), CAS_SKATER_IDLE);
-        layer.set(qb.checksum(CAS_SKATER_IDLE), defined.get(shopIdle) ?? shopIdle);
+    const noInit = `${id}_set_${FRONT_END_SKATER_INIT}`;
+    const shopRuns = shopIdle !== undefined && roots.has(shopIdle);
+    if (shopRuns) {
+        for (const n of [CAS_SKATER_IDLE, SHOP_SKATER_IDLE]) {
+            names.set(qb.checksum(n), n);
+            layer.set(qb.checksum(n), defined.get(shopIdle) ?? shopIdle);
+        }
+        names.set(qb.checksum(FRONT_END_SKATER_INIT), FRONT_END_SKATER_INIT);
+        names.set(qb.checksum(noInit), noInit);
     }
     const missing = [...roots].filter((s) => !t2.scripts.has(s) || defined.has(s));
     // (THUG2 seen without those scripts, so the translator brings the source game's)
@@ -1027,7 +1041,10 @@ export function buildTrickSet(
         };
     }
     const scriptsNs =
-        (translatedOut.size ? compileScripts(translatedOut, names) : "") + (written?.ns() ?? "") + blood.ns;
+        (translatedOut.size ? compileScripts(translatedOut, names) : "") +
+        (written?.ns() ?? "") +
+        blood.ns +
+        (shopRuns ? `script ${noInit} {\n}\n` : "");
 
     const unknown = new Set<number>();
     for (const v of fields.values()) triggerKinds(v, unknown);
@@ -1043,6 +1060,7 @@ export function buildTrickSet(
     const struct = new Struct([...fields].map(([k, v]) => [new Name(k), v]));
     // (round CAREERSKATER) the layer's install: each of THUG2's names its translated script
     const installs = [...layer].filter(([, to]) => translatedOut.has(to));
+    if (shopRuns) installs.push([qb.checksum(FRONT_END_SKATER_INIT), qb.checksum(noInit)]);
     const notBrought = [...layerScripts]
         .filter((s) => !translatedOut.has(layer.get(s) ?? s))
         .map((s) => nameText(s, names))

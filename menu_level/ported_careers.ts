@@ -38,7 +38,15 @@ import {
 import { addCompetitionEnd, pauseEntryText } from "./career_pause.ts";
 import { careerPhysics, ENGINE_DIFFERENCES, type PhysicsProfile, statIndexOf } from "./career_physics.ts";
 import { type CareerSkin, skinEntry } from "./career_skin.ts";
-import { buildTrickSet, CAS_SKATER_IDLE, type CareerRig, type LayerMessages, type TrickSet } from "./career_tricks.ts";
+import {
+    buildTrickSet,
+    CAS_SKATER_IDLE,
+    type CareerRig,
+    FRONT_END_SKATER_INIT,
+    type LayerMessages,
+    SHOP_SKATER_IDLE,
+    type TrickSet,
+} from "./career_tricks.ts";
 import * as compSteps from "./comp_steps.ts";
 import { countOf, replaceFirst } from "./level_select.ts";
 import { FIRST_GAP_MESSAGE, type HudProfile, hudEntry, hudScripts, picturesFolder } from "./ported_career_hud.ts";
@@ -1170,13 +1178,6 @@ script ported_career_level_qb {
     ported_career_level load_script=<load_script>
     if ! GotParam level_info {
         return
-    }
-    if StructureContains structure=(ported_careers [<career>]) trick_anims {
-        trick_anims = (ported_careers [<career>].trick_anims)
-        if ScriptExists <trick_anims> {
-            printf "ported career: its tricks' animations"
-            <trick_anims>
-        }
     }
     LoadQB "${COMPETITION_QB}" LevelSpecific
     if StructureContains structure=<level_info> career_qb {
@@ -2839,6 +2840,7 @@ function replaceOnce(text: string, from: string, to: string, file: string): stri
     return text.slice(0, at) + to + text.slice(at + from.length);
 }
 export function addCareerMenuReturnSkateshop(text: string): string {
+    text = addShopSkaterScripts(text);
     text = insertAfterOnce(text, LAUNCH_SS_ANCHOR, LAUNCH_SS_RETURN, "skateshop.qb");
     text = replaceOnce(text, SKATER_LOCK, SKATER_LOCK_CAREER, "skateshop.qb");
     const register = text.indexOf("\n__register_checksums__");
@@ -2868,8 +2870,33 @@ export function addCasSkaterIdle(text: string): string {
     const own = `script ${CAS_SKATER_IDLE} {\n${indent}${loop!.trimStart()}${end}`;
     return text.replace(all, `${head}${indent}${CAS_SKATER_IDLE}\n${end}${own}`);
 }
+// (round T3CAS7) THUG2's front end's skater init - `SkaterInit ... ReturnControl` in SkateshopAI and CasAI - made a call
+// of front_end_skater_init (skateshop.qb's, THUG2's statement as it was: addShopSkaterScripts), and SkateshopAI's idle
+// after its placement a script of its own, shop_skater_idle - a career whose game had a skate-shop skater script runs
+// none / that in their places (career_tricks.ts SHOP_SKATER_IDLE, FRONT_END_SKATER_INIT).
+const FRONT_END_INIT = (script: string): RegExp =>
+    new RegExp(
+        `(script ${script} \\{[^\\n]*\\n(?: [^\\n]*\\n)*?)( *)SkaterInit ([^\\n]*\\bReturnControl\\b[^\\n]*?) ?\\n`,
+    );
+function addFrontEndInit(text: string, script: string, file: string): string {
+    const m = FRONT_END_INIT(script).exec(text);
+    if (m === null) exitWith(`${file}: ${script}'s SkaterInit ... ReturnControl not found`);
+    const [all, head, indent, args] = m;
+    return text.replace(all, `${head}${indent}${FRONT_END_SKATER_INIT} ${args}\n`);
+}
+const SHOP_AI_IDLE = /(script SkateshopAI \{[\s\S]*?\n)( *)(stream_freq = 0 ?\n[\s\S]*?\n)(\} ?\n)/;
+export function addShopSkaterScripts(text: string): string {
+    text = addFrontEndInit(text, "SkateshopAI", "skateshop.qb");
+    const m = SHOP_AI_IDLE.exec(text);
+    if (m === null) exitWith("skateshop.qb: SkateshopAI's idle (from stream_freq = 0) not found");
+    const [all, head, indent, idle, end] = m;
+    const own = `script ${SHOP_SKATER_IDLE} {\n${indent}${idle}${end}`;
+    const init = `script ${FRONT_END_SKATER_INIT} {\n    SkaterInit <...>\n}\n`;
+    return text.replace(all, `${head}${indent}${SHOP_SKATER_IDLE} <...>\n${end}${own}${init}`);
+}
 export function addCareerMenuReturnCas(text: string): string {
     text = addCasSkaterIdle(text);
+    text = addFrontEndInit(text, "CasAI", "mainmenu_cas.qb");
     text = replaceOnce(text, OPTION_LOCK, OPTION_LOCK_CAREER, "mainmenu_cas.qb");
     return insertAfterOnce(text, CAS_EXIT_ANCHOR, CAS_EXIT_RETURN, "mainmenu_cas.qb");
 }

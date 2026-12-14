@@ -10,6 +10,7 @@ import {
     addCasSkaterIdle,
     addCasStatsReturn,
     addHud,
+    addShopSkaterScripts,
     addToClassicMenu,
     addToCompetition,
     addToFrontEnd,
@@ -1063,5 +1064,22 @@ test("CasAI's idle loop made cas_skater_idle (round T3CAS6): THUG2's loop as it 
         "script CasAI {\n    if GotParam deck_top {\n        return \n    } \n    cas_skater_idle\n} \n" +
             "script cas_skater_idle {\n    while {\n        PlayAnim Blendperiod=0.2 Anim=Ped_M_Idle1 \n" +
             "        Obj_WaitAnimFinished \n    } \n} \nscript next {\n}\n",
+    );
+});
+
+test("SkateshopAI's init and idle made scripts of their own (round T3CAS7): THUG2's as they were", () => {
+    const shopAi =
+        "script SkateshopAI {stopskateshopstreams = 1 \n    no_board = no_board \n" +
+        "    SkaterInit NoEndRun ReturnControl NoAnims no_board=<no_board> \n    skater:unhide \n" +
+        '    printf "skater" \n    stream_freq = 0 \n    PlayAnim Anim=FrontEnd_1 \n    while {\n        wait 1 frame \n    } \n} \n' +
+        "script start_internet_game {\n}\n";
+    assert.equal(
+        addShopSkaterScripts(shopAi),
+        "script SkateshopAI {stopskateshopstreams = 1 \n    no_board = no_board \n" +
+            "    front_end_skater_init NoEndRun ReturnControl NoAnims no_board=<no_board>\n    skater:unhide \n" +
+            '    printf "skater" \n    shop_skater_idle <...>\n} \n' +
+            "script shop_skater_idle {\n    stream_freq = 0 \n    PlayAnim Anim=FrontEnd_1 \n    while {\n        wait 1 frame \n    } \n} \n" +
+            "script front_end_skater_init {\n    SkaterInit <...>\n}\n" +
+            "script start_internet_game {\n}\n",
     );
 });
