@@ -21,6 +21,7 @@ import * as scriptPort from "thug2-level-converter-core/level_port/script_port.t
 import { exitWith } from "thug2-level-converter-core/lib/cli.ts";
 import * as thps3Messages from "thug2-thps3-level-converter/thps3_levels/thps3_career_scripts.ts";
 import { type BuiltAnims, buildAnims, loadScript, SKATER_RIGS, writeAnims } from "./career_anims.ts";
+import { buildCasSet, CAS_RIGS, type CasSet, type Decompile, thug2MenuScripts, writeCasFiles } from "./career_cas.ts";
 import {
     auditStarts,
     careerMoves,
@@ -579,6 +580,62 @@ export function addMoves(
     }
     return report;
 }
+// (round CAREERCAS) each career's Create-a-Skater set (addCas)
+const careerCas = new WeakMap<Career, CasSet>();
+
+// (round CAREERCAS) The careers' Create-a-Skater sets (career_cas.ts): a career whose game has a CAS rig (CAS_RIGS), is
+// installed and has its tricks' clips (the rig they're retargeted with re-skins its parts) gets its game's parts, pros
+// and looks - after addMoves (the trick set's globals stay its own).
+// Returns report lines.
+export function addCas(
+    careers: readonly Career[],
+    game: string,
+    decompile: Decompile,
+    compileScripts: (scripts: ReadonlyMap<number, Uint8Array>, names: ReadonlyMap<number, string>) => string,
+    installs: Readonly<Partial<Record<string, string>>> = {},
+): string[] {
+    const report: string[] = [];
+    const menus = thug2MenuScripts(game);
+    for (const career of careers) {
+        if (career.trick_set === undefined) continue;
+        const rigOf = CAS_RIGS[career.game.toUpperCase()];
+        const install = rigOf === undefined ? undefined : installs[rigOf.install];
+        const tricks = careerTricks.get(career);
+        const retarget = builtAnims(career)?.retarget;
+        if (rigOf === undefined || install === undefined || retarget === undefined) {
+            report.push(
+                `career ${career.id}: its Create-a-Skater: THUG2's (${rigOf === undefined ? `no CAS rig for ${career.game}` : `no ${career.game} install`})`,
+            );
+            continue;
+        }
+        const scripts = path.join(careerFolder.get(career) ?? "", career.trick_set.scripts);
+        const set = buildCasSet(
+            career.id,
+            scripts,
+            game,
+            install,
+            retarget,
+            decompile,
+            compileScripts,
+            new Set(tricks?.fields.keys() ?? []),
+            rigOf,
+            menus,
+        );
+        careerCas.set(career, set);
+        report.push(`career ${career.id}: its Create-a-Skater - ${set.report.join("; ")}`);
+    }
+    return report;
+}
+// The careers' CAS models and textures into the overlay. Returns report lines.
+export function writeCareerCas(careers: readonly Career[], overlay: string): string[] {
+    const report: string[] = [];
+    for (const career of careers) {
+        const set = careerCas.get(career);
+        if (set !== undefined) report.push(`career ${career.id}: ${writeCasFiles(set, overlay)} Create-a-Skater files`);
+    }
+    return report;
+}
+
 // Every name the source game's scripts (a staged folder of .qb files) use: their checksum name tables' checksums.
 function sourceScriptNames(folder: string): Set<number> {
     const out = new Set<number>();
@@ -885,6 +942,9 @@ export function careersGlobal(careers: readonly Career[]): string {
             set === undefined
                 ? ""
                 : ` trick_set=${set.global} trick_set_lacks=${set.lacksGlobal} skater_layer=${set.layerGlobal}${set.anims?.rows.length ? ` trick_anims=${loadScript(career.id)}` : ""}`;
+        // (round CAREERCAS: cas_set - the global of its game's Create-a-Skater, career_cas.ts)
+        const casSet = careerCas.get(career);
+        const cas = casSet === undefined ? "" : ` cas_set=${casSet.global}`;
         const skaterProfile = skaterProfileText(career.skater_profile);
         const saveImport = saveImportText(career.save_import); // (round SAVEIMPORT)
         // (round THPS3PAUSE: the pause menu's lists - the source game's items, career_pause.ts)
@@ -914,7 +974,7 @@ export function careersGlobal(careers: readonly Career[]): string {
         );
         const rules = ruleText ? ` ${ruleText}` : "";
         lines.push(
-            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${unlockScript}${music}${tiers}${moves}${pauseMusic}${pictures}${tricks}${skaterProfile}${saveImport}${hud}${rules} levels=[`,
+            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${unlockScript}${music}${tiers}${moves}${pauseMusic}${pictures}${tricks}${cas}${skaterProfile}${saveImport}${hud}${rules} levels=[`,
         );
         for (const level of career.levels) {
             const extra = [
@@ -1798,7 +1858,10 @@ export function addToLevels(text: string, careers: readonly Career[]): string {
     text = text.slice(0, qbAt[0]!.index) + QB_DISPATCH + text.slice(qbAt[0]!.index);
     text = replaceFirst(text, GOALS_ANCHOR, GOALS_DISPATCH + GOALS_ANCHOR);
     // (round CAREERMOVES: each career's trick set and its scripts)
-    const sets = careers.map((c) => careerTricks.get(c)?.ns ?? "").join("\n") + careerAnimsScripts(careers);
+    const sets =
+        careers.map((c) => careerTricks.get(c)?.ns ?? "").join("\n") +
+        careerAnimsScripts(careers) +
+        careers.map((c) => careerCas.get(c)?.ns ?? "").join(""); // (round CAREERCAS)
     return beforeRegister(text, careersGlobal(careers) + sets + LEVEL_SCRIPTS + careersHudScripts(careers));
 }
 
