@@ -120,6 +120,19 @@ export interface TrickSet {
 }
 
 // (round CAREERANIMS) A career's source skater: its game's skater set (the animload script its skaters run) and its rig.
+// (round CAREERSKATER2) A career game's on-screen messages in the layer, written as its converter writes its levels'
+// (the converter's rewrite - THPS3's LaunchPanelMessage / LaunchLocalMessage in THPS3's styles): the commands
+// rewritten and, made from the source game's globals and the career's name table, the rewrite, the scripts it calls
+// (NeverScript, appended to the layer's) and their names. `prefix` names those scripts apart from the levels' copies.
+export interface LayerMessages {
+    commands: readonly string[];
+    make(
+        globals: ReadonlyMap<number, QbValue>,
+        names: Map<number, string>,
+        prefix: string,
+    ): { rewrite: (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null; ns: () => string; scripts: readonly string[] };
+}
+
 export interface CareerRig {
     animSet: string;
     rig: SkaterRig;
@@ -209,8 +222,16 @@ export const SKATER_LAYER_FILES =
 // too (killScripts).
 export const SHARED_LEVEL_FILES =
     /^(skutils|sk[34]_scripts|ajc_scripts|alf_scripts|bdj_scripts|cjr_scripts|cpf_scripts|js_scripts|jku_scripts)\.qb$/i;
+// (round CAREERSKATER2) The skater commands the decomp's engine answers for the ported careers - the source games' own
+// that THUG2's engine hasn't (src/game/rider: its career engine differences, career_physics.h): a layer script's call
+// to one is kept, as a call to THUG2's own is (the translator's `provided`).
+export const CAREER_ENGINE_COMMANDS: readonly string[] = [
+    "SetExceptionThatPreservesBalanceTrick", // balance_trick.cpp (THPS3.exe 0x004B1752, THPS4.exe 0x004D455B)
+    "IsGrind", // ported_career.cpp (THPS3.exe 0x004B1EA5, THPS4.exe 0x004D4E15)
+];
 // The engine's skater kill (THUG2's member, as the source games': the skater put back at a restart).
 const KILL_COMMAND = qb.checksum("Killskater");
+const careerCommands = new Set(CAREER_ENGINE_COMMANDS.map(qb.checksum));
 
 // Every name a script's statements hold.
 function scriptNames(statements: readonly qb.Statement[]): Set<number> {
@@ -566,6 +587,7 @@ export function buildTrickSet(
     career?: CareerRig,
     careerCode: Iterable<qb.QbFile> = [],
     levelScripts: ReadonlySet<number> = new Set(),
+    messages?: LayerMessages,
 ): TrickSet {
     unread.length = 0;
     const { files, sources } = readSources(folder);
@@ -720,6 +742,12 @@ export function buildTrickSet(
               scripts: new Set([...t2.scripts].filter((s) => !defined.has(s))),
           })
         : t2;
+    // (round CAREERSKATER2) the layer's messages, as the career's levels write theirs (LayerMessages)
+    const written = messages?.make(globals, names, `${id}_layer`);
+    const rewrites = new Map(
+        written === undefined ? [] : (messages?.commands ?? []).map((c) => [qb.checksum(c), written.rewrite] as const),
+    );
+    const messageScripts = (written?.scripts ?? []).map(qb.checksum);
     let translatedOut = new Map<number, Buffer>();
     let brought = 0;
     let leftOut: [string, number][] = [];
@@ -733,8 +761,9 @@ export function buildTrickSet(
             // the overlay too: a level replacing an overlay script takes it away at its unload)
             const tr = new scriptPort.Translator(sources, view, () => true, [], [], names, {
                 keptIn,
-                provided: [...view.scripts, ...levelScripts],
+                provided: [...view.scripts, ...levelScripts, ...careerCommands, ...messageScripts],
                 auditPart: "career tricks",
+                rewrites,
             });
             return [tr, tr.run(missing.filter((s) => tr.canBring(s)).map((s) => [s, scriptPort.SKATER]))];
         };
@@ -808,7 +837,7 @@ export function buildTrickSet(
             states: states.map((r) => r.desc),
         };
     }
-    const scriptsNs = translatedOut.size ? compileScripts(translatedOut, names) : "";
+    const scriptsNs = (translatedOut.size ? compileScripts(translatedOut, names) : "") + (written?.ns() ?? "");
 
     const unknown = new Set<number>();
     for (const v of fields.values()) triggerKinds(v, unknown);

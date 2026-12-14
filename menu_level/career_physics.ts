@@ -73,6 +73,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "balance_start_by_kind_only",
     "adjust_balance_manual_only",
     "balance_cleared_at_reset",
+    "exception_ends_balance",
 ];
 
 const isNumber = (v: qb.QbValue): boolean => typeof v === "number" || v instanceof Float;

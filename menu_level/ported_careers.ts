@@ -19,6 +19,7 @@ import * as portedLevels from "thug2-level-converter-core/level_port/ported_leve
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import { exitWith } from "thug2-level-converter-core/lib/cli.ts";
+import * as thps3Messages from "thug2-thps3-level-converter/thps3_levels/thps3_career_scripts.ts";
 import { type BuiltAnims, buildAnims, loadScript, SKATER_RIGS, writeAnims } from "./career_anims.ts";
 import {
     auditStarts,
@@ -33,7 +34,7 @@ import {
 } from "./career_moves.ts";
 import { addCompetitionEnd, pauseEntryText } from "./career_pause.ts";
 import { careerPhysics, ENGINE_DIFFERENCES, type PhysicsProfile, statIndexOf } from "./career_physics.ts";
-import { buildTrickSet, type CareerRig, type TrickSet } from "./career_tricks.ts";
+import { buildTrickSet, type CareerRig, type LayerMessages, type TrickSet } from "./career_tricks.ts";
 import * as compSteps from "./comp_steps.ts";
 import { countOf, replaceFirst } from "./level_select.ts";
 import { type HudProfile, hudEntry, hudScripts, picturesFolder } from "./ported_career_hud.ts";
@@ -438,6 +439,28 @@ const careerMoveRecords = new WeakMap<Career, MoveRecord[]>();
 // folder, `compileScripts` translated scripts as NeverScript. Returns report lines.
 // (round CAREERANIMS) `installs`: the source games' install folders (resolved; loading_art_games.ts findInstalls) - a
 // career whose game has a skater rig (career_anims.ts SKATER_RIGS) and is installed gets its tricks' own animations.
+// (round CAREERSKATER2) The games whose converter writes their levels' on-screen messages anew, by the careers' game:
+// the layer's are written the same way (career_tricks.ts LayerMessages) - THPS3's LaunchPanelMessage /
+// LaunchLocalMessage in THPS3's own styles (the thps3 converter's messageRewrite). THPS4's levels keep THUG2's
+// LaunchPanelMessage (thps4_scripts.ts KEPT_IN): its layer's are kept as they are too.
+const LAYER_MESSAGES: Readonly<Record<string, LayerMessages>> = {
+    THPS3: {
+        commands: thps3Messages.MESSAGE_COMMANDS,
+        make(globals, names, prefix) {
+            const styles = new thps3Messages.MessageStyles(
+                globals,
+                (v) => names.get(v) ?? `#"${v.toString(16).padStart(8, "0")}"`,
+                names,
+                prefix,
+            );
+            return {
+                rewrite: thps3Messages.messageRewrite(styles),
+                ns: () => styles.stylesNs(),
+                scripts: [styles.panelMessage],
+            };
+        },
+    },
+};
 export function addMoves(
     careers: readonly Career[],
     thug2Physics: Uint8Array,
@@ -498,6 +521,7 @@ export function addMoves(
                 rig,
                 careerCode,
                 levelScriptNames(path.join(path.dirname(folder), "levels")),
+                LAYER_MESSAGES[career.game.toUpperCase()],
             );
             careerTricks.set(career, set);
             if (career.skater_profile !== undefined) {
