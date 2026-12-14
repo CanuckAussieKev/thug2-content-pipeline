@@ -79,6 +79,12 @@ const ITEMS: Readonly<Record<string, string>> = {
         add_roundbar_menu_item text="OPTIONS" id=menu_newfe_options pad_choose_script=newfe_open pad_choose_params={screen=options}
     }
 `,
+    // THPS4's Options menu's Change Skater and Spend Cash (beside OPTIONS: the options screen is THUG2's own) - each
+    // quits to the career's skater select / shop (ported_careers.ts ported_career_quit_to_menu)
+    change_skater: `    add_roundbar_menu_item text="CHANGE SKATER" id=menu_ported_change_skater pad_choose_script=ported_career_quit_to_menu pad_choose_params={to=skater}
+`,
+    spend_cash: `    add_roundbar_menu_item text="SPEND CASH" id=menu_ported_spend_cash pad_choose_script=ported_career_quit_to_menu pad_choose_params={to=cash}
+`,
     your_options: `    add_roundbar_menu_item text="YOUR OPTIONS" id=menu_your_options pad_choose_script=create_your_options_menu
 `,
     // THPS3's End Run (the run in progress; at its end the menu has Quit)
@@ -173,6 +179,8 @@ export const PAUSE_LISTS: Readonly<Record<string, PauseLists>> = {
             "save_game",
             "instant_replay",
             "options",
+            "change_skater",
+            "spend_cash",
             "view_gaps",
             "your_options",
             "quit",

@@ -1543,7 +1543,10 @@ async function main(): Promise<number> {
         // new_frontend is on).
         const archived = new PrxScripts([prxFiles(qbScripts), prxFiles(menuScripts)], tool, work);
         write(
-            portedCareers.addToFrontEnd(addNewFrontendMain(standardMainMenu(frontEnd, archived)), careers),
+            portedCareers.addToFrontEnd(
+                portedCareers.mainMenuQuitReturn(addNewFrontendMain(standardMainMenu(frontEnd, archived)), careers),
+                careers,
+            ),
             "front_end/levels/mainmenu/mainmenu_scripts.qb",
         );
 

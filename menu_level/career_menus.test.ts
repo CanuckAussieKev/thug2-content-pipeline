@@ -69,7 +69,7 @@ test("GAME PROGRESS: a ported career goes to its own screen first; the screen's 
         ),
     );
     assert.ok(out.indexOf("script ported_career_progress_menu_create {") < out.indexOf("__register_checksums__"));
-    assert.match(out, /id=ported_progress_root/);
+    assert.match(out, /vmenu_id=newfe_ported_progress_vmenu/);
     assert.match(out, /script ported_career_progress_menu_exit \{[\s\S]*create_your_options_menu/);
 });
 

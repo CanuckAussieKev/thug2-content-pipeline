@@ -47,13 +47,13 @@ export const RUNS: ReadonlySet<MenuAction> = new Set<MenuAction>([
     "skater",
     "progress",
     "stats",
+    "cash", // (round CAREERUI: THPS4's Spend Cash - its secrets shop, ported_careers.ts ported_career_shop)
     "divider",
 ]);
 // What keeps a row the port doesn't run from running (the report and the record): its source screen not ported yet.
 export const NOT_RUN_WHY: Readonly<Partial<Record<MenuAction, string>>> = {
     board: "THPS3's deck shop (boardselect.qb: a pro's decks by its DeckFlags) has no port - the career's set has no deck choice of its own yet",
     load: "THPS3's Load Skater loads a saved THPS3 custom skater (its own file format) - no reader for it",
-    cash: "THPS4's Spend Cash screen (skateshop.qb create_secrets_menu) is not ported - the career sells its two cash levels in the level list",
     practice: "THPS4's Practice (skateshop.qb start_practice_run) skates the skate shop level itself - not ported",
 };
 

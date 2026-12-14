@@ -26,7 +26,8 @@ test("the rows the port runs open THUG2's screen of their job", () => {
 
 test("a row the port doesn't run says what keeps it from running; stats runs (T3CAS5)", () => {
     assert.ok(RUNS.has("stats"));
-    for (const action of ["board", "load", "cash", "practice"] as const) {
+    assert.ok(RUNS.has("cash")); // (round CAREERUI: THPS4's Spend Cash, its secrets shop)
+    for (const action of ["board", "load", "practice"] as const) {
         assert.ok(!RUNS.has(action));
         assert.ok(NOT_RUN_WHY[action]);
     }

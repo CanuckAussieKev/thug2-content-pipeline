@@ -24,6 +24,7 @@ import {
     careersGlobal,
     foreignBindings,
     gapMenuChanged,
+    mainMenuQuitReturn,
     PAUSE_EXIT_MUSIC_SCRIPT,
     perSkaterNs,
     REPLAY_SCRIPTS,
@@ -993,7 +994,7 @@ test("a career's unlock script announces the levels its goals opened at the run'
     const classic = addToClassicMenu(CLASSIC, [career]);
     assert.match(
         classic,
-        /script classic_mode_view_goals \{\n {4}if GotParam end_run \{\n {8}if GameModeEquals is_ported_career \{\n {12}ported_career_show_unlocks\n/,
+        /script classic_mode_view_goals \{\n {4}if GotParam end_run \{\n {8}if GameModeEquals is_ported_career \{\n {12}PortedCareer_RecordRun\n {12}ported_career_show_unlocks\n/,
     );
 });
 
@@ -1111,4 +1112,11 @@ test("SkateshopAI's init and idle made scripts of their own (round T3CAS7): THUG
             "script front_end_skater_init {\n    SkaterInit <...>\n}\n" +
             "script start_internet_game {\n}\n",
     );
+});
+
+test("career UI (round CAREERUI): the shop row runs, the main menu gives way to a quit's skater select / shop", () => {
+    const menu = "script create_main_menu {\n    make_it\n}\nscript other {\n}\n";
+    const out = mainMenuQuitReturn(menu, [CAREER]);
+    assert.match(out, /make_it\n {4}ported_career_quit_return\n\}\nscript other/);
+    assert.equal(mainMenuQuitReturn(menu, []), menu);
 });

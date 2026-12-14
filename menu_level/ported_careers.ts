@@ -101,6 +101,44 @@ export interface CareerLevel {
     // (round THPS3PAUSE) the level is a competition level (THPS3's IsCompetition: its level byte): the pause menu's
     // Restart Comp / End Competition and the goal lists it leaves out are tests of it
     competition?: boolean;
+    // (round CAREERUI) what the source game's level screens showed of the level: the goals of each goal tier after the
+    // main one (goal_tiers' order - THPS4's pro challenges and Master goals: its level select counted the main goals
+    // until the skater turned pro, then the Master goals with them), its stat point pick-ups' and cash icons' career
+    // flags (THPS3's five stat points, THPS4's cash icons - got / total), its deck icon's flag (THPS3's level screen
+    // "Deck: Yes / No"), and the source game's own words for a level waiting for others (THPS4's PreReq_message)
+    tier_goals?: string[][];
+    stat_points?: string[];
+    cash_icons?: string[];
+    deck_flag?: string;
+    locked_text?: string;
+}
+
+// (round CAREERUI) THPS4's secrets shop (secrets_menu.qb): its lists in order, each item's name, price, description and
+// what buying it does - a level (its career flag: the level opens), a skater (made selectable - the roster's is_hidden
+// cleared; name2 its name until total_cash has been earned), a cheat (its career flag), a movie (played at once, then in
+// the shop's list to watch again) or nothing (an empty list's line). A bought item's flag is the career's own
+// (shop_<list>_<n>), kept per career.
+export interface ShopItem {
+    name: string;
+    price: number;
+    description: string;
+    kind: "level" | "skater" | "cheat" | "movie" | "none";
+    level?: string; // kind level: the career level's name
+    skater?: string; // kind skater: the roster's name
+    name2?: string;
+    total_cash?: number;
+    cheat?: string; // kind cheat: the cheat flag it turns on (the source game's CHEAT_*)
+    cheat_off?: string; // ... and the one it turns off
+    movie?: string; // kind movie: the movie's path ("movies\\homiesp1")
+}
+export interface ShopList {
+    title: string;
+    items: ShopItem[];
+}
+export interface CareerShop {
+    title: string;
+    lists: ShopList[];
+    source?: string;
 }
 
 export interface Career {
@@ -173,6 +211,8 @@ export interface Career {
     // src/game/skate/career_import.h, the format in the decomp's docs/careers/save-import.md). A career without it has
     // no import.
     save_import?: CareerSaveImport;
+    // (round CAREERUI) the source game's shop where its cash is spent (THPS4's secrets shop)
+    shop?: CareerShop;
     levels: CareerLevel[];
     left_out: { what: string; reason: string; source: string }[];
 }
@@ -224,6 +264,11 @@ export interface GoalTier {
     open_flag: string;
     skater_param?: string;
     skater_names?: string;
+    // (round CAREERUI) a skater_param tier's opening as the source game's level select told it: the goal points that open
+    // it (THPS4's points_to_pro_challenge, 90) and where each skater's own goal is (level_select_pro_challenge_info:
+    // skater name -> "In the College")
+    points_to_open?: number;
+    places?: Record<string, string>;
     source?: string;
 }
 
@@ -994,6 +1039,50 @@ export function skaterProfileText(profile: CareerSkaterProfile | undefined): str
 export const GAMES_PAUSE_RESUMES_MUSIC: ReadonlySet<string> = new Set(["THPS3", "THPS4"]);
 export const pauseResumesMusic = (career: Career): boolean => GAMES_PAUSE_RESUMES_MUSIC.has(career.game.toUpperCase());
 
+// (round CAREERUI) A tier's points_to_open / places (CareerTier), a level's level-screen data (CareerLevel), the shop.
+function tierOpening(tier: GoalTier): string {
+    const places = Object.entries(tier.places ?? {});
+    return (
+        (tier.points_to_open !== undefined ? ` points_to_open=${tier.points_to_open}` : "") +
+        (places.length ? ` places={${places.map(([s, where]) => `${nsKey(s)}=${quoted(where)}`).join(" ")}}` : "")
+    );
+}
+export function levelScreenText(level: CareerLevel): string {
+    const list = (key: string, names: readonly string[] | undefined): string =>
+        names?.length ? ` ${key}=[${names.map(nsKey).join(" ")}]` : "";
+    return [
+        level.tier_goals?.length
+            ? ` tier_goals=[${level.tier_goals.map((ids) => `{goals=[${ids.join(" ")}]}`).join(" ")}]`
+            : "",
+        list("stat_points", level.stat_points),
+        list("cash_icons", level.cash_icons),
+        level.deck_flag !== undefined ? ` deck_flag=${nsKey(level.deck_flag)}` : "",
+        level.locked_text !== undefined ? ` locked_text=${quoted(level.locked_text)}` : "",
+    ].join("");
+}
+// The shop's items, each with its career flag (shop_<list>_<n>) and what buying it does, as the overlay's shop scripts
+// read them (ported_career_shop_*).
+export function shopText(shop: CareerShop | undefined): string {
+    if (shop === undefined) return "";
+    const item = (it: ShopItem, list: number, n: number): string => {
+        const parts = [
+            `name=${quoted(it.name)} price=${it.price} description=${quoted(it.description)} kind=${it.kind}`,
+            it.kind === "none" ? "" : ` flag=shop_${list}_${n}`,
+            it.level !== undefined ? ` level_flag=ported_career_open_${it.level.toLowerCase()}` : "",
+            it.skater !== undefined ? ` skater=${nsKey(it.skater)}` : "",
+            it.name2 !== undefined ? ` name2=${quoted(it.name2)}` : "",
+            it.total_cash !== undefined ? ` total_cash=${it.total_cash}` : "",
+            it.cheat !== undefined ? ` cheat=${nsKey(it.cheat)}` : "",
+            it.cheat_off !== undefined ? ` cheat_off=${nsKey(it.cheat_off)}` : "",
+            it.movie !== undefined ? ` movie=${quoted(it.movie.replaceAll("\\", "/"))}` : "",
+        ];
+        return `{${parts.join("")}}`;
+    };
+    return ` shop={title=${quoted(shop.title)} lists=[${shop.lists
+        .map((l, k) => `{title=${quoted(l.title)} items=[${l.items.map((it, n) => item(it, k, n)).join(" ")}]}`)
+        .join(" ")}]}`;
+}
+
 // The careers as NeverScript: `ported_careers = [ {career=<id> title=".." per_goal=N levels=[ {..} ] } ]`.
 export function careersGlobal(careers: readonly Career[]): string {
     const lines = ["ported_careers = ["];
@@ -1046,7 +1135,7 @@ export function careersGlobal(careers: readonly Career[]): string {
             ? ` goal_tiers=[${career.goal_tiers
                   .map(
                       (t) =>
-                          `{flag=${t.flag} title=${quoted(t.title)} spendable=${t.spendable ? 1 : 0} open_flag=${t.open_flag}${t.skater_param !== undefined ? ` skater_param=${t.skater_param} skater_names=${t.skater_names!}` : ""}}`,
+                          `{flag=${t.flag} title=${quoted(t.title)} spendable=${t.spendable ? 1 : 0} open_flag=${t.open_flag}${t.skater_param !== undefined ? ` skater_param=${t.skater_param} skater_names=${t.skater_names!}` : ""}${tierOpening(t)}}`,
                   )
                   .join(" ")}]`
             : "";
@@ -1104,6 +1193,7 @@ export function careersGlobal(careers: readonly Career[]): string {
                 level.career_nodes !== undefined ? ` career_nodes=${level.career_nodes}` : "",
                 level.start_goal !== undefined ? ` start_goal=${level.start_goal}` : "",
                 level.competition ? " competition=1" : "",
+                levelScreenText(level),
             ].join("");
             lines.push(
                 `        {level=${quoted(level.level)} load_script=${level.load_script} title=${quoted(level.title)} ` +
@@ -1116,7 +1206,7 @@ export function careersGlobal(careers: readonly Career[]): string {
                     `${unlockText(level.unlock)} goals=[${level.goals.join(" ")}]${extra}}`,
             );
         }
-        lines.push(`    ]${pauseLists}${movies}${skin}}`);
+        lines.push(`    ]${pauseLists}${movies}${skin}${shopText(career.shop)}}`);
     }
     lines.push("]");
     // (the level's start goal while its level is up: activated again by classic's retry - ported_career_retry)
@@ -1658,6 +1748,10 @@ script ported_career_menu_row {
         ported_career_progress_menu_create
         return
     }
+    if (<action> = cash) {
+        ported_career_shop
+        return
+    }
     if (<action> = stats) {
         ported_career_index career=<career>
         if StructureContains structure=(ported_careers [<index>]) stats {
@@ -1720,6 +1814,15 @@ script ported_career_cas_leave {
 // goals won, the lock and its cost, the group and the career's totals from the career's data, src/frontend
 // career_list_view; the items keep the keys. The levels still to be bought with cash come last.)
 script ported_career_cash_levels {
+    // (round CAREERUI: a career with its game's shop sells its levels there - THPS4's level select showed them closed,
+    // "Buy this level in the secrets shop.")
+    ported_career_index career=<career>
+    in_shop = 0
+    if GotParam index {
+        if StructureContains structure=(ported_careers [<index>]) shop {
+            in_shop = 1
+        }
+    }
     GetArraySize <levels>
     num_levels = <array_size>
     l = 0
@@ -1728,7 +1831,11 @@ script ported_career_cash_levels {
         if ((<level_info>.unlock) = cash) {
             ported_career_level_open levels=<levels> <level_info>
             if (<open> = 0) {
-                add_roundbar_menu_item text=(<level_info>.title) pad_choose_script=ported_career_cash_buy pad_choose_params={career=<career> back=<back> flag=(<level_info>.flag) price=(<level_info>.cash_price) title=(<level_info>.title)}
+                if (<in_shop> = 1) {
+                    add_roundbar_menu_item text=(<level_info>.title) not_focusable
+                } else {
+                    add_roundbar_menu_item text=(<level_info>.title) pad_choose_script=ported_career_cash_buy pad_choose_params={career=<career> back=<back> flag=(<level_info>.flag) price=(<level_info>.cash_price) title=(<level_info>.title)}
+                }
             }
         }
         l = (<l> + 1)
@@ -1864,6 +1971,234 @@ script ported_career_stat_point_got {
     FormatText TextName=stat_text "%g of %n Stat Points" g=<got> n=<num_flags>
     create_panel_message id=ported_career_stat_point text=<stat_text> time=2000
     Die
+}
+script ported_career_deck_icon {
+    if PortedCareer_GetFlag flag=<flag> {
+        Die
+    }
+    Obj_RotY speed=200
+    Obj_SetInnerRadius 8
+    Obj_SetException ex=ObjectInRadius scr=ported_career_deck_icon_got params={flag=<flag>}
+}
+script ported_career_deck_icon_got {
+    Obj_ClearExceptions
+    PortedCareer_SetFlag flag=<flag>
+    PlaySound gapsound vol=100
+    create_panel_message id=ported_career_deck_icon text="New Deck" time=2000
+    Die
+}
+script ported_career_shop {
+    ported_career_active_index
+    if ! GotParam index {
+        ported_career_menu_reopen
+        return
+    }
+    if ! StructureContains structure=(ported_careers [<index>]) shop {
+        ported_career_menu_reopen
+        return
+    }
+    if ObjectExists id=current_menu_anchor {
+        DestroyScreenElement id=current_menu_anchor
+    }
+    shop = (ported_careers [<index>].shop)
+    lists = (<shop>.lists)
+    make_new_roundbar_menu title=(<shop>.title) pos=(130.0, 100.0) spacing=6 pad_back_script=generic_menu_pad_back pad_back_params={callback=ported_career_menu_reopen} vmenu_id=newfe_ported_shop_vmenu
+    GetArraySize <lists>
+    num_lists = <array_size>
+    k = 0
+    while {
+        add_roundbar_menu_item text=((<lists> [<k>]).title) pad_choose_script=ported_career_shop_list pad_choose_params={list=<k>}
+        k = (<k> + 1)
+    } repeat <num_lists>
+    add_roundbar_menu_item text="Done" pad_choose_script=ported_career_menu_reopen
+    roundbar_menu_finish build_pause_parts=0
+}
+script ported_career_shop_list {
+    ported_career_active_index
+    if ObjectExists id=current_menu_anchor {
+        DestroyScreenElement id=current_menu_anchor
+    }
+    the_list = ((ported_careers [<index>].shop).lists [<list>])
+    items = (<the_list>.items)
+    make_new_roundbar_menu title=(<the_list>.title) pos=(130.0, 100.0) spacing=6 pad_back_script=generic_menu_pad_back pad_back_params={callback=ported_career_shop} vmenu_id=newfe_ported_shop_list_vmenu
+    PortedCareer_GetCash total
+    earned = <cash>
+    GetArraySize <items>
+    num_items = <array_size>
+    n = 0
+    while {
+        item = (<items> [<n>])
+        if ((<item>.kind) = none) {
+            add_roundbar_menu_item text=(<item>.name) not_focusable
+        } else {
+            if PortedCareer_GetFlag flag=(<item>.flag) {
+                add_roundbar_menu_item text=(<item>.name) not_focusable
+            } else {
+                available = 1
+                if StructureContains structure=<item> total_cash {
+                    if ((<item>.total_cash) > <earned>) {
+                        available = 0
+                    }
+                }
+                if (<available> = 1) {
+                    add_roundbar_menu_item text=(<item>.name) pad_choose_script=ported_career_shop_buy pad_choose_params={list=<list> item=<n>}
+                } else {
+                    add_roundbar_menu_item text=(<item>.name2) pad_choose_script=ported_career_shop_unavailable
+                }
+            }
+        }
+        n = (<n> + 1)
+    } repeat <num_items>
+    roundbar_menu_finish build_pause_parts=0
+}
+script ported_career_shop_unavailable {
+    PlaySound CheatBad vol=100
+}
+script ported_career_shop_buy {
+    ported_career_active_index
+    item_info = (((ported_careers [<index>].shop).lists [<list>]).items [<item>])
+    price = (<item_info>.price)
+    PortedCareer_GetCash
+    FireEvent type=unfocus target=current_menu_anchor
+    DoScreenElementMorph id=newfe_ported_shop_list_vmenu alpha=0 time=0.1
+    if (<cash> > (<price> - 1)) {
+        FormatText TextName=dialog_text "Are you sure you want to spend $%p?" p=<price>
+        create_snazzy_dialog_box {
+            title="Buy this item?"
+            text=<dialog_text>
+            text_dims=(400.0, 0.0)
+            no_bg
+            pad_back_script=ported_career_shop_back
+            pad_back_params={list=<list>}
+            buttons=[{font=small text="Yes" pad_choose_script=ported_career_shop_bought pad_choose_params={list=<list> item=<item>}}
+                {font=small text="No" pad_choose_script=ported_career_shop_back pad_choose_params={list=<list>}}
+            ]
+        }
+    } else {
+        create_snazzy_dialog_box {
+            title="Sorry"
+            text="You don't have enough Cash!"
+            text_dims=(400.0, 0.0)
+            no_bg
+            pad_back_script=ported_career_shop_back
+            pad_back_params={list=<list>}
+            buttons=[{font=small text="Ok" pad_choose_script=ported_career_shop_back pad_choose_params={list=<list>}}]
+        }
+    }
+}
+script ported_career_shop_back {
+    dialog_box_exit
+    ported_career_shop_list list=<list>
+}
+script ported_career_shop_bought {
+    dialog_box_exit
+    ported_career_active_index
+    item_info = (((ported_careers [<index>].shop).lists [<list>]).items [<item>])
+    if ! PortedCareer_SpendCash (<item_info>.price) flag=(<item_info>.flag) {
+        ported_career_shop_list list=<list>
+        return
+    }
+    kind = (<item_info>.kind)
+    if (<kind> = level) {
+        PortedCareer_SetFlag flag=(<item_info>.level_flag)
+    }
+    if (<kind> = skater) {
+        SetSkaterProfileInfoByName name=(<item_info>.skater) params={is_hidden=0}
+    }
+    if (<kind> = cheat) {
+        if GlobalExists name=(<item_info>.cheat) {
+            SetGlobalFlag flag=(<item_info>.cheat)
+        } else {
+            printf "ported career: the shop's cheat isn't one THUG2 has - bought, nothing turned on"
+        }
+        if StructureContains structure=<item_info> cheat_off {
+            if GlobalExists name=(<item_info>.cheat_off) {
+                UnSetGlobalFlag flag=(<item_info>.cheat_off)
+            }
+        }
+    }
+    if (<kind> = movie) {
+        PlayMovie (<item_info>.movie)
+    }
+    ported_career_shop_list list=<list>
+}
+// (round CAREERUI) THPS4's Options menu's Change Skater and Spend Cash (gamemenu.qb): "QUIT?" - "Are you sure you want
+// to quit to change skaters?" / "...to go spend cash?" -, yes quits to the front end, where the career's skater select /
+// shop opens (ported_career_quit_return, after the main menu is made) - THPS4 went to its skate shop's.
+script ported_career_quit_to_menu {
+    if (<to> = skater) {
+        text = "Are you sure you want to quit to change skaters?"
+    } else {
+        text = "Are you sure you want to quit to go spend cash?"
+    }
+    menu_confirm_quit title="QUIT?" text=<text> text_dims=(400.0, 0.0) yes_script=ported_career_quit_to params={to=<to>}
+}
+script ported_career_quit_to {
+    ported_career_active_index
+    if GotParam index {
+        change ported_career_quit_to=<to>
+        change ported_career_quit_career=(ported_careers [<index>].career)
+    }
+    level_select_change_level_quit level=<level>
+}
+script ported_career_quit_return {
+    to = ported_career_quit_to
+    if (<to> = none) {
+        return
+    }
+    change ported_career_quit_to=none
+    // (the main menu ended the career - newfe_main_menu_items: begun again, as its CAREER row does)
+    career = ported_career_quit_career
+    ported_career_index career=<career>
+    if ! GotParam index {
+        return
+    }
+    if ObjectExists id=current_menu_anchor {
+        DestroyScreenElement id=current_menu_anchor
+    }
+    PortedCareer_Begin career=<career>
+    ported_career_shop_skaters
+    change_gamemode_portedcareer mode=(ported_careers [<index>].mode)
+    change ported_career_menu_open=1
+    change ported_career_menu_career=<career>
+    change ported_career_menu_back=newfe_career_menu
+    change ported_career_menu_focus=none
+    if (<to> = skater) {
+        launch_select_skater_menu callback=ported_career_menu_reopen
+    } else {
+        ported_career_shop
+    }
+}
+// (round CAREERUI) the skaters bought in the career's shop made selectable again when it begins (its roster is made
+// new from its game's list, the skaters it hides hidden)
+script ported_career_shop_skaters {
+    ported_career_active_index
+    if ! GotParam index {
+        return
+    }
+    if ! StructureContains structure=(ported_careers [<index>]) shop {
+        return
+    }
+    lists = ((ported_careers [<index>].shop).lists)
+    GetArraySize <lists>
+    num_lists = <array_size>
+    k = 0
+    while {
+        items = ((<lists> [<k>]).items)
+        GetArraySize <items>
+        num_items = <array_size>
+        n = 0
+        while {
+            item = (<items> [<n>])
+            if ((<item>.kind) = skater) {
+                if PortedCareer_GetFlag flag=(<item>.flag) {
+                    SetSkaterProfileInfoByName name=(<item>.skater) params={is_hidden=0}
+                }
+            }
+            n = (<n> + 1)
+        } repeat <num_items>
+        k = (<k> + 1)
+    } repeat <num_lists>
 }
 script ported_career_goal_points_panel {
     if GotParam kill {
@@ -2326,10 +2661,11 @@ const PAUSE_STATS_ITEM = (indent: string): string =>
 const CHOOSE_END_RUN_ANCHOR = "script classic_mode_choose_end_run {\n";
 // (round T3COMP) The run's end announces the levels the run opened (ported_career_show_unlocks - THPS3's EndGame runs
 // EndRun_CheckForLevelsOpen after the goals' cameras, before its end-of-run menu): classic's end-of-run goals screen
-// (classic_mode_view_goals end_run, after the goals' cameras) runs it first.
+// (classic_mode_view_goals end_run, after the goals' cameras) runs it first. (round CAREERUI: after the run's records are
+// kept in the level's - PortedCareer_RecordRun, as THPS3's EndGame's UpdateRecords - its level screen's records)
 const VIEW_GOALS_ANCHOR = "script classic_mode_view_goals {\n";
 const VIEW_GOALS_UNLOCKS =
-    "    if GotParam end_run {\n        if GameModeEquals is_ported_career {\n            ported_career_show_unlocks\n" +
+    "    if GotParam end_run {\n        if GameModeEquals is_ported_career {\n            PortedCareer_RecordRun\n            ported_career_show_unlocks\n" +
     "            ported_career_give_secrets\n        }\n    }\n";
 const CHOOSE_END_RUN_GATE =
     "    if GameModeEquals is_ported_career {\n        if GoalManager_IsInCompetition {\n" +
@@ -2836,6 +3172,7 @@ script newfe_ported_career_open {
 }
 script newfe_ported_career_begin {
     PortedCareer_Begin career=<career>
+    ported_career_shop_skaters
     ported_career_index career=<career>
     if GotParam index {
         change_gamemode_portedcareer mode=(ported_careers [<index>].mode)
@@ -2868,6 +3205,7 @@ const LAUNCH_SS_RETURN =
     "    if (ported_career_menu_open = 1) {\n        ported_career_menu_reopen\n        return\n    }\n";
 const MENU_GLOBALS =
     "ported_career_menu_open = 0\nported_career_menu_career = none\nported_career_menu_back = none\n" +
+    "ported_career_quit_to = none\nported_career_quit_career = none\n" +
     "ported_career_menu_focus = none\nported_career_cas_stats_open = 0\n";
 const CAS_EXIT_ANCHOR = "script edit_skater_menu_exit {\n";
 const CAS_EXIT_RETURN =
@@ -2966,6 +3304,18 @@ export function releaseYear(career: Career): number {
     return year;
 }
 
+// (round CAREERUI) The main menu, made after a quit from a career's Change Skater / Spend Cash, gives way to the career's
+// skater select / shop (ported_career_quit_return - LEVEL_SCRIPTS): the call at the end of create_main_menu.
+export function mainMenuQuitReturn(text: string, careers: readonly Career[]): string {
+    if (!careers.length) return text;
+    const start = text.indexOf("script create_main_menu {\n");
+    if (start < 0 || text.indexOf("script create_main_menu {\n", start + 1) >= 0)
+        exitWith("front end: create_main_menu not found once");
+    const next = text.indexOf("\nscript ", start + 1);
+    const close = text.lastIndexOf("\n}\n", next < 0 ? text.length : next);
+    if (close < start) exitWith("front end: create_main_menu's end not found");
+    return text.slice(0, close + 1) + "    ported_career_quit_return\n" + text.slice(close + 1);
+}
 export function addToFrontEnd(text: string, careers: readonly Career[]): string {
     if (!careers.length) return text;
     const divider = '    add_roundbar_menu_item text="EXTRAS" id=menu_newfe_extras not_focusable\n';
