@@ -1045,6 +1045,16 @@ async function main(): Promise<number> {
             print(line);
         // (round CAREERANIMS) the careers' tricks' own animations, retargeted onto THUG2's skater (career_anims.ts)
         for (const line of portedCareers.writeCareerAnims(careers, out)) print(line);
+        // (round CAREERCAS) the careers' own Create-a-Skater: their game's parts, pros and options (career_cas.ts)
+        for (const line of portedCareers.addCas(
+            careers,
+            game,
+            decompile,
+            scriptsAsNs,
+            loadingArtGames.findInstalls(loadingArtOverrides),
+        ))
+            print(line);
+        for (const line of portedCareers.writeCareerCas(careers, out)) print(line);
 
         // The ported levels' own games' loading pictures (loading_art.ts): images\loadscrn_<game>_<level>.img.xbx, named
         // in their loading_screen (so also in levels.json's art).

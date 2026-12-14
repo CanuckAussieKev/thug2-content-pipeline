@@ -279,6 +279,7 @@ export function toAnim(clip: Clip, name: string): Buffer {
 
 export interface BuiltAnims {
     files: Map<string, Buffer>; // overlay path (with /) -> bytes
+    retarget: Retarget; // (round CAREERCAS: the rig the clips were retargeted with - the career's CAS parts are re-skinned by it)
     script: string; // the load script, NeverScript
     report: string[];
 }
@@ -308,6 +309,7 @@ export function buildAnims(id: string, rows: readonly AnimRow[], rig: SkaterRig)
     const bytes = [...files.values()].reduce((a, b) => a + b.length, 0);
     return {
         files,
+        retarget,
         script,
         report: [
             `${rows.length} clips retargeted onto THPS6_Human (${(bytes / 1048576).toFixed(1)} MB); pose error (bone ` +
