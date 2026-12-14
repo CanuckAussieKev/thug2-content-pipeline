@@ -171,6 +171,27 @@ export const MOVES: readonly MoveClass[] = [
         starts: ["script:spawned_trick_anim", "engine:MoveExecutor trick slot"],
     },
     {
+        // (round PHYS3) THUG2's air update turns the skater upright with both triggers held (0x00504B40); THPS3.exe's air
+        // update (0x004A25A0) has no such step, THPS4.exe's calls its 0x004B8870 - which reads this stat
+        move: "recover_in_air",
+        rule: "AIR RECOVERY",
+        title: "recovering upright in the air (both triggers)",
+        refusal: "engine",
+        physics: ["Physics_recover_rate_stat"],
+        starts: ["engine:recover_in_air"],
+    },
+    {
+        // (round PHYS3) rolling backwards THUG2's engine turns the skater round by these scripts (in a manual the
+        // manual turnaround's spin to face the velocity, in a balance BoardRotate and the nollie manual swap); THPS3.exe
+        // 0x0049D740 / THPS4.exe 0x004BA3F0 turn it round and toggle its flip with no script
+        move: "turnaround",
+        rule: "MANUAL TURNAROUNDS",
+        title: "turnarounds rolling backwards (THUG2's turn-round scripts, the manual turnaround)",
+        refusal: "engine",
+        scripts: ["manual_turnaround", "flip_skating_backwards"],
+        starts: ["engine:turn_round_if_backwards"],
+    },
+    {
         move: "walking",
         rule: "WALKING",
         title: "walking (caveman, skate to walk, ladders, hanging / shimmying, tagging, walking wallplant)",
