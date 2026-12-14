@@ -229,6 +229,31 @@ export const CAREER_ENGINE_COMMANDS: readonly string[] = [
     "SetExceptionThatPreservesBalanceTrick", // balance_trick.cpp (THPS3.exe 0x004B1752, THPS4.exe 0x004D455B)
     "IsGrind", // ported_career.cpp (THPS3.exe 0x004B1EA5, THPS4.exe 0x004D4E15)
 ];
+// (round BATCH13) The source games' blood commands (THPS3's / THPS4's skater members BloodOn / BloodOff - THPS3.exe
+// 0x004B26F0 is BloodOff: the blood-on-bone bit cleared): the user's decision 2026-12-14 - THUG2's blood in their place,
+// following THUG2's blood setting (its global flag BLOOD_OFF, which THUG2's own bails test): BloodOn is THUG2's BloodOn
+// (the splat THUG2's own bails call with the same size / freq / rnd_radius) when THUG2's blood is on; BloodOff is
+// THUG2's blood off (BloodParticlesOff). Each call is rewritten to a layer script of the career's (`<id>_layer_blood_on`
+// / `_off`, NeverScript appended to the layer's) - THPS3's scripts call BloodOn without testing the flag.
+export const BLOOD_COMMANDS: Readonly<Record<string, string>> = { BloodOn: "blood_on", BloodOff: "blood_off" };
+export function layerBlood(prefix: string): {
+    rewrites: Map<number, (toks: scriptPort.Tok[]) => scriptPort.Tok[]>;
+    scripts: string[];
+    ns: string;
+} {
+    const rewrites = new Map<number, (toks: scriptPort.Tok[]) => scriptPort.Tok[]>();
+    const scripts: string[] = [];
+    for (const [command, suffix] of Object.entries(BLOOD_COMMANDS)) {
+        const script = `${prefix}_${suffix}`;
+        scripts.push(script);
+        const to = qb.checksum(script);
+        rewrites.set(qb.checksum(command), (toks) => [scriptPort.nameTok(to, toks[0]!.i), ...toks.slice(1)]);
+    }
+    const ns =
+        `script ${prefix}_blood_on {\n    if ! GetGlobalFlag flag=BLOOD_OFF {\n        BloodOn <...>\n    }\n}\n` +
+        `script ${prefix}_blood_off {\n    BloodParticlesOff\n}\n`;
+    return { rewrites, scripts, ns };
+}
 // The engine's skater kill (THUG2's member, as the source games': the skater put back at a restart).
 const KILL_COMMAND = qb.checksum("Killskater");
 const careerCommands = new Set(CAREER_ENGINE_COMMANDS.map(qb.checksum));
@@ -747,7 +772,11 @@ export function buildTrickSet(
     const rewrites = new Map(
         written === undefined ? [] : (messages?.commands ?? []).map((c) => [qb.checksum(c), written.rewrite] as const),
     );
-    const messageScripts = (written?.scripts ?? []).map(qb.checksum);
+    // (round BATCH13: the blood commands - THUG2's blood, by THUG2's setting: layerBlood)
+    const blood = layerBlood(`${id}_layer`);
+    for (const [k, rewrite] of blood.rewrites) rewrites.set(k, rewrite);
+    for (const n of blood.scripts) names.set(qb.checksum(n), n);
+    const messageScripts = [...(written?.scripts ?? []), ...blood.scripts].map(qb.checksum);
     let translatedOut = new Map<number, Buffer>();
     let brought = 0;
     let leftOut: [string, number][] = [];
@@ -773,7 +802,15 @@ export function buildTrickSet(
             .map((r) => r.slice("left out: ".length))
             .filter((c) => {
                 const k = qb.checksum(c);
-                return t2.cfuncs.has(k) || t2.members.has(k) || view.scripts.has(k) || layerScripts.has(k);
+                // (round BATCH13: and a command the layer rewrites - the translator tests the source's name, which
+                // THUG2 may not have: THPS3's BloodOff)
+                return (
+                    t2.cfuncs.has(k) ||
+                    t2.members.has(k) ||
+                    view.scripts.has(k) ||
+                    layerScripts.has(k) ||
+                    rewrites.has(k)
+                );
             });
         const [tr, translated] = translate(keptIn);
         const out = new Map(
@@ -837,7 +874,8 @@ export function buildTrickSet(
             states: states.map((r) => r.desc),
         };
     }
-    const scriptsNs = (translatedOut.size ? compileScripts(translatedOut, names) : "") + (written?.ns() ?? "");
+    const scriptsNs =
+        (translatedOut.size ? compileScripts(translatedOut, names) : "") + (written?.ns() ?? "") + blood.ns;
 
     const unknown = new Set<number>();
     for (const v of fields.values()) triggerKinds(v, unknown);

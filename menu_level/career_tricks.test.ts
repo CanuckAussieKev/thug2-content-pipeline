@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checksum, Name, QbFile, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
+import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import {
     directionScripts,
     engineEntries,
@@ -11,6 +12,7 @@ import {
     isTrick,
     isTrickList,
     killScripts,
+    layerBlood,
     padButtons,
     renameCalls,
     shortTriggers,
@@ -266,4 +268,30 @@ test("the skater layer: every script of the skater files and the shared files' k
         names(skaterLayerScripts(files)),
         ids("Ollie", "Manual", "Nutter", "Kill_Water", "Kill_Finish", "Kill_Bail"),
     );
+});
+
+test("the blood commands: THUG2's blood by THUG2's blood setting, the arguments kept (round BATCH13)", () => {
+    const blood = layerBlood("thps3_layer");
+    assert.deepEqual(blood.scripts, ["thps3_layer_blood_on", "thps3_layer_blood_off"]);
+    const size = Buffer.alloc(4);
+    size.writeInt32LE(10);
+    const call = [
+        scriptPort.nameTok(checksum("BloodOn"), 0),
+        scriptPort.nameTok(checksum("size"), 0),
+        new scriptPort.Tok(0x07, Buffer.alloc(0), 0),
+        new scriptPort.Tok(0x17, size, 0),
+    ];
+    const out = blood.rewrites.get(checksum("BloodOn"))!(call);
+    assert.equal(out[0]!.name(), checksum("thps3_layer_blood_on"));
+    assert.deepEqual(out.slice(1), call.slice(1));
+    assert.equal(
+        blood.rewrites.get(checksum("BloodOff"))!([scriptPort.nameTok(checksum("BloodOff"), 0)])[0]!.name(),
+        checksum("thps3_layer_blood_off"),
+    );
+    assert.ok(
+        blood.ns.includes(
+            "script thps3_layer_blood_on {\n    if ! GetGlobalFlag flag=BLOOD_OFF {\n        BloodOn <...>\n",
+        ),
+    );
+    assert.ok(blood.ns.includes("script thps3_layer_blood_off {\n    BloodParticlesOff\n}"));
 });
