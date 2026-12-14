@@ -11,6 +11,8 @@ test("skinEntry: the fonts and the sounds of the roles the source game has, in r
     const skin: CareerSkin = {
         game: "thps4",
         fonts: { display: "thps4_font_testtitle", body: "thps4_font_small" },
+        fontScales: { display: 1.4, body: 1 },
+        screenLines: 448,
         fontFiles: new Map(),
         sounds: { back: sound("thps4\\menu\\thps4_menuback", 100), up: sound("thps4\\menu\\thps4_menuup", 37.5) },
         soundFiles: new Map(),
@@ -18,7 +20,8 @@ test("skinEntry: the fonts and the sounds of the roles the source game has, in r
     };
     assert.equal(
         skinEntry(skin),
-        String.raw` skin_fonts={display="fonts\\thps4_font_testtitle.fnt.xbx" body="fonts\\thps4_font_small.fnt.xbx"}` +
+        String.raw` skin_fonts={display="fonts\\thps4_font_testtitle.fnt.xbx" body="fonts\\thps4_font_small.fnt.xbx"` +
+            " display_scale=1.4 body_scale=1 screen_lines=448}" +
             String.raw` menu_sounds={up={file="thps4\\menu\\thps4_menuup" vol=37.5 pitch=100 load_vol=100 load_pitch=100}` +
             String.raw` back={file="thps4\\menu\\thps4_menuback" vol=100 pitch=100 load_vol=100 load_pitch=100}}`,
     );
@@ -28,6 +31,7 @@ test("skinEntry: nothing for a skin without fonts or sounds", () => {
     const skin: CareerSkin = {
         game: "x",
         fonts: {},
+        fontScales: {},
         fontFiles: new Map(),
         sounds: {},
         soundFiles: new Map(),

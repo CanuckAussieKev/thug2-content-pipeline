@@ -39,7 +39,7 @@ import { type CareerSkin, skinEntry } from "./career_skin.ts";
 import { buildTrickSet, type CareerRig, type LayerMessages, type TrickSet } from "./career_tricks.ts";
 import * as compSteps from "./comp_steps.ts";
 import { countOf, replaceFirst } from "./level_select.ts";
-import { type HudProfile, hudEntry, hudScripts, picturesFolder } from "./ported_career_hud.ts";
+import { FIRST_GAP_MESSAGE, type HudProfile, hudEntry, hudScripts, picturesFolder } from "./ported_career_hud.ts";
 
 export const CAREERS_FOLDER = "careers";
 export const GAME_MODES_QB = "scripts\\gamemodes\\gamemode.qb";
@@ -47,6 +47,10 @@ export const CLASSIC_MENU_QB = "scripts\\game\\menu\\classic_mode_menu.qb";
 export const TIMED_SCORE_RUN_QB = "scripts\\game\\goals\\goal_timed_score_run.qb";
 export const COMPETITION_QB = "scripts\\game\\goals\\goal_competition.qb";
 export const PANEL_STUFF_QB = "scripts\\game\\menu\\panelstuff.qb";
+export const GAP_MENU_QB = "scripts\\game\\menu\\gap_menu.qb";
+// (round FONT2) The file of each THUG2 HUD script a HUD profile has its own of that isn't in panelstuff.qb.
+const HUD_SCRIPT_FILES: Readonly<Record<string, string>> = { [FIRST_GAP_MESSAGE]: GAP_MENU_QB };
+const hudScriptFile = (script: string): string => HUD_SCRIPT_FILES[script] ?? PANEL_STUFF_QB;
 // The game modes a career runs in (career-framework.md): career mode's rules (THPS4: free roam, goals from the pros)
 // or classic's (two-minute runs - THPS3, CAREER3's R3). Both have is_ported_career=1.
 export const CAREER_MODE = "portedcareer";
@@ -2392,20 +2396,33 @@ const hudHead = (script: string): string => `script ${script} {
 export function panelStuffChanged(careers: readonly Career[]): boolean {
     return careers.some((c) => c.cash !== undefined || careerHud.has(c));
 }
+// The HUD scripts of the careers' profiles that live in `file` (PANEL_STUFF_QB, GAP_MENU_QB).
+const hudScriptsIn = (careers: readonly Career[], file: string): string[] =>
+    [...new Set(careers.flatMap((c) => [...(careerHud.get(c)?.scripts.keys() ?? [])]))]
+        .filter((s) => hudScriptFile(s) === file)
+        .sort();
+// Each of those scripts in the file's text with the head that hands it over (hudHead).
+function addHudHeads(text: string, careers: readonly Career[], file: string): string {
+    const name = file.split("\\").pop()!;
+    for (const script of hudScriptsIn(careers, file)) {
+        const head = new RegExp(`^script ${script} \\{ *\\n`, "gm");
+        if ([...text.matchAll(head)].length !== 1) exitWith(`${name}: script ${script} not found once`);
+        text = text.replace(head, () => hudHead(script));
+    }
+    return text;
+}
 export function addToPanelStuff(text: string, careers: readonly Career[]): string {
     if (careers.some((c) => c.cash !== undefined)) {
         const head = [...text.matchAll(GOAL_POINTS_HEAD)];
         if (head.length !== 1) exitWith("panelstuff.qb: update_goal_points_display's head not found once");
         text = text.replace(GOAL_POINTS_HEAD, () => GOAL_POINTS_HEAD_PORTED);
     }
-    const scripts = new Set(careers.flatMap((c) => [...(careerHud.get(c)?.scripts.keys() ?? [])]));
-    for (const script of [...scripts].sort()) {
-        const head = new RegExp(`^script ${script} \\{ *\\n`, "gm");
-        if ([...text.matchAll(head)].length !== 1) exitWith(`panelstuff.qb: script ${script} not found once`);
-        text = text.replace(head, () => hudHead(script));
-    }
-    return text;
+    return addHudHeads(text, careers, PANEL_STUFF_QB);
 }
+// (round FONT2) gap_menu.qb with the heads of the profiles' scripts in it (the first-gap message).
+export const gapMenuChanged = (careers: readonly Career[]): boolean => hudScriptsIn(careers, GAP_MENU_QB).length > 0;
+export const addToGapMenu = (text: string, careers: readonly Career[]): string =>
+    addHudHeads(text, careers, GAP_MENU_QB);
 
 // A ported career's level changes (gamemenu_levelselect.qb). THUG2's level select is never opened in a ported career:
 // launch_level_select_menu - every way to it in a level, the pause menu's CHANGE LEVEL (the end of a classic run's
