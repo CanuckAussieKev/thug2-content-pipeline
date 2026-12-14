@@ -22,6 +22,7 @@ import {
     foreignBindings,
     gapMenuChanged,
     PAUSE_EXIT_MUSIC_SCRIPT,
+    perSkaterNs,
     REPLAY_SCRIPTS,
     saveImportText,
     unlockText,
@@ -244,15 +245,22 @@ test("a career's default bindings must all name its trick set's tricks (SPECIALS
     );
 });
 
-test("goal tiers: the career's entry carries them in order; the won goal's points spendable or only counted (round PROGOALS)", () => {
+test("goal tiers: the career's entry carries them in order, with what opens them; the won goal's points spendable or only counted (rounds PROGOALS, PERSKATER)", () => {
     const tiers = [
-        { flag: "pro_specific_challenge", title: "PRO GOALS", spendable: false },
-        { flag: "pro_goal", title: "MASTER GOALS", spendable: false },
+        {
+            flag: "pro_specific_challenge",
+            title: "PRO GOALS",
+            spendable: true,
+            open_flag: "PRO_CHALLENGES_UNLOCKED",
+            skater_param: "pro_challenge_pro_name",
+            skater_names: "thps4_goal_pro_last_name_checksums",
+        },
+        { flag: "pro_goal", title: "MASTER GOALS", spendable: false, open_flag: "TURNED_PRO" },
     ];
     const global = careersGlobal([{ ...CAREER, goal_tiers: tiers }]);
     assert.ok(
         global.includes(
-            'goal_tiers=[{flag=pro_specific_challenge title="PRO GOALS" spendable=0} {flag=pro_goal title="MASTER GOALS" spendable=0}]',
+            'goal_tiers=[{flag=pro_specific_challenge title="PRO GOALS" spendable=1 open_flag=PRO_CHALLENGES_UNLOCKED skater_param=pro_challenge_pro_name skater_names=thps4_goal_pro_last_name_checksums} {flag=pro_goal title="MASTER GOALS" spendable=0 open_flag=TURNED_PRO}]',
         ),
     );
     // (none: nothing written)
@@ -260,7 +268,28 @@ test("goal tiers: the career's entry carries them in order; the won goal's point
     const text = addToLevels(LEVELS, [CAREER]);
     assert.match(text, /if \(<spendable> = 1\) \{\s+while \{\s+GoalManager_AddGoalPoint/);
     assert.match(text, /PortedCareer_CountWonGoal/);
-    assert.match(text, /script ported_career_goal_tier_opened \{/);
+    // (round PERSKATER: the source game's own scripts announce a tier opened - no message of the career's own)
+    assert.doesNotMatch(text, /ported_career_goal_tier_opened/);
+});
+
+test("per_skater: what a career keeps per skater, in its entry (round PERSKATER)", () => {
+    const per = {
+        progress: true,
+        stats: true,
+        points_to_all: false,
+        shared_flags: ["SKATER_UNLOCKED_WOLVERINE", "CHEAT_UNLOCKED_1"],
+        start: { hawk: { air: 7, switch: 5, points_available: 0 } },
+    };
+    assert.equal(
+        perSkaterNs(per),
+        "per_skater={progress=1 stats=1 points_to_all=0 shared_flags=[SKATER_UNLOCKED_WOLVERINE CHEAT_UNLOCKED_1] start={hawk={air=7 `switch`=5 points_available=0}}}",
+    );
+    assert.ok(careersGlobal([{ ...CAREER, per_skater: per }]).includes("per_skater={progress=1"));
+    assert.ok(!careersGlobal([CAREER]).includes("per_skater"));
+    assert.equal(
+        perSkaterNs({ progress: false, stats: true, points_to_all: true }),
+        "per_skater={progress=0 stats=1 points_to_all=1}",
+    );
 });
 
 test("unlock rules as the scripts read them (CAREER3's R1), points none and classic's flow", () => {

@@ -129,12 +129,20 @@ export interface Career {
     // converter puts it in its staging folder's streams\music, installed into the data overlay with the levels). A
     // career without it plays THUG2's music.
     music?: CareerSong[];
-    // (round PROGOALS) the goal tiers after a level's main goals, in the order they open (THPS4's: its pro challenges -
+    // (rounds PROGOALS, PERSKATER) the goal tiers after a level's main goals (THPS4's: its pro challenges -
     // pro_specific_challenge -, then its Master goals - pro_goal): a goal is of the first tier whose flag its registration
-    // carries. Within a level each tier opens once every goal of the one before is won (the engine's
-    // ported_career::open_goal_tiers); a tier that isn't `spendable` gives its goals' points to the won count only (the
-    // total goal points), not to the points that buy levels. A career without them has only main goals.
+    // carries. A tier's goals start locked and open when the career's flag `open_flag` is set (the source game's own
+    // scripts set it: PortedCareer_OpenGoalTier) - with `skater_param`, only the goals that are the skater's own (the
+    // goal's parameter of that name, looked up in the global struct `skater_names`, is the skater chosen's name); a goal
+    // won before stays open (the engine's ported_career::open_goal_tiers). A tier that isn't `spendable` gives its goals'
+    // points to the won count only (the total goal points), not to the points that buy levels. A career without them has
+    // only main goals.
     goal_tiers?: GoalTier[];
+    // (round PERSKATER) what the career keeps per skater, as its source game did (the engine's ported_career.h): `progress`
+    // each skater its own goals, points, rewards, cash and flags but `shared_flags`; `stats` each skater its own stats and
+    // stat points, a new one starting from `start.<skater>` (else the career's `stats`); `points_to_all` a stat point given
+    // to every skater. A career without it keeps one career for every skater.
+    per_skater?: PerSkater;
     // (round CAREERMOVES) the source game's tricks: the converter stages its scripts (careers/<scripts>/*.qb), and
     // career_tricks.ts makes the career's trick set from them - its tricks, trick lists, key maps and Edit Tricks list
     // (one global, `<id>_trick_set`, in Levels.qb with ported_careers). The engine puts the set's fields in THUG2's globals' place while the career runs
@@ -199,6 +207,18 @@ export interface GoalTier {
     flag: string;
     title: string;
     spendable: boolean;
+    open_flag: string;
+    skater_param?: string;
+    skater_names?: string;
+    source?: string;
+}
+
+export interface PerSkater {
+    progress: boolean;
+    stats: boolean;
+    points_to_all: boolean;
+    shared_flags?: string[];
+    start?: Record<string, Record<string, number>>;
     source?: string;
 }
 
@@ -268,6 +288,38 @@ const DATA_PATH = /^[A-Za-z0-9_\\]+\.qb$/;
 // (THUG2's music player: 80 tracks a playlist - the decomp's engine/audio/music_player.h kPlaylistTracks)
 const MAX_SONGS = 80;
 const SONG_PATH = /^music\\[A-Za-z0-9_]+$/;
+
+// (round PERSKATER) A career's per_skater checked: its start's skaters' stats the career's stats, 0..STAT_MAX.
+function checkPerSkater(per: PerSkater, career: Career, bad: (why: string) => void): void {
+    const whole = (v: unknown, most: number): boolean =>
+        Number.isInteger(v) && (v as number) >= 0 && (v as number) <= most;
+    for (const key of ["progress", "stats", "points_to_all"] as const)
+        if (typeof per[key] !== "boolean") bad(`per_skater.${key} isn't true or false`);
+    for (const flag of per.shared_flags ?? [])
+        if (!NAME.test(flag)) bad(`per_skater.shared_flags: "${flag}" isn't a flag`);
+    const own = new Set([...(career.stats?.names?.map((n) => n.name) ?? STAT_NAMES), "points_available"]);
+    for (const [skater, stats] of Object.entries(per.start ?? {})) {
+        if (!NAME.test(skater)) bad(`per_skater.start: "${skater}" isn't a skater name`);
+        for (const [stat, value] of Object.entries(stats)) {
+            if (!own.has(stat)) bad(`per_skater.start.${skater}.${stat} isn't one of the career's stats`);
+            if (!whole(value, stat === "points_available" ? 1000 : STAT_MAX))
+                bad(`per_skater.start.${skater}.${stat} ${String(value)} is out of range`);
+        }
+    }
+}
+
+// The career entry's per_skater (the engine's ported_career.h).
+export function perSkaterNs(per: PerSkater): string {
+    const start = Object.entries(per.start ?? {})
+        .map(
+            ([skater, stats]) =>
+                `${nsKey(skater)}={${Object.entries(stats)
+                    .map(([k, v]) => `${nsKey(k)}=${v}`)
+                    .join(" ")}}`,
+        )
+        .join(" ");
+    return `per_skater={progress=${per.progress ? 1 : 0} stats=${per.stats ? 1 : 0} points_to_all=${per.points_to_all ? 1 : 0}${per.shared_flags?.length ? ` shared_flags=[${per.shared_flags.join(" ")}]` : ""}${start ? ` start={${start}}` : ""}}`;
+}
 
 // (round SAVEIMPORT) a save_import the engine can read: names that are names, numbers that are whole, a path without
 // quotes.
@@ -389,7 +441,14 @@ function checkCareer(career: Career, file: string): void {
         if (!NAME.test(tier.flag)) bad(`goal_tiers: "${tier.flag}" isn't a goal flag`);
         if (typeof tier.title !== "string" || !tier.title) bad(`goal_tiers: ${tier.flag} has no title`);
         if (typeof tier.spendable !== "boolean") bad(`goal_tiers: ${tier.flag}'s spendable isn't true or false`);
+        if (!NAME.test(tier.open_flag))
+            bad(`goal_tiers: ${tier.flag}'s open_flag "${tier.open_flag}" isn't a flag name`);
+        if ((tier.skater_param === undefined) !== (tier.skater_names === undefined))
+            bad(`goal_tiers: ${tier.flag} has one of skater_param / skater_names without the other`);
+        for (const name of [tier.skater_param, tier.skater_names])
+            if (name !== undefined && !NAME.test(name)) bad(`goal_tiers: ${tier.flag}'s "${name}" isn't a name`);
     }
+    if (career.per_skater !== undefined) checkPerSkater(career.per_skater, career, bad);
     if (career.script_prefix !== undefined && !NAME.test(career.script_prefix))
         bad(`script_prefix "${career.script_prefix}" isn't a name prefix`);
     for (const level of career.levels) {
@@ -947,9 +1006,14 @@ export function careersGlobal(careers: readonly Career[]): string {
         // (round PROGOALS: goal_tiers - the engine reads each goal's tier from its flags, the tier's points and title)
         const tiers = career.goal_tiers?.length
             ? ` goal_tiers=[${career.goal_tiers
-                  .map((t) => `{flag=${t.flag} title=${quoted(t.title)} spendable=${t.spendable ? 1 : 0}}`)
+                  .map(
+                      (t) =>
+                          `{flag=${t.flag} title=${quoted(t.title)} spendable=${t.spendable ? 1 : 0} open_flag=${t.open_flag}${t.skater_param !== undefined ? ` skater_param=${t.skater_param} skater_names=${t.skater_names!}` : ""}}`,
+                  )
                   .join(" ")}]`
             : "";
+        // (round PERSKATER: per_skater - the engine's ported_career.h)
+        const perSkater = career.per_skater === undefined ? "" : ` ${perSkaterNs(career.per_skater)}`;
         // (round CAREERMOVES: moves - which of THUG2's moves its game had, career_moves.ts; trick_set - the global of
         // its game's tricks, career_tricks.ts)
         const moveRecords = careerMoveRecords.get(career);
@@ -991,7 +1055,7 @@ export function careersGlobal(careers: readonly Career[]): string {
         );
         const rules = ruleText ? ` ${ruleText}` : "";
         lines.push(
-            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${unlockScript}${music}${tiers}${moves}${pauseMusic}${pictures}${tricks}${cas}${skaterProfile}${saveImport}${hud}${rules} levels=[`,
+            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${unlockScript}${music}${tiers}${perSkater}${moves}${pauseMusic}${pictures}${tricks}${cas}${skaterProfile}${saveImport}${hud}${rules} levels=[`,
         );
         for (const level of career.levels) {
             const extra = [
@@ -1039,8 +1103,7 @@ export function careersGlobal(careers: readonly Career[]): string {
 // (CAREER3's R4). ported_career_goal_won (the engine, a career's goal won): the career's points - per_goal of them (THPS4:
 // one, as its CGoal::Win 0x004E6470 -> 0x004E9A10; THPS3: none) - spendable ones unless the goal's tier pays none
 // (`spendable` 0, round PROGOALS: PortedCareer_CountWonGoal - only the won count, THPS4's TOTAL GOALS).
-// ported_career_goal_tier_opened (the engine, round PROGOALS: a level's next goal tier opened - its goals unlocked):
-// "<title> UNLOCKED!", as a level opened by goals says. THUG2's own point for every won goal
+// THUG2's own point for every won goal
 // (Objective::get_prize_struct 0x00555DF0 -> GoalManager::show_goal_points 0x00557E40) is not given in a ported career
 // (the engine, round CAREER3e), so these are all it gets - then the levels it opens.
 // (round T3COMP) A level opened by goals in a career with an unlock script (Career.unlock_script - THPS3's
@@ -1406,10 +1469,6 @@ script ported_career_goal_won {
         }
         l = (<l> + 1)
     } repeat <num_levels>
-}
-script ported_career_goal_tier_opened {
-    FormatText TextName=tier_text "%t UNLOCKED!" t=<title>
-    create_panel_message id=ported_career_tier_opened text=<tier_text> time=4000
 }
 script ported_career_show_cash {
     update_goal_points_display refresh
