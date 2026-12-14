@@ -57,6 +57,28 @@ import {
     textureFolder,
     withFamilies,
 } from "./career_cas.ts";
+import {
+    BODY_SHAPE,
+    bodyShape,
+    bodyShapeNs,
+    bodyShapeScriptNs,
+    DEFAULT_MODE,
+    evalScalingMode,
+    numberOf,
+    readWeightTable,
+    type ScalingMode,
+    WEIGHT_TABLE,
+} from "./career_cas_thps3_body.ts";
+import {
+    GENERAL_ROWS,
+    type GeneralBody,
+    generalNs,
+    generalRows,
+    generalScript,
+    KEYBOARDS_SCRIPT,
+    MENUS_SCRIPT,
+    readGeneralMenus,
+} from "./career_cas_thps3_general.ts";
 import { nativeImg } from "./loading_art.ts";
 import { readPngBgra } from "./ported_career_hud.ts";
 
@@ -226,6 +248,10 @@ export function evalTarget(scripts: Scripts, name: string, params: Params, lists
             const args = statementParams(word[2]!, p);
             const lower = command.toLowerCase();
             if (lower === "verifyparam" || lower === "script_assert") continue;
+            // (round T3CAS6) a target's scaling (the female skin tones' apply_normal_mode: ResetScale, SetObjectScale)
+            // is undone: InitSkaterModel scales the model by its scaling_mode after every part's target has run
+            // (THPS3.exe 0x004B6FC0 -> 0x004B7B10 last) - the body's scaling is career_cas_thps3_body.ts'
+            if (lower === "resetscale" || lower === "setobjectscale" || lower === "applyscale") continue;
             if (lower === "foreachin") {
                 // ForEachIn <list> do=<script> params=<...>: the script run on each entry with the parameters given
                 const listName = /^\s*([A-Za-z0-9_]+)/.exec(word[2]!)?.[1];
@@ -284,6 +310,8 @@ interface Body {
     set: string; // the parts' name in the set: m, f or the optionset's own (demoness...)
     male: boolean; // frontenddesc "Male"
     exceptions: string | undefined; // exception_table
+    desc: string; // (round T3CAS6) frontenddesc
+    defaultProfile: string | undefined; // (round T3CAS6) defaultprofile: the appearance a Sex change gives
 }
 interface Category {
     name: string; // array_name
@@ -396,6 +424,11 @@ export function buildThps3CasSet(
                             .replace(/_options$/, ""),
             male: textOf(e.get("frontenddesc"))?.toLowerCase() !== "female",
             exceptions: table instanceof qb.Name ? qb.nameText(table.value, src.names) : undefined,
+            desc: textOf(e.get("frontenddesc")) ?? typeName,
+            defaultProfile: (() => {
+                const d = e.get("defaultprofile");
+                return d instanceof qb.Name ? qb.nameText(d.value, src.names) : undefined;
+            })(),
         });
     }
     // categories, in THPS3's order of adding
@@ -872,6 +905,32 @@ export function buildThps3CasSet(
     let appearances = 0;
     const bodyOf = new Map(bodies.map((b) => [b.type.toLowerCase(), b]));
     const appearanceBody = new Map<number, Body>();
+    // (round T3CAS6) body scaling: each scaling mode an appearance names (and the default) run as THPS3 runs it, and
+    // weight_table - an appearance's body_shape made from them (career_cas_thps3_body.ts)
+    const weights = readWeightTable(g(WEIGHT_TABLE));
+    if (!weights.size) leftOut.push(`${WEIGHT_TABLE}: not found (weights scale nothing)`);
+    const modes = new Map<string, ScalingMode>();
+    const modeOf = (name: string): ScalingMode => {
+        const key = name.toLowerCase();
+        let m = modes.get(key);
+        if (m === undefined) {
+            m = evalScalingMode(src.scripts, name);
+            for (const u of m.unknown) leftOut.push(`scaling mode ${name}: ${u} not run`);
+            modes.set(key, m);
+        }
+        return m;
+    };
+    modeOf(DEFAULT_MODE);
+    const shapeOf = (a: qb.Struct): string => {
+        const scaleIn = (field: string): number => {
+            const v = a.get(field);
+            return (v instanceof qb.Struct ? numberOf(v.get("scale")) : undefined) ?? 1;
+        };
+        const m = a.get("scaling_mode");
+        const mv = m instanceof qb.Struct ? m.get("value") : undefined;
+        const mode = mv instanceof qb.Name ? qb.nameText(mv.value, src.names) : DEFAULT_MODE;
+        return bodyShapeNs(bodyShape(scaleIn("height_scale"), scaleIn("weight_scale"), modeOf(mode), weights));
+    };
     for (const k of [...appearanceNames].sort((a, b) => a - b)) {
         let value = src.globals.get(k);
         let name = k;
@@ -881,7 +940,7 @@ export function buildThps3CasSet(
             value = src.globals.get(value.value);
         }
         if (!(value instanceof qb.Struct)) continue;
-        const made = appearanceText(value, bodyOf, src.names, partName, bodyPart);
+        const made = appearanceText(value, bodyOf, src.names, partName, bodyPart, shapeOf(value));
         if (made === undefined) continue;
         appearanceBody.set(k, made.body);
         fields.push([qb.nameText(k, src.names), made.text]);
@@ -901,8 +960,30 @@ export function buildThps3CasSet(
         pros = roster.length;
     }
 
+    // (round T3CAS6) the General page: THPS3's rows on a screen of the set's own (career_cas_thps3_general.ts)
+    const generalMenus = readGeneralMenus([
+        ...(src.scripts(KEYBOARDS_SCRIPT) ?? []),
+        ...(src.scripts(MENUS_SCRIPT) ?? []),
+    ]);
+    for (const m of generalMenus.values())
+        if (m.kind === "slider")
+            for (const k of ["lower", "upper"] as const) {
+                const b = m[k];
+                if (typeof b === "string") {
+                    const v = g(b);
+                    if (typeof v === "number") m[k] = v;
+                    else leftOut.push(`General page: ${b} not found`);
+                }
+            }
+    const generalMissing: string[] = [];
+    const general = generalRows(g(GENERAL_ROWS), src.names, generalMenus, generalMissing);
+    if (generalMissing.length) leftOut.push(`Edit Skater page general: ${generalMissing.join(", ")}`);
+    const generalBodies: GeneralBody[] = bodies
+        .filter((b) => b.defaultProfile !== undefined)
+        .map((b) => ({ type: b.type, desc: b.desc, appearance: b.defaultProfile! }));
+
     // Edit Skater: THPS3's pages
-    const pages = editPages(id, src, (menu) => {
+    const pages = editPages(id, src, general.length > 0, (menu) => {
         // (a row's link: a part's options menu or its colour menu)
         for (const c of categories) {
             if (c.menu === menu) return { submenu: submenu(menu), colour: false, category: c.name };
@@ -913,14 +994,20 @@ export function buildThps3CasSet(
     for (const [name, value] of pages.lists) fields.push([name, value]);
     fields.push([CATEGORIES, pages.categories]);
     leftOut.push(...pages.leftOut);
-    leftOut.push(
-        "body scaling (appearances' height_scale / weight_scale, scaling_mode, apply_kid_mode / apply_normal_mode): THUG2's",
-        "onlywith / notwith while the model is built (only the menus' only_with)",
-    );
+    leftOut.push("onlywith / notwith while the model is built (only the menus' only_with)");
 
     const global = setGlobal(id);
     // (round T3CAS5: and the pages' scripts - a pro's locked rows, THPS3's page title: editScriptsNs)
-    const ns = `${global} = {\n${fields.map(([n, v]) => `    ${nsName(n)}=${v}`).join("\n")}\n}\n${editScriptsNs(id)}`;
+    // (round T3CAS6: and the body's scaling made again on a height / weight change, the General page)
+    const ns =
+        `${global} = {\n${fields.map(([n, v]) => `    ${nsName(n)}=${v}`).join("\n")}\n}\n${editScriptsNs(id)}` +
+        bodyShapeScriptNs(id, modes, weights) +
+        (general.length
+            ? generalNs(id, general, bodyPart, generalBodies, LOCKED_ROWS, rowEnabledScript(id), {
+                  locked: TITLE_LOCKED,
+                  open: TITLE_OPEN,
+              })
+            : "");
     const meshes = [...converted.values()].filter((v) => v !== undefined).length;
     const counts: Thps3Counts = {
         bodies: bodies.length,
@@ -1117,12 +1204,15 @@ function conditionTest(
 
 // An appearance (body_type={value=male} head={desc="Tony Hawk" h s v use_default_hsv} ...) with THUG2's part names:
 // the body and board parts of its body type, each category under its set's part, desc -> desc_id.
+// (round T3CAS6) THPS3's own height_scale / weight_scale / scaling_mode kept as they are (the General page reads and sets
+// them) and `shape`, the body_shape THUG2's model build reads, made from them.
 function appearanceText(
     a: qb.Struct,
     bodies: ReadonlyMap<string, Body>,
     names: ReadonlyMap<number, string>,
     partName: (set: string, category: string) => string,
     bodyPart: string,
+    shape: string,
 ): { text: string; body: Body } | undefined {
     const bt = a.get("body_type");
     const v = bt instanceof qb.Struct ? bt.get("value") : undefined;
@@ -1134,14 +1224,21 @@ function appearanceText(
         const cat = qb.nameText(k.value, names);
         if (cat === "body_type" || !(value instanceof qb.Struct)) continue;
         const desc = textOf(value.get("desc"));
-        if (desc === undefined) continue; // (height_scale / weight_scale / scaling_mode: left out - the report)
+        if (SCALING_FIELDS.includes(cat.toLowerCase())) {
+            lines.push(`${cat}=${qb.toNs(value, names).trim()}`);
+            continue;
+        }
+        if (desc === undefined) continue;
         const rest = value.entries
             .filter(([n]) => n !== null && qb.nameText(n.value, names) !== "desc")
             .map(([n, x]) => `${qb.nameText(n!.value, names)}=${qb.toNs(x, names).trim()}`);
         lines.push(`${partName(body.set, cat)}={desc_id=${nsName(desc)}${rest.length ? ` ${rest.join(" ")}` : ""}}`);
     }
+    lines.push(`${BODY_SHAPE}=${shape}`);
     return { text: `{\n        ${lines.join("\n        ")}\n    }`, body };
 }
+// THPS3's appearance fields of the body's size (kept as they are)
+const SCALING_FIELDS: readonly string[] = ["height_scale", "weight_scale", "scaling_mode"];
 
 // master_skater_list as THUG2 reads it: profile -> default_appearance, is_male (the body type's), first_name (the display
 // name's first word), skater_family (withFamilies).
@@ -1275,6 +1372,7 @@ export function pageRow(id: string, text: string, submenu: string, colour: boole
 function editPages(
     id: string,
     src: Source,
+    general: boolean,
     linkOf: (menu: string) => { submenu: string; colour: boolean; category: string } | undefined,
 ): { lists: [string, string][]; categories: string; count: number; leftOut: string[]; locked: number } {
     const lists: [string, string][] = [];
@@ -1284,6 +1382,18 @@ function editPages(
     for (const page of PAGES) {
         const children = src.globals.get(qb.checksum(`cas_${page}_children`));
         if (!Array.isArray(children)) continue;
+        // (round T3CAS6) the General page: its own screen (generalNs)
+        if (page === "general" && general) {
+            const locks = children.filter((c) => {
+                const rowId = c instanceof qb.Struct ? c.get("id") : undefined;
+                return rowId instanceof qb.Name && LOCKED_ROWS[qb.nameText(rowId.value, src.names).toLowerCase()];
+            }).length;
+            locked += locks;
+            cats.push(
+                `{\n            text=${nsLocal("General")}\n            pad_choose_script=${generalScript(id)}\n        }`,
+            );
+            continue;
+        }
         const rows: string[] = [];
         const dropped: string[] = [];
         for (const c of children) {
