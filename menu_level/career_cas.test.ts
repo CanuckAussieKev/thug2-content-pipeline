@@ -2,7 +2,8 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
+import { checksum, RANDOM_WEIGHTS } from "thug2-level-converter-core/level_port/qb.ts";
+import { scriptsDefinedIn } from "thug2-level-converter-core/level_port/script_port.ts";
 import {
     CATEGORIES,
     callStructs,
@@ -10,7 +11,6 @@ import {
     namesInText,
     renameBoneList,
     renameShape,
-    scriptsIn,
     splitGlobals,
     textureFile,
     withFamilies,
@@ -129,12 +129,12 @@ function u32(v: number): Buffer {
     return b;
 }
 
-test("callStructs: each call's structure across its lines; scriptsIn: a game without weights reads past a Random", () => {
+test("callStructs: each call's structure across its lines; THPS4's file read without weights past a Random (core's table)", () => {
     const data = menuFile();
-    const calls = callStructs(data, checksum("menu"), checksum("add_item"), false);
+    const calls = callStructs(data, checksum("menu"), checksum("add_item"), RANDOM_WEIGHTS.thps4);
     assert.equal(calls.length, 1);
     assert.equal(calls[0]!.get("text"), "A");
-    assert.deepEqual(scriptsIn(data, false), [checksum("menu"), checksum("after")]);
+    assert.deepEqual(scriptsDefinedIn(data, "thps4"), [checksum("menu"), checksum("after")]);
 });
 
 test("categoriesMenu: the categories become the list and a loop; DONE stays", () => {

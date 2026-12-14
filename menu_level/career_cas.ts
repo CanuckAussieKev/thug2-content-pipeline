@@ -74,13 +74,11 @@ export const textureFolder = (id: string): string => `textures/${id}_cas`;
 export interface CasRig {
     install: "thps4";
     menu: { script: string; item: string };
-    weights: boolean; // its .qb's random tokens carry weights (qb.tokens)
 }
 export const CAS_RIGS: Readonly<Record<string, CasRig>> = {
     THPS4: {
         install: "thps4",
         menu: { script: "edit_skater_create_main_menu", item: "edit_skater_menu_add_item" },
-        weights: false,
     },
 };
 
@@ -147,20 +145,9 @@ const nameKey = (name: string): number => {
     return qb.checksum(name);
 };
 
-// The scripts a source .qb defines (`script <name>`), its tokens read as its game writes them: `weights`, whether its
-// random tokens carry weights (THUG1's do; THPS3's and THPS4's don't - read with them, every script after a Random in
-// the file is missed: core's scriptsDefinedIn reads with them, and found 7,097 of THPS4's 11,022 - round CAREERCAS2).
-export function scriptsIn(data: Buffer, weights: boolean): number[] {
-    const toks = [...qb.tokens(data, weights)];
-    const out: number[] = [];
-    toks.forEach(([, t], k) => {
-        const next = toks[k + 1];
-        if (t === 0x23 && next?.[1] === 0x16) out.push(next[2].readUInt32LE(0));
-    });
-    return out;
-}
-
-function readSource(folder: string, decompile: Decompile, weights: boolean): Source {
+// (its game's .qb read as that game writes them - core's scriptsDefinedIn, round RNDTOK: THPS4's random tokens carry
+// no weights)
+function readSource(folder: string, decompile: Decompile, game: qb.QbGame): Source {
     const text = new Map<number, { name: string; value: string; file: string }>();
     const scripts = new Set<number>();
     const names = new Map<number, string>();
@@ -170,7 +157,7 @@ function readSource(folder: string, decompile: Decompile, weights: boolean): Sou
         .sort();
     for (const file of files) {
         const data = fs.readFileSync(path.join(folder, file));
-        for (const s of scriptsIn(data, weights)) scripts.add(s);
+        for (const s of scriptPort.scriptsDefinedIn(data, game)) scripts.add(s);
         let parsed: qb.QbFile | undefined;
         try {
             parsed = new qb.QbFile(data, file);
@@ -256,7 +243,13 @@ export function categoriesValue(
     for (const file of fs.readdirSync(folder).sort()) {
         if (!file.toLowerCase().endsWith(".qb")) continue;
         const data = fs.readFileSync(path.join(folder, file));
-        const calls = callStructs(data, qb.checksum(rig.menu.script), qb.checksum(rig.menu.item), rig.weights, file);
+        const calls = callStructs(
+            data,
+            qb.checksum(rig.menu.script),
+            qb.checksum(rig.menu.item),
+            qb.RANDOM_WEIGHTS[rig.install],
+            file,
+        );
         if (!calls.length) continue;
         // (a value naming the menu script's own parameters - `edit_skater_menu_params=<...>`, its caller's - has no
         // value in a list: left out, as the call passes nothing when the script got nothing)
@@ -402,7 +395,7 @@ export function buildCasSet(
     rig: CasRig,
     thug2Menus: ReadonlySet<number>, // (round CAREERCAS2) the scripts of THUG2's front-end level (thug2MenuScripts)
 ): CasSet {
-    const source = readSource(folder, decompile, rig.weights);
+    const source = readSource(folder, decompile, rig.install);
     // (round CAREERCAS2) its Edit Skater categories, a root of its own
     const categories = categoriesValue(folder, rig, source.names);
     if (categories !== undefined)
@@ -573,7 +566,7 @@ export function thug2MenuScripts(game: string): Set<number> {
     const out = new Set<number>();
     if (file === null) return out;
     for (const [, data] of prx.entries(file, (n) => n.toLowerCase().endsWith(".qb")))
-        for (const s of scriptsIn(data, true)) out.add(s);
+        for (const s of scriptPort.scriptsDefinedIn(data, "thug2")) out.add(s);
     return out;
 }
 

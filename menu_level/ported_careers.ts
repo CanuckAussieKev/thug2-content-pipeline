@@ -425,7 +425,11 @@ function levelScriptNames(levels: string): Set<number> {
         if (level.isDirectory())
             for (const f of fs.readdirSync(path.join(levels, level.name)))
                 if (f.toLowerCase().endsWith(".qb"))
-                    for (const k of scriptPort.scriptsDefinedIn(fs.readFileSync(path.join(levels, level.name, f))))
+                    // (THUG2's format: the converters write THUG2's .qb)
+                    for (const k of scriptPort.scriptsDefinedIn(
+                        fs.readFileSync(path.join(levels, level.name, f)),
+                        "thug2",
+                    ))
                         out.add(k);
     return out;
 }
