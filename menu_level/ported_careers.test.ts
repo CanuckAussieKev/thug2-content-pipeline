@@ -809,7 +809,7 @@ test("cash unlock: a level bought with the career's cash (round C4CASHLVL)", () 
     );
     assert.match(
         levels,
-        /script ported_career_menu_row \{[\s\S]*?if \(<action> = appearance\) \{\n {8}ported_career_cas_open/,
+        /script ported_career_menu_row \{[\s\S]*?if ChecksumEquals a=<action> b=appearance \{\n {8}ported_career_cas_open/,
     );
     assert.match(levels, /script ported_career_cash_levels \{[\s\S]*?pad_choose_script=ported_career_cash_buy/);
     // (round CAREERLAYOUT: items carry the level's name alone - the totals, goals, locks and costs are drawn from the data)
@@ -1066,7 +1066,7 @@ test("the career list: a row's place comes back with the list, stats opens the c
         text,
         /focus_data = \{child_id=<focus>\}[\s\S]*roundbar_menu_finish build_pause_parts=0 data=<focus_data>/,
     );
-    assert.match(text, /if \(<action> = stats\) \{[\s\S]*?create_classic_stats_menu/);
+    assert.match(text, /if ChecksumEquals a=<action> b=stats \{[\s\S]*?create_classic_stats_menu/);
     assert.match(
         text,
         /script ported_career_cas_stats \{\n\s+ported_career_cas_leave\n\s+change ported_career_cas_stats_open=1\n\s+create_classic_stats_menu/,

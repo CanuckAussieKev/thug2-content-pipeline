@@ -25,11 +25,29 @@
 //   (as thps4_skater's). The hips and the board carry the clips' movement, as THPS4's (thps4_skater/convert.ts CARRIED).
 
 import * as fs from "node:fs";
+import * as path from "node:path";
 import { FormatError } from "thug2-level-converter-core/level_port/binio.ts";
-import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
+import { checksum, QbFile, rstripNul, type Statement } from "thug2-level-converter-core/level_port/qb.ts";
 import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
+import * as thps3Peds from "thug2-thps3-level-converter/thps3_levels/thps3_peds.ts";
 import * as skin from "thug2-thps3-level-converter/thps3_levels/thps3_skin.ts";
-import { readThug2Skeleton, SHOULDER_FRACTION, thug2Skeleton } from "../thps4_skater/convert.ts";
+import {
+    readThug2Skeleton,
+    SHOULDER_FRACTION,
+    skaterProportions,
+    thug2Skeleton,
+    toAnim,
+} from "../thps4_skater/convert.ts";
+import {
+    animRoot,
+    descText,
+    loadScriptName,
+    NAMED_AS,
+    type OwnSkater,
+    skeletonName,
+    thug2ClipsOnto,
+    writeSkeletonIds,
+} from "../thps4_skater/own_skeleton.ts";
 import { type BoneMap, type Carry, type Clip, checkHierarchy, Retarget, type Skeleton } from "./retarget.ts";
 
 export const MODEL = ["Models", "skater_m", "skater_m.skn"] as const;
@@ -165,6 +183,7 @@ export function rig(
 ): {
     unreadable(row: { file: string }): string | undefined;
     build(rows: readonly { file: string; desc: string }[]): { clips: Clip[]; retarget: Retarget };
+    own(id: string, rows: readonly { file: string; desc: string }[]): OwnSkater;
 } {
     const data = findCaseless(thps3, "Data");
     if (data === null) throw new FormatError(`${thps3}: no Data folder`);
@@ -189,5 +208,222 @@ export function rig(
             const target = thug2Skeleton(readThug2Skeleton(thug2));
             return { clips, retarget: new Retarget(skeleton, target, thps3Map(skeleton, target)) };
         },
+        // (round T3CAS8) the career's skater on THPS3's own skeleton (buildOwnSkater)
+        own: (id, rows) => buildOwnSkater(id, data, thug2, rows),
+    };
+}
+
+// --- (round T3CAS8) the career's skater on THPS3's own skeleton ------------------------------------------------------
+// As round T4CAS3 put THPS4's career skater on THPS4's skeleton (thps4_skater/own_skeleton.ts), the user's rule - the
+// career's own game's skater, models and animations:
+//   - the skeleton: THPS3's skater rig as above (thps3Skeleton: the made root - the skin's root frame's quarter turn, at
+//     the ground - and skater_m.skn's 29 bones in its bind pose, the pose THPS3's Create-a-Skater parts are modelled
+//     in), written as THUG2's .ske.xbx under the career's name (`<id>_skater`). Its bones' names: THUG2's skater bone
+//     of the same role where BONES maps one (bone_head, the wrists, the hips... - the engine's and THUG2's scripts'
+//     lookups by name; the made root Control_Root), the board's wheels THUG2's trucks (own_skeleton.ts NAMED_AS - the
+//     user's decision for THPS4's same-named wheels), every other bone THPS3's own (dummy_scale - its hips' root);
+//     mirror bones as THPS3's people's (thps3_peds.ts mirrors);
+//   - THPS3's clips: every clip of its skater set (ANIM_SET and the sets it calls, Data\Scripts' LoadAnim rows) and the
+//     career's, as THPS3 keyed them (thps3Clip - the made root held at its rest), under their own names;
+//   - THUG2's skater clips THPS3's set has no clip of the name of: retargeted onto THPS3's skeleton (THUG2 -> THPS3 by
+//     BONES read the other way - own_skeleton.ts thug2ClipsOnto), onto the skater's proportions (the clips' bone offsets
+//     - convert.ts skaterProportions);
+//   - one load script, `load_<id>_skater` (the CAS set's skater_asset_info names it and the skeleton).
+// The Create-a-Skater parts are THPS3's skins as the THPS3 converter makes them for this rig (thps3_peds.convertCasPart:
+// THPS3's bone numbers, the model turned and raised as bone 0 - the made root's turn), each bone number one on for the
+// made root (menu_level/career_cas_thps3.ts) - no rebind.
+
+// THPS3's skater bones by number (skater_m.skn's HAnim ids are these names' checksums, in this order - checked against
+// the file, round T3CAS6): its scaling (ApplyScale / weight_table) names bones so.
+export const BONE_NAMES: readonly string[] = [
+    "dummy_scale",
+    "pelvis",
+    "left_hip",
+    "left_knee",
+    "left_ankle",
+    "left_toes",
+    "stomach",
+    "chest",
+    "neck",
+    "head",
+    "right_collar",
+    "right_shoulder",
+    "right_elbow",
+    "right_forearm",
+    "right_wrist",
+    "right_fingers",
+    "left_collar",
+    "left_shoulder",
+    "left_elbow",
+    "left_forearm",
+    "left_wrist",
+    "left_fingers",
+    "right_hip",
+    "right_knee",
+    "right_ankle",
+    "right_toes",
+    "burnq_board",
+    "burnq_front_wheel",
+    "burnq_back_wheel",
+];
+
+// A THPS3 skater bone's name on the career's skeleton (by its number): THUG2's bone of its role, else its own.
+export function ownBoneName(bone: number): string {
+    for (const [to, from] of Object.entries(BONES)) if (from === bone) return to;
+    const own = BONE_NAMES[bone];
+    if (own === undefined) throw new FormatError(`THPS3's skater has no bone ${bone}`);
+    for (const [to, from] of Object.entries(NAMED_AS)) if (from === own) return to;
+    return own;
+}
+
+// The skeleton's bone names, in its order: the made root's (ROOT_BONE), then the skin's bones'.
+export const ownBoneNames = (): string[] => [ROOT_BONE, ...BONE_NAMES.map((_, b) => ownBoneName(b))];
+
+// A clip on THPS3's skeleton: the made root keyed at its rest (at the start and the end - the clip holds it there).
+export function ownClip(anim: skin.Ska, height: number): Clip {
+    const clip = thps3Clip(anim, height);
+    const end = anim.duration * FPS;
+    clip.rotations[0] = [
+        { time: 0, q: ROOT },
+        { time: end, q: ROOT },
+    ];
+    clip.translations[0] = [
+        { time: 0, t: [0, 0, 0] },
+        { time: end, t: [0, 0, 0] },
+    ];
+    return clip;
+}
+
+// The LoadAnim rows of THPS3's skater set (ANIM_SET and the animload_ scripts it calls) in Data\Scripts' .qb files.
+export function skaterSetRows(data: string): { desc: string; file: string }[] {
+    const dir = findCaseless(data, "Scripts");
+    if (dir === null) throw new FormatError("THPS3: no Data\\Scripts");
+    const scripts = new Map<number, { file: QbFile; lines: Statement[] }>();
+    for (const n of fs.readdirSync(dir).sort()) {
+        if (!/^skater_m.*\.qb$/i.test(n)) continue;
+        const file = new QbFile(fs.readFileSync(path.join(dir, n)), n);
+        for (const [k, lines] of file.scripts) scripts.set(k, { file, lines });
+    }
+    const rows: { desc: string; file: string }[] = [];
+    const seen = new Set<number>();
+    const named = (file: QbFile, k: number): string => file.names.get(k) ?? "";
+    const visit = (script: number): void => {
+        if (seen.has(script)) return;
+        seen.add(script);
+        const s = scripts.get(script);
+        if (s === undefined) return;
+        for (const line of s.lines) {
+            const first = line[0];
+            if (first?.[0] === 0x16 && line.length === 1) {
+                const called = first[1].readUInt32LE(0);
+                if (/^animload_/i.test(named(s.file, called))) visit(called);
+                continue;
+            }
+            let file = "";
+            let desc = "";
+            for (let i = 0; i + 2 < line.length; i++) {
+                const [t, p] = line[i]!;
+                if (t !== 0x16 || line[i + 1]![0] !== 0x07) continue;
+                const [vt, vp] = line[i + 2]!;
+                const key = p.readUInt32LE(0);
+                if (key === checksum("name") && vt === 0x1b) file = rstripNul(vp).toString("latin1");
+                if (key === checksum("descChecksum") && vt === 0x16) desc = named(s.file, vp.readUInt32LE(0));
+            }
+            if (file && desc) rows.push({ desc, file });
+        }
+    };
+    visit(checksum(ANIM_SET));
+    return rows;
+}
+
+// The career `id`'s skater on THPS3's skeleton: THPS3's Data folder, THUG2's game folder (packed), and the career's
+// clips (`rows`: its tricks' - with the skater set's, each name once).
+export function buildOwnSkater(
+    id: string,
+    data: string,
+    thug2: string,
+    rows: readonly { file: string; desc: string }[],
+): OwnSkater {
+    const model = readModel(data);
+    const { skeleton: bind, height } = thps3Skeleton(model);
+    const names = ownBoneNames();
+    const ids = names.map(checksum);
+    const mirrors = [-1, ...thps3Peds.mirrors(model.bones).map((m) => (m < 0 ? -1 : m + 1))];
+    const files = new Map<string, Buffer>();
+    const skeleton = skeletonName(id);
+    files.set(`skeletons/${skeleton}.ske.xbx`, writeSkeletonIds(ids, bind.parents, mirrors, bind.rest));
+
+    // THPS3's own clips
+    const root = animRoot(id);
+    const loads: string[] = [];
+    const thps3Unread: string[] = [];
+    const have = new Set<number>();
+    const clips: Clip[] = [];
+    const ourFile = (sub: string, file: string): string =>
+        `${root}\\${sub}${file.replaceAll("/", "\\").replace(/^anims\\/i, "")}`;
+    const all = [...skaterSetRows(data), ...rows];
+    for (const row of all) {
+        if (have.has(checksum(row.desc))) continue;
+        let clip: Clip;
+        try {
+            clip = ownClip(readClipFile(data, row.file), height);
+        } catch (e) {
+            if (!(e instanceof Error && e.name === "FormatError")) throw e;
+            thps3Unread.push(`${row.desc}: ${e.message}`);
+            continue;
+        }
+        clips.push(clip);
+        const ours = ourFile("", row.file);
+        files.set(`${ours.replaceAll("\\", "/")}.xbx`, toAnim(clip, row.file));
+        loads.push(`    LoadAnim name="${ours.replaceAll("\\", "\\\\")}" descChecksum=${descText(row.desc)}\n`);
+        have.add(checksum(row.desc));
+    }
+    const thps3Count = loads.length;
+
+    // THUG2's clips THPS3's set hasn't, retargeted onto THPS3's skeleton (the skater's proportions)
+    const target: Skeleton = { ids: [...ids], parents: [...bind.parents], rest: bind.rest.map((r) => ({ ...r })) };
+    skaterProportions(target, clips);
+    const byName: Record<string, string> = {};
+    for (const [to, from] of Object.entries(BONES)) if (typeof from === "number") byName[to] = to;
+    byName[ROOT_BONE] = ROOT_BONE;
+    const onto = thug2ClipsOnto(thug2, target, byName, CARRIED, "THPS3", have, (file) => ourFile("THUG2\\", file));
+    for (const [k, v] of onto.files) files.set(k, v);
+    loads.push(...onto.loads);
+    const script = loadScriptName(id);
+    const ns =
+        `script ${script} {\n    LoadSkeleton name="skeletons/${skeleton}.ske" ${skeleton}\n` +
+        `    SetReferenceChecksum ${skeleton}\n${loads.join("")}    SetReferenceChecksum 0\n}\n`;
+    const bytes = [...files.values()].reduce((a, b) => a + b.length, 0);
+    const byOwn = new Map(BONE_NAMES.map((n, b) => [n, ownBoneName(b)] as const));
+    return {
+        skeleton,
+        script,
+        ns,
+        files,
+        sourceIds: ids,
+        boneName: (bone) => byOwn.get(bone.toLowerCase()) ?? bone,
+        counts: {
+            thps4: thps3Count,
+            thps4Unread: thps3Unread,
+            thug2: onto.retargeted,
+            thug2Shadowed: onto.shadowed,
+            thug2Unread: onto.thug2Unread,
+            bytes,
+            worst: onto.worst,
+            mean: onto.mean,
+            errors: onto.errors,
+        },
+        report: [
+            `its skater on THPS3's own skeleton ${skeleton} (${ids.length} bones, ` +
+                `${names.filter((n, b) => b === 0 || n !== BONE_NAMES[b - 1]).length} named as THUG2's): ` +
+                `${thps3Count} of THPS3's clips as they are` +
+                (thps3Unread.length ? ` (not readable: ${thps3Unread.join("; ")})` : "") +
+                `, ${onto.retargeted} of THUG2's retargeted onto it (pose error mean ${onto.mean.toFixed(2)} degrees, ` +
+                `worst ${onto.worst.toFixed(2)}; ${onto.shadowed} THUG2 names THPS3's clip plays)` +
+                (onto.thug2Unread.length
+                    ? `, THUG2's not converted: ${onto.thug2Unread.length} (${onto.thug2Unread.join("; ")})`
+                    : "") +
+                `, ${(bytes / 1048576).toFixed(1)} MB`,
+        ],
     };
 }

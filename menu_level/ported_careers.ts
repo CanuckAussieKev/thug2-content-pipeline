@@ -23,7 +23,14 @@ import * as thps3Messages from "thug2-thps3-level-converter/thps3_levels/thps3_c
 import { type BuiltAnims, buildAnims, loadScript, SKATER_RIGS, writeAnims } from "./career_anims.ts";
 import { buildCasSet, CAS_RIGS, type CasSet, type Decompile, thug2MenuScripts, writeCasFiles } from "./career_cas.ts";
 import { buildThps3CasSet } from "./career_cas_thps3.ts";
-import { careerMenuRows, RUNS as MENU_RUNS, type MenuRow, menuReport, menuRowsNs } from "./career_menu.ts";
+import {
+    careerMenuRows,
+    careerPracticeLevel,
+    RUNS as MENU_RUNS,
+    type MenuRow,
+    menuReport,
+    menuRowsNs,
+} from "./career_menu.ts";
 import {
     auditStarts,
     careerMoves,
@@ -715,6 +722,10 @@ export function addMoves(
 const careerCas = new WeakMap<Career, CasSet>();
 // (round T3CAS4) each career's own menu rows (addCas)
 const careerMenu = new WeakMap<Career, MenuRow[]>();
+// (round T3CAS8) each career's practice level - the load script of the converted level its menu's Practice skates
+// (career_menu.ts careerPracticeLevel: THPS4's front-end level, the skate shop; THPS4's own load script of a level is
+// Load_<its folder> - the thps4 converter's levels.json `folder`)
+const careerPractice = new WeakMap<Career, string>();
 
 // (round CAREERCAS) The careers' Create-a-Skater sets (career_cas.ts): a career whose game has a CAS rig (CAS_RIGS), is
 // installed and has its tricks' clips (the rig they're retargeted with re-skins its parts) gets its game's parts, pros
@@ -737,6 +748,26 @@ export function addCas(
             careerMenu.set(career, rows);
             report.push(`career ${career.id}: its menu's rows - ${menuReport(rows)}`);
         }
+        if (rows?.some((r) => r.action === "practice")) {
+            const source = careerPracticeLevel(
+                career.game,
+                path.join(careerFolder.get(career) ?? "", career.trick_set.scripts),
+            );
+            const entry =
+                source === undefined
+                    ? undefined
+                    : portedLevels
+                          .loadManifest(game)
+                          ?.levels.find(
+                              (e) =>
+                                  e.game?.toUpperCase() === career.game.toUpperCase() &&
+                                  `load_${e.folder ?? e.level}`.toLowerCase() === source.toLowerCase(),
+                          );
+            if (entry !== undefined) careerPractice.set(career, `Load_${portedLevels.loadOf(entry)}`);
+            report.push(
+                `career ${career.id}: its Practice - ${entry === undefined ? `no converted level of ${source ?? "its game's front end"}: not run` : `${source}, the converted level Load_${portedLevels.loadOf(entry)}`}`,
+            );
+        }
         const rigOf = CAS_RIGS[career.game.toUpperCase()];
         const install = rigOf === undefined ? undefined : installs[rigOf.install];
         const tricks = careerTricks.get(career);
@@ -756,16 +787,16 @@ export function addCas(
             continue;
         }
         const scripts = path.join(careerFolder.get(career) ?? "", career.trick_set.scripts);
-        // (round T3CAS2: THPS3's CAS translated - career_cas_thps3.ts; its parts re-skinned by the clips' rig)
-        if (rigOf.translate && !("retarget" in skin)) {
+        // (round T3CAS2: THPS3's CAS translated - career_cas_thps3.ts; round T3CAS8: its parts on THPS3's own skeleton)
+        if (rigOf.translate && !("own" in skin)) {
             report.push(
-                `career ${career.id}: its Create-a-Skater: THUG2's (THPS3's translated CAS needs the clips' rig)`,
+                `career ${career.id}: its Create-a-Skater: THUG2's (THPS3's translated CAS needs its own skeleton)`,
             );
             continue;
         }
         const set =
-            rigOf.translate && "retarget" in skin
-                ? buildThps3CasSet(career.id, scripts, install, skin.retarget, decompile)
+            rigOf.translate && "own" in skin
+                ? buildThps3CasSet(career.id, scripts, install, skin.own, decompile)
                 : buildCasSet(
                       career.id,
                       scripts,
@@ -1156,6 +1187,8 @@ export function careersGlobal(careers: readonly Career[]): string {
         // (round T3CAS4: menu - its game's own career menu rows, career_menu.ts; newfe_ported_career_menu adds them)
         const menuRows = careerMenu.get(career);
         const menu = menuRows?.length ? ` ${menuRowsNs(menuRows)}` : "";
+        const practiceLevel = careerPractice.get(career);
+        const practice = practiceLevel === undefined ? "" : ` practice=${practiceLevel}`;
         const skaterProfile = skaterProfileText(career.skater_profile);
         const saveImport = saveImportText(career.save_import); // (round SAVEIMPORT)
         // (round THPS3PAUSE: the pause menu's lists - the source game's items, career_pause.ts)
@@ -1185,7 +1218,7 @@ export function careersGlobal(careers: readonly Career[]): string {
         );
         const rules = ruleText ? ` ${ruleText}` : "";
         lines.push(
-            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${unlockScript}${music}${tiers}${perSkater}${moves}${pauseMusic}${pictures}${tricks}${cas}${menu}${skaterProfile}${saveImport}${hud}${rules} levels=[`,
+            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${unlockScript}${music}${tiers}${perSkater}${moves}${pauseMusic}${pictures}${tricks}${cas}${menu}${practice}${skaterProfile}${saveImport}${hud}${rules} levels=[`,
         );
         for (const level of career.levels) {
             const extra = [
@@ -1245,7 +1278,8 @@ export function careersGlobal(careers: readonly Career[]): string {
 // The career's level list (newfe_ported_career_menu career=<id> [back=<script>]: open levels to play, locked ones with
 // their price; Back runs `back`, the front end's CAREER menu unless given) is here too, not with the front end's
 // scripts: the pause menus open it in a level (ported_career_change_level_menu - addToLevelSelect).
-// ported_career_level_allowed: whether a level may be loaded in the active career (one of its levels, or the main menu).
+// ported_career_level_allowed: whether a level may be loaded in the active career (one of its levels, its practice
+// level - round T3CAS8 - or the main menu).
 // ported_career_comp_results (round C3COMP; goal_competition.qb's goal_comp_show_results in a ported career -
 // a goal with its own final results - comp_steps' end_<place>, round COMPS - runs them in place of all this, then the
 // same actions -
@@ -1285,13 +1319,21 @@ export function careersGlobal(careers: readonly Career[]): string {
 // career menu rows (the careers entry's menu) - a row the port runs (MENU_RUNS) opens THUG2's screen of its job over the
 // career's own data (ported_career_menu_row: appearance - Create-a-Skater's pages on the career's skater; tricks - Edit
 // Tricks; skater - the skater select over the career's roster; progress - its GAME PROGRESS), the others shown, not
-// focusable. The screen opened comes back to the career's list (ported_career_menu_reopen, saving the career - its
+// focusable (round T3CAS8: an action is tested by ChecksumEquals - in an expression a bare name that is also a global
+// - board - stands for the global's value, so (<action> = board) was never true). The screen opened comes back to the career's list (ported_career_menu_reopen, saving the career - its
 // profile holds the skater chosen, its looks and bindings): each screen's way back to THUG2's skate shop menu goes to
 // the career's while ported_career_menu_open is set (skateshop.qb launch_ss_menu, mainmenu_cas.qb edit_skater_menu_exit,
 // the progress screen's exit - addCareerMenuReturns), as the career's list is its game's skate shop menu.
 const MENU_RUN_TESTS = [...MENU_RUNS]
     .filter((a) => a !== "divider")
-    .map((a) => `            if (<action> = ${a}) {\n                runs = 1\n            }\n`)
+    .map((a) =>
+        a === "practice"
+            ? // (round T3CAS8: a career with a practice level - careerPractice)
+              `            if ChecksumEquals a=<action> b=${a} {\n                ported_career_index career=<career>\n` +
+              `                if StructureContains structure=(ported_careers [<index>]) practice {\n` +
+              `                    runs = 1\n                }\n            }\n`
+            : `            if ChecksumEquals a=<action> b=${a} {\n                runs = 1\n            }\n`,
+    )
     .join("");
 const LEVEL_SCRIPTS = `script ported_career_index {
     GetArraySize ported_careers
@@ -1710,7 +1752,7 @@ script ported_career_menu_rows {
     while {
         row = (<rows> [<r>])
         action = (<row>.action)
-        if (<action> = divider) {
+        if ChecksumEquals a=<action> b=divider {
             add_roundbar_menu_item text="" not_focusable
         } else {
             runs = 0
@@ -1732,33 +1774,47 @@ script ported_career_menu_row {
     if ObjectExists id=current_menu_anchor {
         DestroyScreenElement id=current_menu_anchor
     }
-    if (<action> = appearance) {
+    if ChecksumEquals a=<action> b=appearance {
         ported_career_cas_open
         return
     }
-    if (<action> = tricks) {
+    if ChecksumEquals a=<action> b=tricks {
         create_edit_tricks_menu from_ss_menu
         return
     }
-    if (<action> = skater) {
+    if ChecksumEquals a=<action> b=skater {
         launch_select_skater_menu callback=ported_career_menu_reopen
         return
     }
-    if (<action> = progress) {
+    if ChecksumEquals a=<action> b=progress {
         ported_career_progress_menu_create
         return
     }
-    if (<action> = cash) {
+    if ChecksumEquals a=<action> b=cash {
         ported_career_shop
         return
     }
-    if (<action> = stats) {
+    if ChecksumEquals a=<action> b=stats {
         ported_career_index career=<career>
         if StructureContains structure=(ported_careers [<index>]) stats {
             create_classic_stats_menu
         } else {
             create_stats_menu
         }
+        return
+    }
+    // (round T3CAS8: Change Board - Create-a-Skater's Deck page, its rows the set's - THPS3's boardshop, career_cas_thps3.ts
+    // BOARDSHOP - back to the career's list; THPS3's boardshop is a screen of its own, no page tabs: the tabs' anchor made
+    // (Create-a-Skater's skater and camera seen through the menus) and the tabs put away)
+    if ChecksumEquals a=<action> b=board {
+        ported_career_board_open
+        return
+    }
+    // (round T3CAS8: Practice - its game's practice level skated, as THPS4's start_practice_run did in its skate shop)
+    if ChecksumEquals a=<action> b=practice {
+        change ported_career_menu_open=0
+        ported_career_index career=<career>
+        ported_career_play level=(ported_careers [<index>].practice)
         return
     }
     ported_career_menu_reopen
@@ -1784,6 +1840,19 @@ script ported_career_cas_open {
     change main_menu_jump_to_cas=1
     change current_cas_category=0
     create_edit_skater_menu came_from_main_menu
+}
+script ported_career_board_open {
+    GoalManager_HidePoints
+    GoalManager_HideGoalPoints
+    select_skater_get_current_skater_name
+    load_pro_skater profile=0 skater=0 name=<current_skater>
+    load_skater_stickers_to_main_memory
+    skater:add_skater_to_world
+    init_cas_skater_and_cam
+    build_cas_category_menu
+    hide_cas_category_menu
+    change main_menu_jump_to_cas=1
+    edit_skater_create_options_menu options_array=edit_skater_deck_options cam_anim=Deck show_deck pad_back_script=ported_career_cas_close
 }
 script ported_career_cas_close {
     ported_career_cas_leave
@@ -2411,6 +2480,15 @@ script ported_career_stats_item {
 script ported_career_level_allowed {
     if (<level> = Load_MainMenu) {
         return allowed=1
+    }
+    // (round T3CAS8: the career's practice level - its menu's Practice)
+    ported_career_active_index
+    if GotParam index {
+        if StructureContains structure=(ported_careers [<index>]) practice {
+            if ((ported_careers [<index>].practice) = <level>) {
+                return allowed=1
+            }
+        }
     }
     ported_career_level load_script=<level>
     if GotParam level_info {
