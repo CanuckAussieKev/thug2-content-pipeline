@@ -3,7 +3,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
-import { namesInText, renameBoneList, renameShape, splitGlobals, textureFile, withFamilies } from "./career_cas.ts";
+import {
+    CATEGORIES,
+    callStructs,
+    categoriesMenu,
+    namesInText,
+    renameBoneList,
+    renameShape,
+    scriptsIn,
+    splitGlobals,
+    textureFile,
+    withFamilies,
+} from "./career_cas.ts";
 
 test("splitGlobals: each top-level global's text; scripts and the checksum list end one", () => {
     const text = [
@@ -82,4 +93,86 @@ test("textureFile: the exact file, or the one the disc cut to 30 characters", ()
     assert.equal(textureFile(entries, "CS_DM_Tat_Head_Chest_06"), "CS_DM_Tat_Head_Chest_06img.da");
     assert.equal(textureFile(entries, "CS_JB_F_shirt_buttondwn_camo"), "CS_JB_F_shirt_buttondwn_camo.i");
     assert.equal(textureFile(entries, "NS_Head_Aaron"), undefined);
+});
+
+// (round CAREERCAS2) a THPS-format file: `script menu` calling `add_item {text="A" ... }` over two lines, then a Random
+// (no weights: THPS4's) and `script after`.
+function menuFile(): Buffer {
+    const name = (n: string): Buffer => Buffer.concat([Buffer.from([0x16]), u32(checksum(n))]);
+    const str = (t: string): Buffer => Buffer.concat([Buffer.from([0x1b]), u32(t.length + 1), Buffer.from(`${t}\0`)]);
+    return Buffer.concat([
+        Buffer.from([0x23]),
+        name("menu"),
+        Buffer.from([0x01]),
+        name("add_item"),
+        Buffer.from([0x03]),
+        name("text"),
+        Buffer.from([0x07]),
+        str("A"),
+        Buffer.from([0x01]),
+        name("pad_choose_script"),
+        Buffer.from([0x07]),
+        name("go"),
+        Buffer.from([0x04, 0x01]),
+        // Random(1) with one offset, THPS4's: count then offsets
+        Buffer.from([0x2f]),
+        u32(1),
+        u32(0),
+        Buffer.from([0x01, 0x24, 0x23]),
+        name("after"),
+        Buffer.from([0x01, 0x24, 0x00]),
+    ]);
+}
+function u32(v: number): Buffer {
+    const b = Buffer.alloc(4);
+    b.writeUInt32LE(v >>> 0);
+    return b;
+}
+
+test("callStructs: each call's structure across its lines; scriptsIn: a game without weights reads past a Random", () => {
+    const data = menuFile();
+    const calls = callStructs(data, checksum("menu"), checksum("add_item"), false);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]!.get("text"), "A");
+    assert.deepEqual(scriptsIn(data, false), [checksum("menu"), checksum("after")]);
+});
+
+test("categoriesMenu: the categories become the list and a loop; DONE stays", () => {
+    const text = [
+        "script create_edit_skater_menu {",
+        "    SetScreenElementProps {",
+        "    } ",
+        "    add_roundbar_menu_item {",
+        '        text="HEAD OPTIONS" ',
+        "        id=cas_head_options ",
+        "        pad_choose_script=edit_skater_create_options_menu ",
+        "        pad_choose_params={category=1 options_array=edit_skater_head_options} ",
+        "        index=1 ",
+        "    } ",
+        "    RemoveParameter not_focusable ",
+        "    check_if_group_editable group=scaling_options ",
+        "    if (<is_enabled> = 0) {",
+        "        <not_focusable> = not_focusable ",
+        "    } ",
+        "    add_roundbar_menu_item {",
+        '        text="SCALE OPTIONS" ',
+        "        pad_choose_script=create_scale_options_menu ",
+        "        <not_focusable> ",
+        "    } ",
+        "    add_roundbar_menu_item {",
+        '        text="DONE" ',
+        "        index=10 ",
+        "    } ",
+        "} ",
+        "script edit_skater_menu_exit {",
+        "} ",
+        "__register_checksums__ a",
+    ].join("\n");
+    const out = categoriesMenu(text);
+    assert.equal(out.categories, 2);
+    assert.match(out.text, new RegExp(`GetArraySize ${CATEGORIES}`));
+    assert.match(out.text, /text="DONE"/);
+    assert.doesNotMatch(out.text, /text="HEAD OPTIONS" \n/);
+    assert.match(out.text, /is_enabled_script=check_if_group_editable\n\s*is_enabled_params=\{group=scaling_options\}/);
+    assert.ok(out.text.indexOf(`${CATEGORIES} = [`) < out.text.indexOf("__register_checksums__"));
 });

@@ -74,6 +74,7 @@ import * as thps4SkaterInstall from "../thps4_skater/install.ts"; // (THPS4's lu
 import * as thug2NoHide from "../thug2_levels/nohide.ts"; // (no proximity hiding in THUG2's levels: round NOHIDE)
 import * as thug2Levels from "../thug2_levels/thugpro_apply.ts"; // (THUGPRO's changes to THUG2's levels: TP-42)
 import * as artPicksFile from "./art_picks.ts"; // (the user's decided pictures and the shared placeholder)
+import * as careerCasMenu from "./career_cas.ts"; // (round CAREERCAS2: Edit Skater's categories as a list)
 import * as careerComplete from "./career_complete.ts"; // (GAME OPTIONS' CREATE 100% CAS)
 import { reEscape } from "./career_complete.ts";
 import * as careerMenus from "./career_menus.ts"; // (YOUR OPTIONS scoped to the active career)
@@ -1445,6 +1446,18 @@ async function main(): Promise<number> {
         }
         // Always: GAME OPTIONS' CREATE 100% CAS (the game's [features] create_100_cas decides whether it shows).
         addCreate100Cas(decompile, write, pre, levels);
+        // Always (round CAREERCAS2): Edit Skater's categories read from the list edit_skater_categories - THUG2's own,
+        // made from its menu script; a ported career's Create-a-Skater set puts its game's list there (career_cas.ts).
+        {
+            const cas = careerCasMenu.categoriesMenu(
+                decompile(
+                    prxFile(path.join(pre, "mainmenu_scripts.prx"), careerCasMenu.CAS_MENU_QB),
+                    "mainmenu_cas.qb",
+                ),
+            );
+            write(cas.text, careerCasMenu.CAS_MENU_QB);
+            print(`Edit Skater: THUG2's ${cas.categories} categories made the list ${careerCasMenu.CATEGORIES}`);
+        }
         // Always: THUGPRO's host flags and the scripts its hosts run on their players' games (thugpro_net.ts, TP-R17) -
         // its tag scoring, host rules, auto-server messages - and our host's Scoring option.
         for (const [file, edit] of thugproNet.EDITS)

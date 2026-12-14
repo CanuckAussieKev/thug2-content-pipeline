@@ -19,7 +19,7 @@ import * as portedLevels from "thug2-level-converter-core/level_port/ported_leve
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { exitWith } from "thug2-level-converter-core/lib/cli.ts";
 import { type BuiltAnims, buildAnims, loadScript, SKATER_RIGS, writeAnims } from "./career_anims.ts";
-import { buildCasSet, CAS_RIGS, type CasSet, type Decompile, writeCasFiles } from "./career_cas.ts";
+import { buildCasSet, CAS_RIGS, type CasSet, type Decompile, thug2MenuScripts, writeCasFiles } from "./career_cas.ts";
 import {
     auditStarts,
     careerMoves,
@@ -550,6 +550,7 @@ export function addCas(
     installs: Readonly<Partial<Record<string, string>>> = {},
 ): string[] {
     const report: string[] = [];
+    const menus = thug2MenuScripts(game);
     for (const career of careers) {
         if (career.trick_set === undefined) continue;
         const rigOf = CAS_RIGS[career.game.toUpperCase()];
@@ -572,6 +573,8 @@ export function addCas(
             decompile,
             compileScripts,
             new Set(tricks?.fields.keys() ?? []),
+            rigOf,
+            menus,
         );
         careerCas.set(career, set);
         report.push(`career ${career.id}: its Create-a-Skater - ${set.report.join("; ")}`);

@@ -30,6 +30,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import * as thug2Col from "thug2-level-converter-core/level_port/thug2_col.ts";
@@ -45,18 +46,42 @@ import { nativeCashPanel } from "./ported_career_hud.ts";
 
 // The roots of a career's CAS set: the source game's globals THUG2's CAS reads by these names.
 export const ROOTS: readonly string[] = ["master_editable_list", "master_scaling_list", "master_skater_list"];
-// (THPS4's Edit Skater menus - edit_skater_head_options... with their submenus, skateshop.qb - are left out: THUG2's
-// are front-end level globals (mainmenu_cas.qb, loaded again with the menus, over any installed global of the name) and
-// its menu scripts read them in THUG2's own shape. THUG2's menus list the set's parts - each category's choices are
-// its game's; which categories the menu has is a question for the user - round CAREERCAS's record.)
+
+// (round CAREERCAS2) Edit Skater's categories. THUG2's top level (mainmenu_cas.qb create_edit_skater_menu) adds its
+// seven categories one call each; the overlay's copy (categoriesMenu below) adds them from the list
+// `edit_skater_categories` instead - THUG2's own seven, made from those calls, so THUG2's menu is as it was. A career's
+// set has its game's list under that name: the source game's top-level menu script's calls of its item command, each
+// call's category fields (CATEGORY_KEYS) - THPS4's nine (Information, Head, Torso, Leg, Tattoo, Scale, Pad, Board,
+// Secret Gear), their option lists (edit_skater_head_options... - the same shape as THUG2's: text, submenu, the
+// visible / enabled scripts) and the scripts they name following through the closure as any root's names do.
+export const CATEGORIES = "edit_skater_categories";
+export const CATEGORY_KEYS: readonly string[] = [
+    "text",
+    "pad_choose_script",
+    "pad_choose_params",
+    "is_visible_script",
+    "is_visible_params",
+    "is_enabled_script",
+    "is_enabled_params",
+];
 
 export const setGlobal = (id: string): string => `${id}_cas_set`;
 export const modelFolder = (id: string): string => `models/${id}_cas`;
 export const textureFolder = (id: string): string => `textures/${id}_cas`;
 
-// The games with a CAS rig: the install the parts and textures are read from, and how a part's mesh is read.
-export const CAS_RIGS: Readonly<Record<string, { install: "thps4" }>> = {
-    THPS4: { install: "thps4" },
+// The games with a CAS rig: the install the parts and textures are read from, and (round CAREERCAS2) its Edit Skater
+// top level - the script that makes it and the command it adds a category with (THPS4's skateshop.qb).
+export interface CasRig {
+    install: "thps4";
+    menu: { script: string; item: string };
+    weights: boolean; // its .qb's random tokens carry weights (qb.tokens)
+}
+export const CAS_RIGS: Readonly<Record<string, CasRig>> = {
+    THPS4: {
+        install: "thps4",
+        menu: { script: "edit_skater_create_main_menu", item: "edit_skater_menu_add_item" },
+        weights: false,
+    },
 };
 
 export type Decompile = (data: Buffer, name: string) => string;
@@ -70,6 +95,7 @@ export interface CasSet {
     counts: {
         globals: number;
         parts: number; // part arrays
+        categories: number; // (round CAREERCAS2) Edit Skater's categories (0: the game has no menu script - THUG2's)
         pros: number; // the roster's entries
         meshes: number;
         meshesMissing: string[];
@@ -121,7 +147,20 @@ const nameKey = (name: string): number => {
     return qb.checksum(name);
 };
 
-function readSource(folder: string, decompile: Decompile): Source {
+// The scripts a source .qb defines (`script <name>`), its tokens read as its game writes them: `weights`, whether its
+// random tokens carry weights (THUG1's do; THPS3's and THPS4's don't - read with them, every script after a Random in
+// the file is missed: core's scriptsDefinedIn reads with them, and found 7,097 of THPS4's 11,022 - round CAREERCAS2).
+export function scriptsIn(data: Buffer, weights: boolean): number[] {
+    const toks = [...qb.tokens(data, weights)];
+    const out: number[] = [];
+    toks.forEach(([, t], k) => {
+        const next = toks[k + 1];
+        if (t === 0x23 && next?.[1] === 0x16) out.push(next[2].readUInt32LE(0));
+    });
+    return out;
+}
+
+function readSource(folder: string, decompile: Decompile, weights: boolean): Source {
     const text = new Map<number, { name: string; value: string; file: string }>();
     const scripts = new Set<number>();
     const names = new Map<number, string>();
@@ -131,7 +170,7 @@ function readSource(folder: string, decompile: Decompile): Source {
         .sort();
     for (const file of files) {
         const data = fs.readFileSync(path.join(folder, file));
-        for (const s of scriptPort.scriptsDefinedIn(data)) scripts.add(s);
+        for (const s of scriptsIn(data, weights)) scripts.add(s);
         let parsed: qb.QbFile | undefined;
         try {
             parsed = new qb.QbFile(data, file);
@@ -168,6 +207,70 @@ export function namesInText(value: string): Set<number> {
         else out.add(qb.checksum(m[3]!));
     }
     return out;
+}
+
+// The structure each call of `command` in `script` is given (`command {...}`), in order - from the file's own bytes, a
+// call's structure spanning lines as it is written.
+export function callStructs(data: Buffer, script: number, command: number, weights: boolean, name = "qb"): qb.Struct[] {
+    const toks = [...qb.tokens(data, weights)];
+    const out: qb.Struct[] = [];
+    let inScript = false;
+    for (let i = 0; i < toks.length; i++) {
+        const [, t, p] = toks[i]!;
+        if (t === 0x23 && toks[i + 1]?.[1] === 0x16) {
+            inScript = toks[i + 1]![2].readUInt32LE(0) === script;
+            i++;
+            continue;
+        }
+        if (t === 0x24) inScript = false;
+        if (!inScript || t !== 0x16 || p.readUInt32LE(0) !== command || toks[i + 1]?.[1] !== 0x03) continue;
+        let depth = 0;
+        let j = i + 1;
+        for (; j < toks.length; j++) {
+            if (toks[j]![1] === 0x03) depth++;
+            if (toks[j]![1] === 0x04 && --depth === 0) break;
+        }
+        const end = toks[j + 1]?.[0] ?? data.length;
+        // (the structure as a one-global file: `x = {...}`)
+        const head = Buffer.from([0x16, 0, 0, 0, 0, 0x07]);
+        const parsed = new qb.QbFile(
+            Buffer.concat([head, data.subarray(toks[i + 1]![0], end), Buffer.from([0])]),
+            name,
+            weights,
+        );
+        const value = parsed.globals[0]?.[1];
+        if (value instanceof qb.Struct) out.push(value);
+        i = j;
+    }
+    return out;
+}
+
+// The game's Edit Skater categories as `edit_skater_categories`' value (NeverScript), or undefined when the game has
+// no such menu script.
+export function categoriesValue(
+    folder: string,
+    rig: CasRig,
+    names: ReadonlyMap<number, string>,
+): { value: string; count: number } | undefined {
+    const keys = new Set(CATEGORY_KEYS.map(qb.checksum));
+    for (const file of fs.readdirSync(folder).sort()) {
+        if (!file.toLowerCase().endsWith(".qb")) continue;
+        const data = fs.readFileSync(path.join(folder, file));
+        const calls = callStructs(data, qb.checksum(rig.menu.script), qb.checksum(rig.menu.item), rig.weights, file);
+        if (!calls.length) continue;
+        // (a value naming the menu script's own parameters - `edit_skater_menu_params=<...>`, its caller's - has no
+        // value in a list: left out, as the call passes nothing when the script got nothing)
+        const own = (v: qb.QbValue): boolean => v instanceof qb.AllArgs || v instanceof qb.Arg;
+        const strip = (v: qb.QbValue): qb.QbValue =>
+            v instanceof qb.Struct
+                ? new qb.Struct(v.entries.filter(([, x]) => !own(x)).map(([k, x]) => [k, strip(x)]))
+                : v;
+        const entries = calls.map(
+            (c) => new qb.Struct(c.entries.filter(([k, v]) => k !== null && keys.has(k.value) && !own(v))),
+        );
+        return { value: valueNs(entries.map(strip), names, 1), count: entries.length };
+    }
+    return undefined;
 }
 
 // The part arrays a part list's entries flagged use_pedpre name (THUG2's people keep THUG2's).
@@ -295,10 +398,16 @@ export function buildCasSet(
     retarget: Retarget,
     decompile: Decompile,
     compileScripts: (scripts: ReadonlyMap<number, Uint8Array>, names: ReadonlyMap<number, string>) => string,
-    trickFields: ReadonlySet<number> = new Set(),
+    trickFields: ReadonlySet<number>,
+    rig: CasRig,
+    thug2Menus: ReadonlySet<number>, // (round CAREERCAS2) the scripts of THUG2's front-end level (thug2MenuScripts)
 ): CasSet {
-    const source = readSource(folder, decompile);
-    const roots = ROOTS.map(qb.checksum).filter((k) => source.text.has(k));
+    const source = readSource(folder, decompile, rig.weights);
+    // (round CAREERCAS2) its Edit Skater categories, a root of its own
+    const categories = categoriesValue(folder, rig, source.names);
+    if (categories !== undefined)
+        source.text.set(qb.checksum(CATEGORIES), { name: CATEGORIES, value: categories.value, file: "(its menu)" });
+    const roots = [...ROOTS, CATEGORIES].map(qb.checksum).filter((k) => source.text.has(k));
     const peds = pedParts(source.text.get(qb.checksum("master_editable_list"))?.value ?? "");
     const chosen = new Set<number>();
     const scriptsNamed = new Set<number>();
@@ -398,8 +507,10 @@ export function buildCasSet(
 
     // the scripts the set names: THUG2's where it has one, else the source game's translated
     const t2 = new scriptPort.Thug2(game);
-    const brought = [...scriptsNamed].filter((s) => !t2.scripts.has(s));
-    const kept = [...scriptsNamed].filter((s) => t2.scripts.has(s));
+    // (round CAREERCAS2: THUG2's front-end menu scripts - the CAS screens' own, mainmenu_cas.qb's - are THUG2's too)
+    const thug2Has = (k: number): boolean => t2.scripts.has(k) || thug2Menus.has(k);
+    const brought = [...scriptsNamed].filter((s) => !thug2Has(s));
+    const kept = [...scriptsNamed].filter(thug2Has);
     let scriptsNs = "";
     const names = new Map(source.names);
     if (brought.length) {
@@ -410,7 +521,7 @@ export function buildCasSet(
             .map((n) => new scriptPort.Source(fs.readFileSync(path.join(folder, n)), n));
         const tr = new scriptPort.Translator(sources, t2, () => true, [], [], names, {
             keptIn: [],
-            provided: t2.scripts,
+            provided: new Set([...t2.scripts, ...thug2Menus]),
             auditPart: "career cas",
         });
         const out = tr.run(brought.filter((s) => tr.canBring(s)).map((s) => [s, scriptPort.SKATER]));
@@ -424,6 +535,7 @@ export function buildCasSet(
     const stats: CasSet["counts"] = {
         globals: fields.length,
         parts,
+        categories: categories?.count ?? 0,
         pros,
         meshes: meshes.size - meshesMissing.length - meshesUnread.length,
         meshesMissing,
@@ -436,7 +548,8 @@ export function buildCasSet(
         rebind: { ...rebindStats, mean: rebindStats.vertices ? rebindStats.mean / rebindStats.vertices : 0 },
     };
     const report = [
-        `${stats.globals} globals (${stats.parts} part lists, a roster of ${stats.pros}), ${stats.meshes} models ` +
+        `${stats.globals} globals (${stats.parts} part lists, ${stats.categories} Edit Skater categories, a roster of ` +
+            `${stats.pros}), ${stats.meshes} models ` +
             `re-skinned onto THUG2's skater (${stats.rebind.vertices} vertices moved mean ${stats.rebind.mean.toFixed(2)}, ` +
             `worst ${stats.rebind.worst.toFixed(2)} units)` +
             (meshesMissing.length ? `, models not found: ${meshesMissing.join(" ")}` : "") +
@@ -451,6 +564,19 @@ export function buildCasSet(
     return { global, ns, names: fields.map(([n]) => n), files, report, counts: stats };
 }
 
+// (round CAREERCAS2) The scripts THUG2's front-end level defines (Data\pre\mainmenu_scripts.prx: the main menu's and the
+// Create-a-Skater screens' - mainmenu_cas.qb's edit_skater_create_options_menu...): a set's name among them is THUG2's
+// (the menus run THUG2's), not its game's brought in. Empty when the game has no such archive (unpacked: restore it).
+export const MENU_SCRIPTS_PRX = ["Data", "pre", "mainmenu_scripts.prx"] as const;
+export function thug2MenuScripts(game: string): Set<number> {
+    const file = findCaseless(game, ...MENU_SCRIPTS_PRX);
+    const out = new Set<number>();
+    if (file === null) return out;
+    for (const [, data] of prx.entries(file, (n) => n.toLowerCase().endsWith(".qb")))
+        for (const s of scriptsIn(data, true)) out.add(s);
+    return out;
+}
+
 // The set's files into the overlay. Returns the count.
 export function writeCasFiles(set: CasSet, overlay: string): number {
     for (const [rel, data] of set.files) {
@@ -459,4 +585,98 @@ export function writeCasFiles(set: CasSet, overlay: string): number {
         fs.writeFileSync(file, data);
     }
     return set.files.size;
+}
+
+// --- (round CAREERCAS2) THUG2's Edit Skater top level read from its list -------------------------------------------------
+
+export const CAS_MENU_QB = "levels\\mainmenu\\mainmenu_cas.qb";
+const MENU_SCRIPT = "script create_edit_skater_menu {\n";
+const ITEM_RE = /^ {4}add_roundbar_menu_item \{ *\n((?: {8}[^\n]*\n)*?) {4}\} *\n/;
+const CHECK_RE =
+    /^ {4}RemoveParameter not_focusable *\n {4}([A-Za-z_][A-Za-z0-9_]*) ([^\n]*?) *\n {4}if \(<is_enabled> = 0\) \{ *\n {8}<not_focusable> = not_focusable *\n {4}\} *\n/;
+const ITEM_KEYS = new Set(["text", "id", "pad_choose_script", "pad_choose_params"]);
+const LOOP = `    GetArraySize ${CATEGORIES} 
+    <category_index> = 0 
+    while {
+        RemoveParameter not_focusable 
+        RemoveParameter is_enabled 
+        RemoveParameter item_id 
+        RemoveParameter item_params 
+        RemoveParameter enabled_params 
+        <category> = (${CATEGORIES} [<category_index>]) 
+        check_option_is_visible (${CATEGORIES} [<category_index>]) 
+        if ! (<is_visible> = 0) {
+            if StructureContains structure=<category> is_enabled_script {
+                <enabled_script> = (<category>.is_enabled_script) 
+                if StructureContains structure=<category> is_enabled_params {
+                    <enabled_params> = (<category>.is_enabled_params) 
+                } 
+                <enabled_script> <enabled_params> 
+                if (<is_enabled> = 0) {
+                    <not_focusable> = not_focusable 
+                } 
+            } 
+            if StructureContains structure=<category> id {
+                <item_id> = (<category>.id) 
+            } 
+            if StructureContains structure=<category> pad_choose_params {
+                <item_params> = (<category>.pad_choose_params) 
+            } 
+            GetUpperCaseString (<category>.text) 
+            add_roundbar_menu_item {
+                text=<UpperCaseString> 
+                id=<item_id> 
+                pad_choose_script=(<category>.pad_choose_script) 
+                pad_choose_params=<item_params> 
+                <not_focusable> 
+                index=<category_index> 
+                scale_highlight_text=0 
+                scale=0.85 
+            } 
+        } 
+        <category_index> = (<category_index> + 1) 
+    } <array_size> 
+`;
+
+// mainmenu_cas.qb (NeverScript) with create_edit_skater_menu's categories - its add_roundbar_menu_item calls up to DONE,
+// each with the check that makes it unfocusable (SCALE OPTIONS: check_if_group_editable) - made the list
+// edit_skater_categories (its text, id, pad_choose_script, pad_choose_params, and is_enabled_script / _params from the
+// check) and a loop adding the list's entries the same way: THUG2's menu as it was, and a career's set's list in its
+// place while the career runs. Returns the text and how many categories THUG2's has.
+export function categoriesMenu(text: string): { text: string; categories: number } {
+    const start = text.indexOf(MENU_SCRIPT);
+    const end = text.indexOf("\nscript ", start + 1);
+    if (start < 0 || end < 0 || text.indexOf(MENU_SCRIPT, start + 1) >= 0)
+        throw new Error("mainmenu_cas.qb: create_edit_skater_menu not found once");
+    const body = text.slice(start, end);
+    const first = body.indexOf("    add_roundbar_menu_item {\n");
+    const done = body.search(/ {4}add_roundbar_menu_item \{ *\n {8}text="DONE"/);
+    if (first < 0 || done < first) throw new Error("mainmenu_cas.qb: create_edit_skater_menu's categories not found");
+    let rest = body.slice(first, done);
+    const entries: string[] = [];
+    let check: string | null = null;
+    while (rest.length) {
+        const c = CHECK_RE.exec(rest);
+        if (c) {
+            check = `            is_enabled_script=${c[1]}\n            is_enabled_params={${c[2]}}\n`;
+            rest = rest.slice(c[0].length);
+            continue;
+        }
+        const m = ITEM_RE.exec(rest);
+        if (!m) throw new Error(`mainmenu_cas.qb: create_edit_skater_menu: a statement not read: ${rest.slice(0, 80)}`);
+        const fields = m[1]!
+            .split("\n")
+            .map((l) => l.trim())
+            .filter((l) => ITEM_KEYS.has(l.split("=")[0]!))
+            .map((l) => `            ${l}\n`)
+            .join("");
+        entries.push(`        {\n${fields}${check ?? ""}        }\n`);
+        check = null;
+        rest = rest.slice(m[0].length);
+    }
+    const list = `${CATEGORIES} = [\n${entries.join("")}]\n`;
+    const out = text.slice(0, start) + body.slice(0, first) + LOOP + body.slice(done) + text.slice(end);
+    const register = out.indexOf("\n__register_checksums__");
+    const at = register >= 0 ? register + 1 : out.length;
+    return { text: out.slice(0, at) + list + out.slice(at), categories: entries.length };
 }
