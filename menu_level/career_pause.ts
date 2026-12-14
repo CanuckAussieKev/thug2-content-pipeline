@@ -118,6 +118,10 @@ const ITEMS: Readonly<Record<string, string>> = {
 `,
     view_gaps: `    add_roundbar_menu_item text="VIEW GAPS" id=menu_skip_to_gap pad_choose_script=launch_gap_menu
 `,
+    // (round CAREERFIX) THPS4's Quit Practice (skateshop.qb skateshop_practice_quit: no question - back to its skate shop
+    // menu): the career's menu in the front end (ported_careers.ts ported_career_quit_to, to=menu)
+    quit_practice: `    add_roundbar_menu_item text="QUIT PRACTICE" id=menu_ported_quit_practice pad_choose_script=ported_career_quit_to pad_choose_params={to=menu}
+`,
 };
 
 // Items a source game's menu has that THUG2 has no system for: not made (see the header).
@@ -132,6 +136,9 @@ export interface PauseLists {
     pause: readonly string[];
     // the menu at the end of a run, where the game has one (classic flow: THPS3's Refresh_EndofRunMenu)
     end_run?: readonly string[];
+    // (round CAREERFIX) the menu while the career's practice level is skated (its entry's `practice`), where the game had
+    // one of its own (THPS4's skateshop.qb skateshop_practice_pause_menu)
+    practice?: readonly string[];
     // the game's EDIT TRICKS item, when it has one in the menu mid-run, edits there (THPS3's AddLine "Edit Tricks" is the
     // trick editor, whatever the run): THUG2's classic mode only views the tricks mid-run (edit_tricks_menu_can_edit)
     edit_tricks_mid_run?: boolean;
@@ -142,7 +149,9 @@ export interface PauseLists {
 // Refresh_EndofRunMenu - Retry (Restart Comp in a competition level), View Goal Movies, Change Level, Edit Stats, Edit
 // Tricks, Save Game, Cheats, Quit. (The replay item and the split-screen Game options are never there for the career.)
 // THPS4 (gamemenu.qb create_pause_menu, career mode): Continue, End Current Run / Retry Last Goal / End Current Goal,
-// View Goals, Change Level, Save Game, Instant Replay, Options, View Gaps (its Set / Goto Custom Restart are in YOUR OPTIONS).
+// View Goals, Change Level, Save Game, Instant Replay, Options, View Gaps (its Set / Goto Custom Restart are in YOUR OPTIONS);
+// skateshop.qb skateshop_practice_pause_menu, in its practice - Continue, Quit Practice (View Models and Options only
+// `if ! cd`: Neversoft's development items, as the debug items above).
 export const PAUSE_LISTS: Readonly<Record<string, PauseLists>> = {
     THPS3: {
         edit_tricks_mid_run: true,
@@ -185,6 +194,7 @@ export const PAUSE_LISTS: Readonly<Record<string, PauseLists>> = {
             "your_options",
             "quit",
         ],
+        practice: ["continue", "quit_practice"],
     },
 };
 
@@ -211,7 +221,8 @@ export function pauseEntryText(game: string): string {
     if (lists === undefined) return "";
     const end = lists.end_run !== undefined ? ` end_run_pause=[${pauseArray(lists.end_run)}]` : "";
     const edits = lists.edit_tricks_mid_run ? " tricks_mid_run=1" : "";
-    return ` pause=[${pauseArray(lists.pause)}]${end}${edits}`;
+    const practice = lists.practice !== undefined ? ` practice_pause=[${pauseArray(lists.practice)}]` : "";
+    return ` pause=[${pauseArray(lists.pause)}]${end}${practice}${edits}`;
 }
 
 // (round CAREERRULES) EDIT STATS marked at the top of the menu while stat points the career's THUG2 Physics rule gave
@@ -249,6 +260,13 @@ export function pauseScripts(): string {
         if ${END_OF_RUN} {
             if StructureContains structure=(ported_careers [<index>]) end_run_pause {
                 items = ((ported_careers [<index>]).end_run_pause)
+            }
+        }
+        if StructureContains structure=(ported_careers [<index>]) practice_pause {
+            if StructureContains structure=(ported_careers [<index>]) practice {
+                if LevelIs ((ported_careers [<index>]).practice) {
+                    items = ((ported_careers [<index>]).practice_pause)
+                }
             }
         }
         ported_career_stats_reminder_item

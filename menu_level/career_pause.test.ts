@@ -25,6 +25,9 @@ test("THPS3's lists are its menu scripts' items in their order", () => {
     // (THPS4 has one menu; a game without a list keeps THUG2's)
     assert.match(pauseEntryText("THPS4"), /^ pause=\[ported_pause_continue ported_pause_career_goal_items /);
     assert.doesNotMatch(pauseEntryText("THPS4"), /end_run_pause/);
+    // (round CAREERFIX: THPS4's practice menu - skateshop_practice_pause_menu's Continue and Quit Practice)
+    assert.match(pauseEntryText("THPS4"), / practice_pause=\[ported_pause_continue ported_pause_quit_practice\]$/);
+    assert.doesNotMatch(pauseEntryText("THPS3"), /practice_pause/);
     assert.equal(pauseEntryText("THUG1"), "");
 });
 

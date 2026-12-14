@@ -2237,7 +2237,12 @@ script ported_career_quit_return {
     if (<to> = skater) {
         launch_select_skater_menu callback=ported_career_menu_reopen
     } else {
-        ported_career_shop
+        if (<to> = cash) {
+            ported_career_shop
+        } else {
+            // (round CAREERFIX: to=menu - THPS4's Quit Practice, back to its skate shop's menu: the career's)
+            ported_career_menu_reopen
+        }
     }
 }
 // (round CAREERUI) the skaters bought in the career's shop made selectable again when it begins (its roster is made
