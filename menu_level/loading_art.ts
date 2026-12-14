@@ -241,8 +241,12 @@ function swizzleOrder(width: number, height: number): Uint32Array {
 // THUG2's picture file (images\<name>.img.xbx): the header of its own loadscrn_*.img.xbx (u32 2, u32 8, 640, 448,
 // format 0, ..., u16 640, 448), then the rows bottom-up, 32-bit, the alpha made opaque - swizzled, as the game stores
 // them, when both sides are powers of two (the level editor's piece pictures).
-// (round T3CAS2: `alpha` keeps the picture's alpha - a Create-a-Skater texture's; else opaque)
-export function nativeImg(picture: Picture, alpha = false): Buffer {
+// (round T3CAS2: `alpha` keeps the picture's alpha; else opaque)
+// (round B17FIX: `topDown` stores the rows top-down: a texture a model is drawn with - a Create-a-Skater picture swapped
+// into a part - is loaded as it is stored (the engine's texture reader copies the texels, src/render_pc/texture_file.cpp)
+// and read by the model's uvs as the texture it replaces, whose rows run top-down as a PNG's; only the screen's pictures
+// - loading screens, menu art - are drawn from bottom-up rows)
+export function nativeImg(picture: Picture, alpha = false, topDown = false): Buffer {
     const { width, height } = picture;
     const head = Buffer.alloc(32);
     head.writeUInt32LE(2, 0);
@@ -253,7 +257,7 @@ export function nativeImg(picture: Picture, alpha = false): Buffer {
     head.writeUInt16LE(height, 26);
     const rows = Buffer.alloc(width * height * 4);
     for (let y = 0; y < height; y++) {
-        picture.bgra.copy(rows, (height - 1 - y) * width * 4, y * width * 4, (y + 1) * width * 4);
+        picture.bgra.copy(rows, (topDown ? y : height - 1 - y) * width * 4, y * width * 4, (y + 1) * width * 4);
     }
     if (!alpha) for (let i = 3; i < rows.length; i += 4) rows[i] = 255;
     if (!storedSwizzled(width, height)) return Buffer.concat([head, rows]);

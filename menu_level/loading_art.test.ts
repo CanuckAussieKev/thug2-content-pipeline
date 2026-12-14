@@ -44,6 +44,14 @@ test("nativeImg writes THUG2's loading screen layout (bottom-up rows) that readI
     assert.deepEqual(back.bgra, picture.bgra);
 });
 
+test("nativeImg keeps a model texture's rows top-down (topDown) and its alpha", () => {
+    const picture = gradient(8, 6);
+    picture.bgra[3] = 9;
+    const data = nativeImg(picture, true, true);
+    assert.deepEqual([...data.subarray(32, 36)], [0, 0, 7, 9]); // (the first stored row is the picture's first)
+    assert.deepEqual([...data.subarray(32 + 5 * 8 * 4, 32 + 5 * 8 * 4 + 4)], [0, 5, 7, 255]);
+});
+
 test("nativeImg swizzles a picture with power-of-two sides as the game stores it, and readImg reads it back", () => {
     const picture = gradient(4, 2);
     const data = nativeImg(picture);

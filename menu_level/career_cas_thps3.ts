@@ -644,7 +644,7 @@ export function buildThps3CasSet(
             return undefined;
         }
         const out = `${textureFolder(id)}/${rel}`;
-        files.set(`${out}.img.xbx`, nativeImg(readPngBgra(fs.readFileSync(path.join(dir, file))), true));
+        files.set(`${out}.img.xbx`, nativeImg(readPngBgra(fs.readFileSync(path.join(dir, file))), true, true));
         pictures.set(rel, out);
         return out;
     };
