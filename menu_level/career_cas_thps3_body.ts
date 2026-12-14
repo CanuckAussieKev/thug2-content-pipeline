@@ -16,9 +16,9 @@
 //   - Create-a-Skater's Height and Weight rows (casmenu.qb cas_height_menu / cas_weight_menu sliders, 0x004BBEF0) store
 //     inches x 1/72 as height_scale and pounds x 1/180 as weight_scale (the General page shows round(scale x 72) as
 //     "%d ft. %d in." and round(scale x 180) as "%d pounds" - "---" for a pro - 0x004BD260).
-// THUG2's bones: THPS3's skater bone n is the THUG2 bone retarget/thps3_skater.ts BONES maps it to; the retarget keeps
-// each mapped bone's axes (rest frames within 0.3 rad - measured, round T3CAS6), so THPS3's per-axis scale is THUG2's
-// bone's (THUG2's local bone scale also scales a vertex about its bone in its axes - src/engine/gfx/rig.cpp tick_frame).
+// The bones: (round T3CAS8) the career's skater is on THPS3's own skeleton (retarget/thps3_skater.ts buildOwnSkater), so
+// THPS3's bone n is the skeleton's bone n, in THPS3's own axes - THPS3's per-axis scale is that bone's (THUG2's local bone
+// scale also scales a vertex about its bone in its axes - src/engine/gfx/rig.cpp tick_frame).
 
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Float } from "thug2-level-converter-core/lib/numbers.ts";
@@ -27,39 +27,8 @@ import type { Scripts } from "./career_cas_thps3.ts";
 
 export type Vec3 = readonly [number, number, number];
 
-// THPS3's skater bones by number (skater_m.skn's HAnim ids are these names' checksums, in this order - checked against
-// the file, round T3CAS6): ApplyScale / weight_table name bones so.
-export const THPS3_BONE_NAMES: readonly string[] = [
-    "dummy_scale",
-    "pelvis",
-    "left_hip",
-    "left_knee",
-    "left_ankle",
-    "left_toes",
-    "stomach",
-    "chest",
-    "neck",
-    "head",
-    "right_collar",
-    "right_shoulder",
-    "right_elbow",
-    "right_forearm",
-    "right_wrist",
-    "right_fingers",
-    "left_collar",
-    "left_shoulder",
-    "left_elbow",
-    "left_forearm",
-    "left_wrist",
-    "left_fingers",
-    "right_hip",
-    "right_knee",
-    "right_ankle",
-    "right_toes",
-    "burnq_board",
-    "burnq_front_wheel",
-    "burnq_back_wheel",
-];
+// THPS3's skater bones by number (retarget/thps3_skater.ts BONE_NAMES): ApplyScale / weight_table name bones so.
+export const THPS3_BONE_NAMES: readonly string[] = thps3Skater.BONE_NAMES;
 
 export const DEFAULT_MODE = "apply_normal_mode"; // (InitSkaterModel's, when the appearance names none)
 export const WEIGHT_TABLE = "weight_table";
@@ -67,13 +36,12 @@ export const HEIGHT_INCHES = 72; // height_scale = inches / 72
 export const WEIGHT_POUNDS = 180; // weight_scale = pounds / 180
 export const BODY_SHAPE = "body_shape";
 
-// The THUG2 bone a THPS3 bone (by name, any case) scales: BONES' plain entries; undefined for a bone without one (the
-// root, the wheels).
+// The skater skeleton's bone a THPS3 bone (by name, any case) scales: (round T3CAS8) the career's skater is on THPS3's own
+// skeleton - its bone of that number by the skeleton's name for it (thps3Skater.ownBoneName: THUG2's name where it has
+// the role, else THPS3's own); undefined for a name THPS3's skater hasn't.
 export function thug2Bone(name: string): string | undefined {
-    const n = THPS3_BONE_NAMES.findIndex((b) => b === name.toLowerCase());
-    if (n < 0) return undefined;
-    for (const [to, from] of Object.entries(thps3Skater.BONES)) if (from === n) return to;
-    return undefined;
+    const n = THPS3_BONE_NAMES.indexOf(name.toLowerCase());
+    return n < 0 ? undefined : thps3Skater.ownBoneName(n);
 }
 
 export interface ScalingMode {

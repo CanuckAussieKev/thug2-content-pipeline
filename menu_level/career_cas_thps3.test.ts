@@ -5,6 +5,8 @@ import { test } from "node:test";
 import * as zlib from "node:zlib";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import {
+    boardshopRows,
+    deckUsers,
     editScriptsNs,
     evalMeshes,
     evalTarget,
@@ -13,7 +15,6 @@ import {
     LOCKED_ROWS,
     pageRow,
     scriptBodies,
-    shifted,
     statementParams,
 } from "./career_cas_thps3.ts";
 import { readPngBgra } from "./ported_career_hud.ts";
@@ -173,19 +174,6 @@ test("exceptionsScript: every condition tested first, then the parts disqualifie
     assert.match(text, /ChecksumEquals a=<desc_id> b=`i-Patch`/);
 });
 
-test("shifted: THPS3's bone b is the rig's b + 1", () => {
-    const r = shifted({
-        targetOf: [9, 1, 2],
-        measuredFrom: [0, 1, 2],
-        bind: { p: [], q: [] },
-        q: { p: [], q: [] },
-        rest: { p: [], q: [] },
-        turn: [],
-    } as never);
-    assert.deepEqual(r.targetOf, [1, 2]);
-    assert.deepEqual(r.measuredFrom, [1, 2]);
-});
-
 // a PNG of the given header fields and raw (filtered) rows
 function png(
     width: number,
@@ -261,4 +249,38 @@ test("a pro's locked rows: THPS3.exe 0x00441CC0's - Name for a pro, the rest of 
     // (the page opens with its locked rows locked, the first open one selected)
     assert.match(ns, /title=<page_title>\n {4}thps3_cas_page_locks\n\}/);
     assert.match(ns, /script thps3_cas_page_locks \{[\s\S]*not_focusable[\s\S]*data=\{grid_index=<first>\}/);
+});
+
+test("THPS3's boardshop rows: Change Deck, Griptape, Wheel Color under THUG2's Deck page's menus (T3CAS8)", () => {
+    const menu = [
+        'children=[{Type=textmenuelement auto_id text="Boardshop" static dont_gray drawer=Title dont_gray} {Type=textmenuelement auto_id text="Change Deck" target="ChangeToDeckMenu"} {Type=textmenuelement auto_id text="Griptape" target="ChangeToGripTapeMenu"} {Type=textmenuelement auto_id text="Wheel Color" link=wheel_color_menu target="ShowDeck"} {Type=textmenuelement auto_id text="Done" target="MakeBoardshopBackOut"}]',
+    ];
+    const wheel = ["params={field_id=boarddown subfield_id=hue slider_id=wheel_color_hue}"];
+    assert.deepEqual(boardshopRows(menu, wheel), [
+        { text: "Change Deck", category: "boarddown", colour: false, menu: "deck_graphic_menu" },
+        { text: "Griptape", category: "boardup", colour: false, menu: "grip_tape_style_menu" },
+        { text: "Wheel Color", category: "boarddown", colour: true, menu: "wheel_color_menu" },
+    ]);
+    assert.deepEqual(boardshopRows([], wheel), []);
+});
+
+test("a deck set's users: every skater an entry of its deck pictures names (T3CAS8)", () => {
+    const names = new Map<number, string>();
+    const name = (n: string): qb.Name => {
+        names.set(qb.checksum(n), n);
+        return new qb.Name(qb.checksum(n));
+    };
+    const entry = (users: string[], pre: string): qb.Struct =>
+        new qb.Struct([
+            [new qb.Name(qb.checksum("CanBeUsedBy")), users.map(name)],
+            [new qb.Name(qb.checksum("PreName")), pre],
+        ]);
+    const users = deckUsers(
+        [entry(["Hawk"], "Hawk"), entry(["Junnosuke"], "Hawk"), entry(["Custom"], "Custom")],
+        names,
+    );
+    assert.deepEqual(users.get("hawk"), ["Hawk", "Junnosuke"]);
+    assert.deepEqual(users.get("junnosuke"), ["Hawk", "Junnosuke"]);
+    assert.deepEqual(users.get("custom"), ["Custom"]);
+    assert.equal(deckUsers(undefined, names).size, 0);
 });

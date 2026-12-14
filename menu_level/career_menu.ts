@@ -48,13 +48,14 @@ export const RUNS: ReadonlySet<MenuAction> = new Set<MenuAction>([
     "progress",
     "stats",
     "divider",
+    "practice", // (round T3CAS8) a career that has its game's practice level (careerPracticeLevel)
+    "board", // (round T3CAS8) THPS3's Change Board: Create-a-Skater's Deck page on its set's boardshop rows
 ]);
 // What keeps a row the port doesn't run from running (the report and the record): its source screen not ported yet.
 export const NOT_RUN_WHY: Readonly<Partial<Record<MenuAction, string>>> = {
-    board: "THPS3's deck shop (boardselect.qb: a pro's decks by its DeckFlags) has no port - the career's set has no deck choice of its own yet",
     load: "THPS3's Load Skater loads a saved THPS3 custom skater (its own file format) - no reader for it",
     cash: "THPS4's Spend Cash screen (skateshop.qb create_secrets_menu) is not ported - the career sells its two cash levels in the level list",
-    practice: "THPS4's Practice (skateshop.qb start_practice_run) skates the skate shop level itself - not ported",
+    practice: "its game's practice level (THPS4's front-end level, the skate shop) is not among the converted levels",
 };
 
 // THPS3's career_menu: a row's link (a menu it opens) or target (a script it runs) - mainmenu.qb's menus of those ids.
@@ -305,6 +306,34 @@ export function careerMenuRows(game: string, scripts: string): MenuRow[] | undef
     const file = findCaseless(scripts, reader.file);
     if (file === null) return undefined;
     return reader.read(fs.readFileSync(file)).filter((r) => r.action !== "levels" && r.action !== "back");
+}
+
+// (round T3CAS8) The level a game's career Practice row skates: THPS4's Practice (skateshop.qb create_ss_menu's
+// start_practice_run: SetPractice, the skater dropped in at TRG_SS_SkaterDropIn) runs in the level the front end is in -
+// the level THPS4's start-up takes the game to (startup.qb startup_main_menu: `level_select_change_level level=<it>`).
+// Its load script's name as the game names it (Load_SkateShop); undefined for a game without one.
+export const THPS4_FRONT_END = {
+    file: "startup.qb",
+    script: "startup_main_menu",
+    command: "level_select_change_level",
+};
+export function careerPracticeLevel(game: string, scripts: string): string | undefined {
+    if (game.toUpperCase() !== "THPS4" || !fs.existsSync(scripts)) return undefined;
+    const file = findCaseless(scripts, THPS4_FRONT_END.file);
+    if (file === null) return undefined;
+    const { toks, names } = fileTokens(fs.readFileSync(file), true);
+    const script = qb.checksum(THPS4_FRONT_END.script);
+    const at = toks.findIndex((x, i) => x.t === 0x23 && toks[i + 1]?.t === 0x16 && u32(toks[i + 1]!.p) === script);
+    if (at < 0) return undefined;
+    const command = qb.checksum(THPS4_FRONT_END.command);
+    const level = qb.checksum("level");
+    for (let i = at + 2; i + 3 < toks.length && toks[i]!.t !== 0x24; i++) {
+        if (toks[i]!.t !== 0x16 || u32(toks[i]!.p) !== command) continue;
+        for (let j = i + 1; j + 2 < toks.length && toks[j]!.t !== 0x01 && toks[j]!.t !== 0x02; j++)
+            if (toks[j]!.t === 0x16 && u32(toks[j]!.p) === level && toks[j + 1]!.t === 0x07 && toks[j + 2]!.t === 0x16)
+                return nameOf(new Name(u32(toks[j + 2]!.p)), names);
+    }
+    return undefined;
 }
 
 // The rows as the careers entry's `menu=[...]` (NeverScript): text and action (none: `action=unknown`).

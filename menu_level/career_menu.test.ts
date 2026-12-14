@@ -20,16 +20,16 @@ test("a career's rows as the careers entry's menu=[...]", () => {
 test("the rows the port runs open THUG2's screen of their job", () => {
     assert.equal(THPS3_LINKS.cas_menu_container, "appearance");
     assert.equal(THPS4_SCRIPTS.skateshop_create_cas_menu, "appearance");
-    for (const a of ["appearance", "tricks", "skater", "progress"] as const) assert.ok(RUNS.has(a));
-    assert.ok(!RUNS.has("board"));
+    for (const a of ["appearance", "tricks", "skater", "progress", "board", "practice"] as const)
+        assert.ok(RUNS.has(a));
 });
 
 test("a row the port doesn't run says what keeps it from running; stats runs (T3CAS5)", () => {
     assert.ok(RUNS.has("stats"));
-    for (const action of ["board", "load", "cash", "practice"] as const) {
+    for (const action of ["load", "cash"] as const) {
         assert.ok(!RUNS.has(action));
         assert.ok(NOT_RUN_WHY[action]);
     }
-    const report = menuReport([{ text: "Board", action: "board", source: "boardshop_menu" }]);
-    assert.match(report, /not run yet: THPS3.s deck shop/);
+    const report = menuReport([{ text: "Load Skater", action: "load", source: "load_skater" }]);
+    assert.match(report, /not run yet: THPS3.s Load Skater/);
 });

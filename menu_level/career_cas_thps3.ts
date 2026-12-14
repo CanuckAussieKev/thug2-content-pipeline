@@ -45,14 +45,15 @@ import * as thug2Scene from "thug2-level-converter-core/level_port/thug2_scene.t
 import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
 import * as thps3Peds from "thug2-thps3-level-converter/thps3_levels/thps3_peds.ts";
 import * as thps3Skin from "thug2-thps3-level-converter/thps3_levels/thps3_skin.ts";
-import { makeRebind, type Rebind, type RebindStats, rebindScene } from "../retarget/rebind.ts";
-import type { Retarget } from "../retarget/retarget.ts";
+import type { RebindStats } from "../retarget/rebind.ts";
 import * as thps3Skater from "../retarget/thps3_skater.ts";
+import type { OwnSkater } from "../thps4_skater/own_skeleton.ts";
 import {
     CATEGORIES,
     type CasSet,
     type Decompile,
     modelFolder,
+    SKATER_ASSET_INFO,
     setGlobal,
     textureFolder,
     thug2Roster,
@@ -318,6 +319,80 @@ interface Category {
     hsv: boolean; // allow_edit_hsv
     menu: string | undefined; // options_menu_name
     colorMenu: string | undefined; // color_menu_name
+    colorAs?: string; // (round T3CAS8) its colour menu under THUG2's own name for it (the Deck page's wheel_color_menu)
+    menuAs?: string; // (round T3CAS8) its options menu under THUG2's own name for it (deck_graphic_menu, grip_tape_style_menu)
+}
+
+// (round T3CAS8) THPS3's Change Board (boardselect.qb CreateBoardShopMenu: Change Deck, Griptape, Wheel Color) as THUG2's
+// Create-a-Skater Deck page (mainmenu_cas.qb: edit_skater_create_options_menu options_array=edit_skater_deck_options -
+// its rows' parts' option lists, and the row whose submenu is wheel_color_menu a colour menu): the set's own
+// edit_skater_deck_options, a row per THPS3 boardshop row:
+//   - Change Deck (ChangeToDeckMenu: THPS3's deck menu, the decks - shared_boardsdown's deck pictures, put on by
+//     replace_boardsdown): the part boarddown; Griptape (ChangeToGripTapeMenu: the deck menu's grip tapes -
+//     GripTapeMenuInfo's, shared_boardsup's): the part boardup (BOARDSHOP_PARTS) - their menus under THUG2's names for
+//     the deck's and the grip tape's menus, which turn the skater's board to show its bottom / top (CasAI deck_bottom,
+//     deck_top);
+//   - Wheel Color (link wheel_color_menu): the colour of the part its sliders change (CreateWheelColorMenu:
+//     change_color_property field_id=boarddown);
+//   - a deck set is used by the skaters DeckMenuInfo names for it (CanBeUsedBy - "Unlock using Tony Hawk": Hawk's decks
+//     are Hawk's, a created skater's are Custom's); a deck option names its set by a flag (shared_boardsdown's
+//     {Hawk desc=...}): the set is the entry of that name's deck pictures (PreName - Junnosuke, Shin, Hiroki and
+//     Sukehachi use Hawk's), so the option is only_with every skater an entry of those pictures names.
+export const BOARDSHOP = {
+    menu: "CreateBoardShopMenu",
+    wheelMenu: "wheel_color_menu",
+    wheelScript: "CreateWheelColorMenu",
+    decks: "DeckMenuInfo",
+    deckOptions: "edit_skater_deck_options",
+};
+export const BOARDSHOP_PARTS: Readonly<Record<string, { part: string; menu: string }>> = {
+    changetodeckmenu: { part: "boarddown", menu: "deck_graphic_menu" },
+    changetogriptapemenu: { part: "boardup", menu: "grip_tape_style_menu" },
+};
+export interface BoardshopRow {
+    text: string;
+    category: string;
+    colour: boolean;
+    menu: string; // THUG2's name for its menu
+}
+// The boardshop's rows (THPS3's order) from its menu script's text.
+export function boardshopRows(menu: readonly string[], wheel: readonly string[]): BoardshopRow[] {
+    const text = menu.join("\n");
+    const field = /\bfield_id=([A-Za-z0-9_]+)/.exec(wheel.join("\n"))?.[1];
+    const rows: BoardshopRow[] = [];
+    for (const m of text.matchAll(/\{[^{}]*\btext="([^"]*)"[^{}]*\}/g)) {
+        const row = m[0];
+        const target = /\btarget="([A-Za-z0-9_]+)"/.exec(row)?.[1]?.toLowerCase();
+        const part = target === undefined ? undefined : BOARDSHOP_PARTS[target];
+        if (part !== undefined) rows.push({ text: m[1]!, category: part.part, colour: false, menu: part.menu });
+        else if (new RegExp(`\\blink=${BOARDSHOP.wheelMenu}\\b`, "i").test(row) && field !== undefined)
+            rows.push({ text: m[1]!, category: field, colour: true, menu: BOARDSHOP.wheelMenu });
+    }
+    return rows;
+}
+// Deck option flag (lower case) -> the skaters that may use it (DeckMenuInfo: CanBeUsedBy of every entry of the flag's
+// entry's deck pictures).
+export function deckUsers(info: qb.QbValue | undefined, names: ReadonlyMap<number, string>): Map<string, string[]> {
+    const entries: { users: string[]; pre: string }[] = [];
+    if (Array.isArray(info))
+        for (const e of info) {
+            if (!(e instanceof qb.Struct)) continue;
+            const users = e.get("CanBeUsedBy");
+            const pre = e.get("PreName");
+            if (!Array.isArray(users) || typeof pre !== "string") continue;
+            entries.push({
+                users: users.filter((u): u is qb.Name => u instanceof qb.Name).map((u) => qb.nameText(u.value, names)),
+                pre: pre.toLowerCase(),
+            });
+        }
+    const out = new Map<string, string[]>();
+    for (const e of entries)
+        for (const u of e.users)
+            out.set(
+                u.toLowerCase(),
+                entries.filter((x) => x.pre === e.pre).flatMap((x) => x.users),
+            );
+    return out;
 }
 
 const nsString = (s: string): string => `"${s.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
@@ -368,7 +443,7 @@ export function buildThps3CasSet(
     id: string,
     folder: string,
     install: string,
-    retarget: Retarget,
+    own: OwnSkater,
     decompile: Decompile,
 ): CasSet {
     const src = readSource(folder, decompile);
@@ -451,6 +526,23 @@ export function buildThps3CasSet(
     const partName = (set: string, category: string): string => `${id}_${set}_${category}`.toLowerCase();
     const bodyPart = `${id}_body`;
     const submenu = (menu: string): string => `${id}_${menu}`;
+    // (round T3CAS8) Change Board: its rows' parts get option menus of their own, the wheel's part THUG2's wheel colour
+    const boardshop = boardshopRows(src.scripts(BOARDSHOP.menu) ?? [], src.scripts(BOARDSHOP.wheelScript) ?? []);
+    for (const row of boardshop) {
+        const c = categories.find((x) => x.name.toLowerCase() === row.category.toLowerCase());
+        if (c === undefined) continue;
+        if (row.colour && c.hsv) {
+            c.colorMenu = row.menu;
+            c.colorAs = row.menu;
+        } else if (!row.colour && c.menu === undefined) {
+            c.menu = row.menu;
+            c.menuAs = row.menu;
+        }
+    }
+    const decks = deckUsers(g(BOARDSHOP.decks), src.names);
+    const deckPart = boardshop.find(
+        (r) => !r.colour && BOARDSHOP_PARTS.changetodeckmenu?.part === r.category,
+    )?.category;
 
     // the roster's names (notwith: every other skater)
     const roster = g("master_skater_list");
@@ -466,8 +558,8 @@ export function buildThps3CasSet(
     const data = findCaseless(install, "Data");
     if (data === null) throw new Error(`${install}: no Data folder`);
     const baseModel = thps3Skater.readModel(data);
-    const { skeleton, height } = thps3Skater.thps3Skeleton(baseModel);
-    const rebind = shifted(makeRebind(retarget, skeleton.rest));
+    const { height } = thps3Skater.thps3Skeleton(baseModel);
+    // (round T3CAS8: no rebind - the parts are on THPS3's own skeleton)
     const rebindStats: RebindStats = { vertices: 0, worst: 0, mean: 0 };
     const files = new Map<string, Buffer>();
     const meshesMissing: string[] = [];
@@ -509,7 +601,7 @@ export function buildThps3CasSet(
             duplicates += part.duplicates;
             unplaced += part.unplaced;
             for (const m of part.missing) materialMissing.add(`${rel}: ${m}`);
-            const skin = thug2Scene.writeScene(rebindScene(part.scene, rebind, rebindStats));
+            const skin = thug2Scene.writeScene(onOwnSkeleton(part.scene));
             thug2Scene.readScene(skin, mesh);
             files.set(`${mesh}.skin.xbx`, skin);
             files.set(`${mesh}.tex.xbx`, part.tex);
@@ -773,6 +865,11 @@ export function buildThps3CasSet(
                             .join(", ")}]`,
                     );
                 }
+                // (round T3CAS8: a deck - only the skaters its set is for, BOARDSHOP)
+                if (deckPart !== undefined && c.name.toLowerCase() === deckPart) {
+                    const users = flags.map((f) => decks.get(f.toLowerCase())).find((u) => u !== undefined);
+                    if (users !== undefined) tail.push(`only_with=[${users.map(nsName).join(", ")}]`);
+                }
                 const unlock = o.get("UnlockFlag");
                 if (unlock instanceof qb.Name) tail.push(`unlock_flag=${nsName(qb.nameText(unlock.value, src.names))}`);
                 lines.push(...tail);
@@ -818,8 +915,8 @@ export function buildThps3CasSet(
                         .map((n) => `{${nsName(n)} 0}`)
                         .join(" ")}]`,
                 );
-            if (c.menu !== undefined) entry.push(`submenu=${submenu(c.menu)}`);
-            if (c.hsv && c.colorMenu !== undefined) entry.push(`colormenu=${submenu(c.colorMenu)}`);
+            if (c.menu !== undefined) entry.push(`submenu=${c.menuAs ?? submenu(c.menu)}`);
+            if (c.hsv && c.colorMenu !== undefined) entry.push(`colormenu=${c.colorAs ?? submenu(c.colorMenu)}`);
             master.push(`{${entry.join(" ")}}`);
         });
     }
@@ -959,6 +1056,12 @@ export function buildThps3CasSet(
         fields.push(["master_skater_list", rosterText(roster, appearanceBody, named)]);
         pros = roster.length;
     }
+    // (round T3CAS8) the skater's own skeleton and what loads it - THUG2's skater_asset_info, as career_cas.ts writes it
+    // for THPS4's (src/game/rider/skater_rig.h)
+    fields.push([
+        SKATER_ASSET_INFO,
+        `{\n        skater_skeleton=${own.skeleton}\n        skater_assets=${own.script}\n    }`,
+    ]);
 
     // (round T3CAS6) the General page: THPS3's rows on a screen of the set's own (career_cas_thps3_general.ts)
     const generalMenus = readGeneralMenus([
@@ -993,6 +1096,15 @@ export function buildThps3CasSet(
     });
     for (const [name, value] of pages.lists) fields.push([name, value]);
     fields.push([CATEGORIES, pages.categories]);
+    // (round T3CAS8) Change Board: THUG2's Deck page's rows, THPS3's boardshop's
+    const boardRows = boardshop.flatMap((row) => {
+        const c = categories.find((x) => x.name.toLowerCase() === row.category.toLowerCase());
+        if (c === undefined) return [];
+        if (row.colour) return c.colorAs === undefined ? [] : [pageRow(id, row.text, c.colorAs, false, undefined)];
+        return c.menu === undefined ? [] : [pageRow(id, row.text, c.menuAs ?? submenu(c.menu), false, undefined)];
+    });
+    if (boardRows.length) fields.push([BOARDSHOP.deckOptions, `[\n        ${boardRows.join("\n        ")}\n    ]`]);
+    else leftOut.push("Change Board: boardselect.qb's boardshop menu not read");
     leftOut.push(...pages.leftOut);
     leftOut.push("onlywith / notwith while the model is built (only the menus' only_with)");
 
@@ -1040,8 +1152,7 @@ export function buildThps3CasSet(
             `${counts.appearances} appearances, a roster of ${pros}, ${counts.categories} Edit Skater pages ` +
             `(${pages.locked} rows a pro can't change - THPS3.exe 0x00441CC0); ` +
             `${multicolourOptions} options multicolour (materials THPS3 doesn't colour - terrain byte not 0 - kept as they are)`,
-        `${meshes} models re-skinned onto THUG2's skater (${counts.rebind.vertices} vertices moved mean ` +
-            `${counts.rebind.mean.toFixed(2)}, worst ${counts.rebind.worst.toFixed(2)} units; ${duplicates} duplicate ` +
+        `${meshes} models on THPS3's own skeleton ${own.skeleton} (${duplicates} duplicate ` +
             `triangles left out, ${unplaced} masked triangles unplaced)` +
             (meshesMissing.length ? `; models not found: ${meshesMissing.join(" ")}` : "") +
             (meshesUnread.length ? `; models not readable: ${meshesUnread.join("; ")}` : "") +
@@ -1075,10 +1186,28 @@ export function buildThps3CasSet(
     } as CasSet & { thps3: Thps3Counts };
 }
 
-// The rebind for vertices carrying THPS3's bone numbers (the converter's): the rig's skeleton has its made root first,
-// THPS3's bone b at b + 1.
-export function shifted(r: Rebind): Rebind {
-    return { ...r, targetOf: r.targetOf.slice(1), measuredFrom: r.measuredFrom.slice(1) };
+// (round T3CAS8) A part as the converter skins it (THPS3's bone numbers - thps3_peds.convertCasPart, the model turned and
+// raised as bone 0) on THPS3's own skeleton (retarget/thps3_skater.ts buildOwnSkater): the skeleton has its made root
+// first, THPS3's bone b at b + 1 - each vertex's bones one on, nothing else changed (the skeleton's bind pose is the
+// converter's, its root's turn the one the converter gave the model).
+const SKIN_BONES_AT = 16; // a skinned vertex: position 3f, packed weights u32, then its 4 bones u16 (number x 3)
+export function onOwnSkeleton(scene: thug2Scene.Scene): thug2Scene.Scene {
+    return {
+        ...scene,
+        sectors: scene.sectors.map((sector) => ({
+            ...sector,
+            meshes: sector.meshes.map((mesh) => {
+                thug2Scene.readSkinVertices(mesh); // (a skinned mesh, its bones whole numbers)
+                const data = Buffer.from(mesh.buffers[0]![1]);
+                for (let k = 0; k < mesh.vertexCount; k++)
+                    for (let j = 0; j < 4; j++) {
+                        const at = k * mesh.stride + SKIN_BONES_AT + 2 * j;
+                        data.writeUInt16LE(data.readUInt16LE(at) + 3, at);
+                    }
+                return { ...mesh, buffers: [[mesh.buffers[0]![0], data]] };
+            }),
+        })),
+    };
 }
 
 // A meshscript (apply_beard: apply_mesh_with_skintone {light_mesh tan_mesh dark_mesh}, by the face flag) run on a face:
