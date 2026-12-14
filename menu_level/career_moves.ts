@@ -192,6 +192,17 @@ export const MOVES: readonly MoveClass[] = [
         starts: ["engine:turn_round_if_backwards"],
     },
     {
+        // (round PHYS4) THUG2's transfer search takes a hip (a vert face not facing back at the wall left) and runs
+        // SkaterAwardHipTransfer for it; THPS3.exe had no transfer, THPS4.exe's search (0x004B93A0) takes only a face
+        // facing against the wall's and runs SkaterAwardTransfer - neither game's scripts name the hip's script
+        move: "hip_transfer",
+        rule: "HIP TRANSFERS",
+        title: "hip transfer",
+        refusal: "engine",
+        scripts: ["SkaterAwardHipTransfer"],
+        starts: ["engine:find_vert_target (a hip)"],
+    },
+    {
         move: "walking",
         rule: "WALKING",
         title: "walking (caveman, skate to walk, ladders, hanging / shimmying, tagging, walking wallplant)",
