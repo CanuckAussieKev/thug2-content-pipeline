@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type MenuRow, menuReport, menuRowsNs, RUNS, THPS3_LINKS, THPS4_SCRIPTS } from "./career_menu.ts";
+import { type MenuRow, menuReport, menuRowsNs, NOT_RUN_WHY, RUNS, THPS3_LINKS, THPS4_SCRIPTS } from "./career_menu.ts";
 
 test("a career's rows as the careers entry's menu=[...]", () => {
     const rows: MenuRow[] = [
@@ -14,7 +14,7 @@ test("a career's rows as the careers entry's menu=[...]", () => {
         menuRowsNs(rows),
         'menu=[{text="Change Appearance" action=appearance} {text="-------" action=divider} {text="Say \\"hi\\"" action=unknown}]',
     );
-    assert.equal(menuReport(rows), "Change Appearance (appearance), ------- (divider), Say \"hi\" (? x)");
+    assert.equal(menuReport(rows), 'Change Appearance (appearance), ------- (divider), Say "hi" (? x)');
 });
 
 test("the rows the port runs open THUG2's screen of their job", () => {
@@ -22,4 +22,14 @@ test("the rows the port runs open THUG2's screen of their job", () => {
     assert.equal(THPS4_SCRIPTS.skateshop_create_cas_menu, "appearance");
     for (const a of ["appearance", "tricks", "skater", "progress"] as const) assert.ok(RUNS.has(a));
     assert.ok(!RUNS.has("board"));
+});
+
+test("a row the port doesn't run says what keeps it from running; stats runs (T3CAS5)", () => {
+    assert.ok(RUNS.has("stats"));
+    for (const action of ["board", "load", "cash", "practice"] as const) {
+        assert.ok(!RUNS.has(action));
+        assert.ok(NOT_RUN_WHY[action]);
+    }
+    const report = menuReport([{ text: "Board", action: "board", source: "boardshop_menu" }]);
+    assert.match(report, /not run yet: THPS3.s deck shop/);
 });

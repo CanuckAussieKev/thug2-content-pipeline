@@ -40,7 +40,22 @@ export interface MenuRow {
 }
 
 // The actions the port runs (ported_careers.ts ported_career_menu_row).
-export const RUNS: ReadonlySet<MenuAction> = new Set<MenuAction>(["appearance", "tricks", "skater", "progress", "divider"]);
+// (round T3CAS5: stats - the career's stats screen, the one its pause menu opens: THPS4's Edit Stats)
+export const RUNS: ReadonlySet<MenuAction> = new Set<MenuAction>([
+    "appearance",
+    "tricks",
+    "skater",
+    "progress",
+    "stats",
+    "divider",
+]);
+// What keeps a row the port doesn't run from running (the report and the record): its source screen not ported yet.
+export const NOT_RUN_WHY: Readonly<Partial<Record<MenuAction, string>>> = {
+    board: "THPS3's deck shop (boardselect.qb: a pro's decks by its DeckFlags) has no port - the career's set has no deck choice of its own yet",
+    load: "THPS3's Load Skater loads a saved THPS3 custom skater (its own file format) - no reader for it",
+    cash: "THPS4's Spend Cash screen (skateshop.qb create_secrets_menu) is not ported - the career sells its two cash levels in the level list",
+    practice: "THPS4's Practice (skateshop.qb start_practice_run) skates the skate shop level itself - not ported",
+};
 
 // THPS3's career_menu: a row's link (a menu it opens) or target (a script it runs) - mainmenu.qb's menus of those ids.
 export const THPS3_LINKS: Readonly<Record<string, MenuAction>> = {
@@ -164,7 +179,12 @@ export function readThps3Menu(data: Buffer): MenuRow[] {
     const id = qb.checksum("id");
     const menu = qb.checksum(THPS3_MENU_ID);
     const at = toks.findIndex(
-        (x, i) => x.t === 0x16 && u32(x.p) === id && toks[i + 1]?.t === 0x07 && toks[i + 2]?.t === 0x16 && u32(toks[i + 2]!.p) === menu,
+        (x, i) =>
+            x.t === 0x16 &&
+            u32(x.p) === id &&
+            toks[i + 1]?.t === 0x07 &&
+            toks[i + 2]?.t === 0x16 &&
+            u32(toks[i + 2]!.p) === menu,
     );
     if (at < 0) throw new Error(`THPS3 ${THPS3_MENU_QB}: the menu ${THPS3_MENU_ID} not found`);
     // (the structure it is in: back to its open brace)
@@ -296,7 +316,13 @@ export function menuRowsNs(rows: readonly MenuRow[]): string {
 // A report line: the rows and which the port runs.
 export function menuReport(rows: readonly MenuRow[]): string {
     return rows
-        .map((r) => `${r.text} (${r.action ?? `? ${r.source}`}${r.action !== undefined && !RUNS.has(r.action) ? ", not run yet" : ""})`)
+        .map(
+            (r) =>
+                `${r.text} (${r.action ?? `? ${r.source}`}${
+                    r.action !== undefined && !RUNS.has(r.action)
+                        ? `, not run yet: ${NOT_RUN_WHY[r.action] ?? "no port of its screen"}`
+                        : ""
+                })`,
+        )
         .join(", ");
 }
-

@@ -1397,8 +1397,11 @@ async function main(): Promise<number> {
         // Always: the stats screen's tests of where the stats are - the game's StatsInCareer (career_menus.ts, round
         // C4GOALS: a ported career that owns its stats on career rules, THPS4's, gets classic's screen).
         write(
-            careerMenus.scopeStatsMenu(
-                careerMenus.addStatFloor(decompile(prxFile(qbScripts, careerMenus.STATS_QB), "gamemenu_stats.qb")),
+            // (round T3CAS5: and its way back to a career Create-a-Skater's pages - ported_careers.ts addCasStatsReturn)
+            portedCareers.addCasStatsReturn(
+                careerMenus.scopeStatsMenu(
+                    careerMenus.addStatFloor(decompile(prxFile(qbScripts, careerMenus.STATS_QB), "gamemenu_stats.qb")),
+                ),
             ),
             careerMenus.STATS_QB,
         );

@@ -779,7 +779,12 @@ export function buildThps3CasSet(
             partsOfSet.push({ category: ci, meshes });
             const entry = [`part=${part}`, `male=${b.set === "m" ? 1 : 0}`, `female=${b.set === "f" ? 1 : 0}`];
             if (partTinted.size)
-                entry.push(`materials=[${[...partTinted].sort().map((n) => `{${nsName(n)} 0}`).join(" ")}]`);
+                entry.push(
+                    `materials=[${[...partTinted]
+                        .sort()
+                        .map((n) => `{${nsName(n)} 0}`)
+                        .join(" ")}]`,
+                );
             if (c.menu !== undefined) entry.push(`submenu=${submenu(c.menu)}`);
             if (c.hsv && c.colorMenu !== undefined) entry.push(`colormenu=${submenu(c.colorMenu)}`);
             master.push(`{${entry.join(" ")}}`);
@@ -897,7 +902,7 @@ export function buildThps3CasSet(
     }
 
     // Edit Skater: THPS3's pages
-    const pages = editPages(src, categories, (menu) => {
+    const pages = editPages(id, src, (menu) => {
         // (a row's link: a part's options menu or its colour menu)
         for (const c of categories) {
             if (c.menu === menu) return { submenu: submenu(menu), colour: false, category: c.name };
@@ -914,7 +919,8 @@ export function buildThps3CasSet(
     );
 
     const global = setGlobal(id);
-    const ns = `${global} = {\n${fields.map(([n, v]) => `    ${nsName(n)}=${v}`).join("\n")}\n}\n`;
+    // (round T3CAS5: and the pages' scripts - a pro's locked rows, THPS3's page title: editScriptsNs)
+    const ns = `${global} = {\n${fields.map(([n, v]) => `    ${nsName(n)}=${v}`).join("\n")}\n}\n${editScriptsNs(id)}`;
     const meshes = [...converted.values()].filter((v) => v !== undefined).length;
     const counts: Thps3Counts = {
         bodies: bodies.length,
@@ -944,7 +950,8 @@ export function buildThps3CasSet(
             `(${counts.variants} face variants), ${counts.swaps} texture swaps` +
             (swapsOverSeven.length ? ` (over THUG2's seven: ${swapsOverSeven.join("; ")})` : "") +
             `, ${reachingLater} swaps whose texture a later part has too (kept off it: in=earlier), ${counts.exceptions} exception conditions, ` +
-            `${counts.appearances} appearances, a roster of ${pros}, ${counts.categories} Edit Skater pages; ` +
+            `${counts.appearances} appearances, a roster of ${pros}, ${counts.categories} Edit Skater pages ` +
+            `(${pages.locked} rows a pro can't change - THPS3.exe 0x00441CC0); ` +
             `${multicolourOptions} options multicolour (materials THPS3 doesn't colour - terrain byte not 0 - kept as they are)`,
         `${meshes} models re-skinned onto THUG2's skater (${counts.rebind.vertices} vertices moved mean ` +
             `${counts.rebind.mean.toFixed(2)}, worst ${counts.rebind.worst.toFixed(2)} units; ${duplicates} duplicate ` +
@@ -1182,14 +1189,79 @@ function rosterText(
 // option list per page (THUG2's shape: {text submenu} - a part's options; {text submenu modifier} a colour). A page with
 // no row THUG2's menus can show (General: name, age, sex, height...; Stats) is left out and listed.
 export const PAGES = ["general", "heads", "torsos", "legs", "pads", "stats"] as const;
+
+// (round T3CAS5) What THPS3 lets a pro change in Create-a-Skater - THPS3.exe 0x00441CC0, which enables a page's rows as
+// the page is shown (casmenu.qb's row ids): the General page's Name unless the skater is a pro (is_pro, 0x004BD920);
+// its other rows and the Heads page's Face unless the skater is a pro or its head is locked (is_head_locked, 0x004BD950 -
+// THPS3's roster sets it on every pro, SetNeversoftSkater 0x0041B5F0 on a loaded Neversoft skater). Every other row is
+// open to a pro: Hair, Shirt, Pants, Helmet... (a part's row is disabled only when it has fewer than two options to
+// show, 0x00441B60 / 0x004419E0, and a colour row when its part can't be coloured, 0x00441BF0 - for any skater).
+// is_locked (0x004BD980) picks only the pages' title: "Edit Skater" when set, else "Create Skater" (0x00442D40).
+export type ProLock = "is_pro" | "is_head_locked";
+// THPS3's stats display (casmenu.qb: every row of its Stats page links it) and the career's stats screen opened for it
+export const STATS_MENU = "cas_stats_display_menu";
+export const STATS_SCRIPT = "ported_career_cas_stats";
+const PRO_OR_HEAD: readonly ProLock[] = ["is_pro", "is_head_locked"];
+export const LOCKED_ROWS: Readonly<Record<string, readonly ProLock[]>> = {
+    cas_name: ["is_pro"],
+    cas_hometown: PRO_OR_HEAD,
+    cas_age: PRO_OR_HEAD,
+    cas_sex: PRO_OR_HEAD,
+    cas_height: PRO_OR_HEAD,
+    cas_weight: PRO_OR_HEAD,
+    cas_stance: PRO_OR_HEAD,
+    cas_pushstyle: PRO_OR_HEAD,
+    cas_trickstyle: PRO_OR_HEAD,
+    cas_face: PRO_OR_HEAD,
+};
+export const TITLE_LOCKED = "Edit Skater";
+export const TITLE_OPEN = "Create Skater";
+// the set's scripts (in its NeverScript after the global): a row's enabled test (THUG2's options menu runs a row's
+// is_enabled_script - mainmenu_cas.qb update_options_menu) and a page's opening with THPS3's title
+export const rowEnabledScript = (id: string): string => `${id}_cas_row_enabled`;
+export const pageScript = (id: string): string => `${id}_cas_page`;
+export function editScriptsNs(id: string): string {
+    const lock = (flag: ProLock): string =>
+        `    if GotParam locked_if_${flag} {\n        if GotParam ${flag} {\n            if (<${flag}> = 1) {\n` +
+        "                return is_enabled=0\n            }\n        }\n    }\n";
+    return (
+        `script ${rowEnabledScript(id)} {\n    GetCurrentSkaterProfileIndex\n` +
+        "    GetSkaterProfileInfo player=<CurrentSkaterProfileIndex>\n" +
+        lock("is_pro") +
+        lock("is_head_locked") +
+        "    return is_enabled=1\n}\n" +
+        `script ${pageScript(id)} {\n    GetCurrentSkaterProfileIndex\n` +
+        "    GetSkaterProfileInfo player=<CurrentSkaterProfileIndex>\n" +
+        `    page_title = ${nsString(TITLE_OPEN)}\n` +
+        `    if GotParam is_locked {\n        if (<is_locked> = 1) {\n            page_title = ${nsString(TITLE_LOCKED)}\n        }\n    }\n` +
+        "    edit_skater_create_options_menu category=<category> options_array=<options_array> title=<page_title>\n}\n"
+    );
+}
+
+// A page's row (THUG2's shape) with its pro lock (LOCKED_ROWS by the row's id).
+export function pageRow(id: string, text: string, submenu: string, colour: boolean, rowId: string | undefined): string {
+    const locks = rowId === undefined ? undefined : LOCKED_ROWS[rowId.toLowerCase()];
+    return (
+        `{\n            text=${nsLocal(text)}\n            submenu=${submenu}` +
+        (colour ? "\n            modifier" : "") +
+        (locks?.length
+            ? `\n            is_enabled_script=${rowEnabledScript(id)}\n            is_enabled_params={${locks
+                  .map((l) => `locked_if_${l}`)
+                  .join(" ")}}`
+            : "") +
+        "\n        }"
+    );
+}
+
 function editPages(
+    id: string,
     src: Source,
-    _categories: readonly Category[],
     linkOf: (menu: string) => { submenu: string; colour: boolean; category: string } | undefined,
-): { lists: [string, string][]; categories: string; count: number; leftOut: string[] } {
+): { lists: [string, string][]; categories: string; count: number; leftOut: string[]; locked: number } {
     const lists: [string, string][] = [];
     const cats: string[] = [];
     const leftOut: string[] = [];
+    let locked = 0;
     for (const page of PAGES) {
         const children = src.globals.get(qb.checksum(`cas_${page}_children`));
         if (!Array.isArray(children)) continue;
@@ -1205,11 +1277,26 @@ function editPages(
                 dropped.push(text);
                 continue;
             }
-            rows.push(
-                `{\n            text=${nsLocal(text)}\n            submenu=${linked.submenu}` +
-                    (linked.colour ? "\n            modifier" : "") +
-                    "\n        }",
+            const rowId = c.get("id");
+            const rowName = rowId instanceof qb.Name ? qb.nameText(rowId.value, src.names) : undefined;
+            if (rowName !== undefined && LOCKED_ROWS[rowName.toLowerCase()] !== undefined) locked++;
+            rows.push(pageRow(id, text, linked.submenu, linked.colour, rowName));
+        }
+        // (round T3CAS5) THPS3's Stats page: its rows show the skater's stats (each links casmenu.qb's
+        // cas_stats_display_menu, STATS_MENU) - the career's stats screen, the one its pause menu opens
+        // (ported_careers.ts ported_career_cas_stats: Create-a-Skater's pages again after it)
+        const stats = children.filter(
+            (c) =>
+                c instanceof qb.Struct &&
+                c.get("link") instanceof qb.Name &&
+                qb.nameText((c.get("link") as qb.Name).value, src.names).toLowerCase() === STATS_MENU,
+        ).length;
+        if (!rows.length && stats > 0 && stats === dropped.length) {
+            cats.push(
+                `{\n            text=${nsLocal(page[0]!.toUpperCase() + page.slice(1))}\n` +
+                    `            pad_choose_script=${STATS_SCRIPT}\n        }`,
             );
+            continue;
         }
         if (dropped.length) leftOut.push(`Edit Skater page ${page}: ${dropped.join(", ")}`);
         if (!rows.length) continue;
@@ -1217,11 +1304,11 @@ function editPages(
         lists.push([list, `[\n        ${rows.join("\n        ")}\n    ]`]);
         const title = page[0]!.toUpperCase() + page.slice(1);
         cats.push(
-            `{\n            text=${nsLocal(title)}\n            pad_choose_script=edit_skater_create_options_menu\n` +
+            `{\n            text=${nsLocal(title)}\n            pad_choose_script=${pageScript(id)}\n` +
                 `            pad_choose_params={category=${cats.length + 1} options_array=${list}}\n        }`,
         );
     }
-    return { lists, categories: `[\n        ${cats.join("\n        ")}\n    ]`, count: cats.length, leftOut };
+    return { lists, categories: `[\n        ${cats.join("\n        ")}\n    ]`, count: cats.length, leftOut, locked };
 }
 
 void key;

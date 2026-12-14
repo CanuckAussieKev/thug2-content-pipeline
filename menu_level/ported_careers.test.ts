@@ -7,6 +7,7 @@ import type { HudProfile } from "./ported_career_hud.ts";
 import {
     addCareerPauseExitMusic,
     addCareerPauseItems,
+    addCasStatsReturn,
     addHud,
     addToClassicMenu,
     addToCompetition,
@@ -772,7 +773,10 @@ test("cash unlock: a level bought with the career's cash (round C4CASHLVL)", () 
         levels,
         /if LevelIs Load_MainMenu \{\n {8}if StructureContains structure=\(ported_careers \[<index>\]\) menu \{\n {12}ported_career_menu_rows /,
     );
-    assert.match(levels, /script ported_career_menu_row \{[\s\S]*?if \(<action> = appearance\) \{\n {8}ported_career_cas_open/);
+    assert.match(
+        levels,
+        /script ported_career_menu_row \{[\s\S]*?if \(<action> = appearance\) \{\n {8}ported_career_cas_open/,
+    );
     assert.match(levels, /script ported_career_cash_levels \{[\s\S]*?pad_choose_script=ported_career_cash_buy/);
     // (round CAREERLAYOUT: items carry the level's name alone - the totals, goals, locks and costs are drawn from the data)
     assert.doesNotMatch(levels, /PRO PTS TO SPEND|UNLOCK WITH CASH|LOCKED - /);
@@ -990,4 +994,30 @@ test("save import: the entry's save_import, the start menu's IMPORT item", () =>
     const run = fe.slice(fe.indexOf("script newfe_ported_career_import {"));
     assert.match(run, /if PortedCareer_ImportSave career=<career> \{[^}]*newfe_ported_career_begin career=<career>/);
     assert.match(run, /title="Import Failed"/);
+});
+
+test("the career list: a row's place comes back with the list, stats opens the career's stats screen, CAS's Stats page and back (T3CAS5)", () => {
+    const text = addToLevels(LEVELS, [CAREER]);
+    assert.match(
+        text,
+        /add_roundbar_menu_item text=\(<row>\.text\) pad_choose_script=ported_career_menu_row pad_choose_params=\{career=<career> back=<back> action=<action> focus=\(<first> \+ <r>\)\}/,
+    );
+    assert.match(text, /change ported_career_menu_focus=<focus>/);
+    assert.match(text, /FireEvent type=focus target=newfe_ported_career_vmenu data=\{grid_index=<focus>\}/);
+    assert.match(text, /if \(<action> = stats\) \{[\s\S]*?create_classic_stats_menu/);
+    assert.match(
+        text,
+        /script ported_career_cas_stats \{\n\s+ported_career_cas_leave\n\s+change ported_career_cas_stats_open=1\n\s+create_classic_stats_menu/,
+    );
+    const exit = addCasStatsReturn("script stats_menu_exit {\n    UpdateSkaterStats\n}\n");
+    assert.match(
+        exit,
+        /script stats_menu_exit \{\n {4}if \(ported_career_cas_stats_open = 1\) \{[\s\S]*ported_career_cas_open\n {8}return/,
+    );
+});
+
+test("a career's secrets script runs at the run's end after the levels opened are announced (T3CAS5)", () => {
+    const career: Career = { ...CAREER, unlock_script: "UnlockNormalLvl", secrets_script: "Goal_UnlockingSecrets" };
+    assert.match(careersGlobal([career]), / secrets_script=Goal_UnlockingSecrets /);
+    assert.match(addToLevels(LEVELS, [CAREER]), /script ported_career_give_secrets \{[\s\S]*<secrets_script>\n\}/);
 });

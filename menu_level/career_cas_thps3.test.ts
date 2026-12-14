@@ -5,10 +5,13 @@ import { test } from "node:test";
 import * as zlib from "node:zlib";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import {
+    editScriptsNs,
     evalMeshes,
     evalTarget,
     exceptionsScript,
     flagsOf,
+    LOCKED_ROWS,
+    pageRow,
     scriptBodies,
     shifted,
     statementParams,
@@ -229,5 +232,30 @@ test("readPngBgra: an interlaced (Adam7) 8-bit greyscale PNG", () => {
     assert.deepEqual(
         [...p.bgra].filter((_, i) => i % 4 === 0),
         [10, 20, 30, 40],
+    );
+});
+
+test("a pro's locked rows: THPS3.exe 0x00441CC0's - Name for a pro, the rest of General and Face for a pro or a locked head (T3CAS5)", () => {
+    assert.deepEqual(LOCKED_ROWS["cas_name"], ["is_pro"]);
+    assert.deepEqual(LOCKED_ROWS["cas_face"], ["is_pro", "is_head_locked"]);
+    assert.equal(LOCKED_ROWS["cas_hair"], undefined);
+    const face = pageRow("thps3", "Face", "edit_skater_face", false, "CAS_Face");
+    assert.match(
+        face,
+        /is_enabled_script=thps3_cas_row_enabled\n\s+is_enabled_params=\{locked_if_is_pro locked_if_is_head_locked\}/,
+    );
+    const hair = pageRow("thps3", "Hair", "edit_skater_hair", true, "cas_hair");
+    assert.doesNotMatch(hair, /is_enabled/);
+    assert.match(hair, /modifier/);
+    const ns = editScriptsNs("thps3");
+    assert.match(ns, /script thps3_cas_row_enabled \{/);
+    assert.match(
+        ns,
+        /if GotParam locked_if_is_head_locked \{\n\s+if GotParam is_head_locked \{\n\s+if \(<is_head_locked> = 1\) \{\n\s+return is_enabled=0/,
+    );
+    // (the page's title: Edit Skater for a locked skater, Create Skater else - 0x00442D40)
+    assert.match(
+        ns,
+        /script thps3_cas_page \{[\s\S]*page_title = "Create Skater"[\s\S]*page_title = "Edit Skater"[\s\S]*title=<page_title>/,
     );
 });
