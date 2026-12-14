@@ -548,8 +548,8 @@ export function addMoves(
                     `data only its scripts name (round T4SKIN): ${c.scriptData.join(" ") || "none"}; ` +
                     `THUG2's move tables emptied (${c.thug2TableEntries} entries): ${c.emptied.join(" ") || "none"}; ` +
                     `THUG2's trick structures absent: ${c.lacks}; ` +
-                    `its skater layer (round CAREERSKATER): ${c.layer.scripts} scripts, ${c.layer.installed} installed over THUG2's, ` +
-                    `${c.layer.ownOnly} only its game has` +
+                    `its skater layer (round CAREERSKATER): ${c.layer.scripts} scripts, ${c.layer.installed} installed by name while it runs, ` +
+                    `${c.layer.ownOnly} only its game has, ${c.layer.ownNamed} of the set's under their own names` +
                     (c.layer.notBrought.length
                         ? `, not brought (THUG2's still answers): ${c.layer.notBrought.join(" ")}`
                         : "") +

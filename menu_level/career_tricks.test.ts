@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { checksum, Name, QbFile, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import {
+    careerOnlyScripts,
     directionScripts,
     engineEntries,
     inlineRepeatedTriggers,
@@ -327,4 +328,16 @@ test("the source globals only the brought scripts name come with the set, closed
         scriptDataGlobals([code], globals, (k) => taken.has(k)),
         [checksum("Extra_5050_FS"), checksum("Extra_FS_Grinds")],
     );
+});
+
+test("the set's scripts THUG2 hasn't are the career's alone - not the shared kills, the levels' own, THUG2's or the defined (round TRICKSALL)", () => {
+    const [a, b, kill, level, thug2, notSource] = [1, 2, 3, 4, 5, 6];
+    const out = careerOnlyScripts(
+        [notSource, b, a, kill, level, thug2],
+        (s) => s === thug2,
+        new Set([kill]),
+        new Set([level]),
+        new Set([a, b, kill, level, thug2]),
+    );
+    assert.deepEqual(out, [a, b]);
 });
