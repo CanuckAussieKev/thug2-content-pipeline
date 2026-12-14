@@ -6,6 +6,7 @@ import { test } from "node:test";
 import * as zlib from "node:zlib";
 import { findInstalls } from "./loading_art_games.ts";
 import {
+    fontAudit,
     fontGlyphs,
     hudProfile,
     MESSAGE_FONT_PREFIX,
@@ -13,6 +14,7 @@ import {
     nativeFont,
     picturesFolder,
     readPngBgra,
+    SHARP_PAGE_MARK,
     thps3LetterFall,
     thps3TextFrames,
     writeCareerPictures,
@@ -76,26 +78,79 @@ test("picturesFolder: a folder for the games whose pictures the careers bring", 
     assert.equal(picturesFolder("THUG1"), undefined);
 });
 
-test("nativeFont: THUG2's format word after the first u32, each character map entry padded to 6 bytes", () => {
-    const font = Buffer.alloc(16 + 2 * 4 + 5);
-    font.writeUInt32LE(0x1234, 0);
-    font.writeUInt32LE(2, 4); // characters
-    font.writeUInt32LE(18, 8); // height
-    font.writeUInt32LE(14, 12); // base
-    font.writeUInt16LE(3, 16);
-    font.writeInt16LE(65, 18);
-    font.writeUInt16LE(4, 20);
-    font.writeInt16LE(66, 22);
-    font.write("PAGE!", 24, "latin1");
-    const native = nativeFont(font);
-    assert.equal(native.length, font.length + 4 + 2 * 2);
+// A font of THPS3 / THPS4's form (readSourceFont): glyphs packed edge to edge in one row of a 16-wide page, each glyph
+// filled with its own palette index (1, 2...); index 0 transparent, every other one opaque (PS2 alpha 0x80) - and the
+// page outside the glyphs opaque index 9, as some of THPS3's pages are.
+function sourceFont(glyphs: { ch: number; baseline: number; w: number; h: number }[]): Buffer {
+    const width = 16;
+    const height = 8;
+    const head = Buffer.alloc(16);
+    head.writeUInt32LE(3, 8);
+    head.writeUInt32LE(2, 12);
+    head.writeUInt32LE(glyphs.length, 4);
+    const map = Buffer.alloc(glyphs.length * 4);
+    glyphs.forEach((g, i) => {
+        map.writeUInt16LE(g.baseline, i * 4);
+        map.writeInt16LE(g.ch, i * 4 + 2);
+    });
+    const page = Buffer.alloc(16);
+    page.writeUInt16LE(width, 4);
+    page.writeUInt16LE(height, 6);
+    page.writeUInt16LE(8, 8);
+    page.writeUInt32LE(0xcccccccc, 12);
+    const texels = Buffer.alloc(width * height, 9);
+    const rects = Buffer.alloc(4 + glyphs.length * 8);
+    rects.writeUInt32LE(glyphs.length, 0);
+    let x = 0;
+    glyphs.forEach((g, i) => {
+        for (let yy = 0; yy < g.h; yy++)
+            for (let xx = 0; xx < g.w; xx++) texels[yy * width + x + xx] = xx === 0 && yy === 0 ? 0 : i + 1;
+        rects.writeUInt16LE(x, 4 + i * 8);
+        rects.writeUInt16LE(0, 6 + i * 8);
+        rects.writeUInt16LE(g.w, 8 + i * 8);
+        rects.writeUInt16LE(g.h, 10 + i * 8);
+        x += g.w;
+    });
+    const palette = Buffer.alloc(0x400);
+    for (let i = 1; i < 256; i++) palette.writeUInt32LE(0x80ffffff, i * 4);
+    const out = Buffer.concat([head, map, page, texels, palette, rects]);
+    out.writeUInt32LE(out.length, 0);
+    out.writeUInt32LE(out.length - 16 - map.length, 16 + map.length);
+    return out;
+}
+
+test("nativeFont: THUG2's header and 6-byte map entries; the glyphs packed again with a transparent gutter, marked sharp", () => {
+    const source = sourceFont([
+        { ch: 65, baseline: 3, w: 5, h: 3 },
+        { ch: 66, baseline: 4, w: 6, h: 2 },
+        { ch: 67, baseline: 2, w: 7, h: 3 },
+    ]);
+    const native = nativeFont(source);
     assert.deepEqual(
-        [0, 4, 8, 12, 16].map((at) => native.readUInt32LE(at)),
-        [0x1234, 1, 2, 18, 14],
+        [4, 8, 12, 16].map((at) => native.readUInt32LE(at)),
+        [1, 3, 3, 2],
     );
+    assert.equal(native.readUInt32LE(0), native.length);
     assert.deepEqual([native.readUInt16LE(20), native.readInt16LE(22), native.readUInt16LE(24)], [3, 65, 0]);
     assert.deepEqual([native.readUInt16LE(26), native.readInt16LE(28)], [4, 66]);
-    assert.equal(native.toString("latin1", 32), "PAGE!");
+    const page = 0x14 + 3 * 6;
+    assert.equal(native.readUInt32LE(page + 12), SHARP_PAGE_MARK);
+    assert.equal(native.readUInt32LE(page), native.length - page);
+    // (5 + 6 glyphs fit a 16-wide row with gutters - 1 + 5 + 1 + 6 + 1 - the third goes to the next row, the page 16 high)
+    const { glyphs } = fontGlyphs(native, true);
+    assert.equal(glyphs.size, 3);
+    const audit = fontAudit(source, native);
+    assert.deepEqual(audit, { glyphs: 3, wrongTexels: 0, openRing: 0 });
+    const width = native.readUInt16LE(page + 4);
+    const rects = page + 16 + width * native.readUInt16LE(page + 6) + 0x400 + 4;
+    assert.deepEqual(
+        [0, 1, 2].map((i) => [native.readUInt16LE(rects + i * 8), native.readUInt16LE(rects + i * 8 + 2)]),
+        [
+            [1, 1],
+            [7, 1],
+            [1, 5],
+        ],
+    );
     assert.throws(() => nativeFont(Buffer.alloc(8)));
 });
 
@@ -182,8 +237,8 @@ test("thps3LetterFall: a frame's move first, then 0.6 faster, until the room is 
 });
 
 // (round T3COMP) The font audit: every font of THPS3's and THPS4's installs (when this machine has them) converted as
-// the overlay gets it - each character keeps its glyph (index and baseline) and the page / rectangles after the map are
-// the source's bytes. (The "GOZD" of THPS3's messages was no conversion error: they were drawn in THUG2's testtitle,
+// the overlay gets it - each character keeps its glyph (index and baseline), each glyph its texels, and (round FONTFIX)
+// every glyph has a transparent texel all round it. (The "GOZD" of THPS3's messages was no conversion error: they were drawn in THUG2's testtitle,
 // whose own L is a slanted script L.)
 test("font audit: every converted THPS3 / THPS4 font maps each character to its own glyph", () => {
     const installs = findInstalls();
@@ -204,7 +259,10 @@ test("font audit: every converted THPS3 / THPS4 font maps each character to its 
             fonts += 1;
             for (const [ch, glyph] of from.glyphs)
                 if (to.glyphs.get(ch) !== glyph) wrong.push(`${game} ${file} ${String.fromCharCode(ch)}`);
-            if (to.glyphs.size !== from.glyphs.size || !to.rest.equals(from.rest)) wrong.push(`${game} ${file}`);
+            if (to.glyphs.size !== from.glyphs.size) wrong.push(`${game} ${file}`);
+            // (round FONTFIX) each glyph's texels the source's, and a transparent texel all round it
+            const audit = fontAudit(source, nativeFont(source));
+            if (audit.wrongTexels || audit.openRing) wrong.push(`${game} ${file} ${JSON.stringify(audit)}`);
         }
     }
     assert.deepEqual(wrong, [], `${fonts} fonts`);
@@ -215,9 +273,7 @@ test("THPS3's message fonts: every font of its Data\\Fonts into the overlay unde
     try {
         const install = path.join(dir, "THPS3");
         fs.mkdirSync(path.join(install, "Data", "Fonts"), { recursive: true });
-        const font = Buffer.alloc(16 + 4 + 3);
-        font.writeUInt32LE(1, 4);
-        font.writeInt16LE(76, 18);
+        const font = sourceFont([{ ch: 76, baseline: 2, w: 3, h: 3 }]);
         fs.writeFileSync(path.join(install, "Data", "Fonts", "Title.fnt"), font);
         fs.writeFileSync(path.join(install, "Data", "Fonts", "readme.txt"), "x");
         const overlay = path.join(dir, "overlay");
