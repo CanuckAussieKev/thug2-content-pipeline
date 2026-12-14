@@ -39,7 +39,6 @@ import * as path from "node:path";
 import { parseArgs } from "node:util";
 import { FormatError } from "thug2-level-converter-core/level_port/binio.ts";
 import * as common from "thug2-level-converter-core/level_port/common.ts";
-import * as geometry from "thug2-level-converter-core/level_port/geometry.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
