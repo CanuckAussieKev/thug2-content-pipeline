@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { packWeights } from "thug2-level-converter-core/level_port/thug2_scene.ts";
-import { engineWeights } from "./rebind.ts";
+import { atQ, engineWeights, type Rebind } from "./rebind.ts";
 
 // The packed fields as the engine reads them (MeshRef::set_up_skinning: signed 11 / 11 / 10 bits).
 const engineRead = (weights: readonly number[]): number[] => {
@@ -56,4 +56,31 @@ test("every split of three weights reads non-negative and sums to 1", () => {
             );
             assert.ok(read.every((w) => w >= 0) && Math.abs(sum(read) - 1) < 1 / 1000, `${a} ${b}: ${read}`);
         }
+});
+
+// (round T3CAS7) A chest bone whose joint moved up 3.6 and a neck whose joint moved down 1.5 (THPS3's onto THUG2's): a
+// chest vertex beside the neck moves as the neck joint did, not 5 units over the neck's own vertices.
+test("atQ: a vertex moves as the joints near it moved", () => {
+    const r = {
+        targetOf: [0, 1],
+        measuredFrom: [0, 1],
+        near: [[0, 1], [1]],
+        moved: [
+            [0, 3.6, 0],
+            [0, -1.5, 0],
+        ],
+        bind: {
+            p: [
+                [0, 49.6, 0],
+                [0, 61.7, 0],
+            ],
+            q: [],
+        },
+    } as unknown as Rebind;
+    const nearNeck = atQ(r, 0, [0, 61.2, 0]);
+    assert.ok(Math.abs(nearNeck[1] - (61.2 - 1.5)) < 0.1, `${nearNeck[1]}`);
+    const atChest = atQ(r, 0, [0, 49.6, 0]);
+    assert.ok(Math.abs(atChest[1] - (49.6 + 3.6)) < 1e-3);
+    const neck = atQ(r, 1, [0, 62, 0]);
+    assert.equal(neck[1], 62 - 1.5);
 });
