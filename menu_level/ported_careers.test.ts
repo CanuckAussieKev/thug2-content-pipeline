@@ -1000,10 +1000,10 @@ test("the career list: a row's place comes back with the list, stats opens the c
     const text = addToLevels(LEVELS, [CAREER]);
     assert.match(
         text,
-        /add_roundbar_menu_item text=\(<row>\.text\) pad_choose_script=ported_career_menu_row pad_choose_params=\{career=<career> back=<back> action=<action> focus=\(<first> \+ <r>\)\}/,
+        /add_roundbar_menu_item text=\(<row>\.text\) id=<row_id> pad_choose_script=ported_career_menu_row pad_choose_params=\{career=<career> back=<back> action=<action> focus=<row_id>\}/,
     );
     assert.match(text, /change ported_career_menu_focus=<focus>/);
-    assert.match(text, /FireEvent type=focus target=newfe_ported_career_vmenu data=\{grid_index=<focus>\}/);
+    assert.match(text, /focus_data = \{child_id=<focus>\}[\s\S]*roundbar_menu_finish build_pause_parts=0 data=<focus_data>/);
     assert.match(text, /if \(<action> = stats\) \{[\s\S]*?create_classic_stats_menu/);
     assert.match(
         text,

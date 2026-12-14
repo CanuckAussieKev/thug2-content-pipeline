@@ -1519,18 +1519,17 @@ script newfe_ported_career_menu {
             ported_career_menu_rows career=<career> back=<back> rows=(ported_careers [<index>].menu)
         }
     }
-    roundbar_menu_finish build_pause_parts=0
+    // (round T3CAS5: back from a row's screen, that row selected - roundbar_menu_finish's focus with its data: the
+    // row's id, the menu's child_id)
+    focus_data = {}
     if GotParam focus {
-        if (<focus> > -1) {
-            FireEvent type=unfocus target=newfe_ported_career_vmenu
-            FireEvent type=focus target=newfe_ported_career_vmenu data={grid_index=<focus>}
+        if ObjectExists id=<focus> {
+            focus_data = {child_id=<focus>}
         }
     }
+    roundbar_menu_finish build_pause_parts=0 data=<focus_data>
 }
 script ported_career_menu_rows {
-    GetScreenElementChildren id=newfe_ported_career_vmenu
-    GetArraySize <children>
-    first = <array_size>
     GetArraySize <rows>
     num_rows = <array_size>
     r = 0
@@ -1542,7 +1541,8 @@ script ported_career_menu_rows {
         } else {
             runs = 0
 ${MENU_RUN_TESTS}            if (<runs> = 1) {
-                add_roundbar_menu_item text=(<row>.text) pad_choose_script=ported_career_menu_row pad_choose_params={career=<career> back=<back> action=<action> focus=(<first> + <r>)}
+                FormatText ChecksumName=row_id "ported_career_menu_row_%r" r=<r>
+                add_roundbar_menu_item text=(<row>.text) id=<row_id> pad_choose_script=ported_career_menu_row pad_choose_params={career=<career> back=<back> action=<action> focus=<row_id>}
             } else {
                 add_roundbar_menu_item text=(<row>.text) not_focusable
             }
@@ -1592,7 +1592,7 @@ script ported_career_menu_reopen {
         DestroyScreenElement id=current_menu_anchor
     }
     newfe_ported_career_menu career=(ported_career_menu_career) back=(ported_career_menu_back) focus=(ported_career_menu_focus)
-    change ported_career_menu_focus=-1
+    change ported_career_menu_focus=none
 }
 script ported_career_cas_open {
     GoalManager_HidePoints
@@ -2771,7 +2771,7 @@ const LAUNCH_SS_RETURN =
     "    if (ported_career_menu_open = 1) {\n        ported_career_menu_reopen\n        return\n    }\n";
 const MENU_GLOBALS =
     "ported_career_menu_open = 0\nported_career_menu_career = none\nported_career_menu_back = none\n" +
-    "ported_career_menu_focus = -1\nported_career_cas_stats_open = 0\n";
+    "ported_career_menu_focus = none\nported_career_cas_stats_open = 0\n";
 const CAS_EXIT_ANCHOR = "script edit_skater_menu_exit {\n";
 const CAS_EXIT_RETURN =
     "    if (ported_career_menu_open = 1) {\n        if ! GotParam just_exit {\n            ported_career_cas_close\n        }\n        return\n    }\n";

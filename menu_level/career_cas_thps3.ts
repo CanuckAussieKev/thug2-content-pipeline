@@ -1220,6 +1220,7 @@ export const TITLE_OPEN = "Create Skater";
 // is_enabled_script - mainmenu_cas.qb update_options_menu) and a page's opening with THPS3's title
 export const rowEnabledScript = (id: string): string => `${id}_cas_row_enabled`;
 export const pageScript = (id: string): string => `${id}_cas_page`;
+export const pageLocksScript = (id: string): string => `${id}_cas_page_locks`;
 export function editScriptsNs(id: string): string {
     const lock = (flag: ProLock): string =>
         `    if GotParam locked_if_${flag} {\n        if GotParam ${flag} {\n            if (<${flag}> = 1) {\n` +
@@ -1234,7 +1235,25 @@ export function editScriptsNs(id: string): string {
         "    GetSkaterProfileInfo player=<CurrentSkaterProfileIndex>\n" +
         `    page_title = ${nsString(TITLE_OPEN)}\n` +
         `    if GotParam is_locked {\n        if (<is_locked> = 1) {\n            page_title = ${nsString(TITLE_LOCKED)}\n        }\n    }\n` +
-        "    edit_skater_create_options_menu category=<category> options_array=<options_array> title=<page_title>\n}\n"
+        "    edit_skater_create_options_menu category=<category> options_array=<options_array> title=<page_title>\n" +
+        `    ${pageLocksScript(id)}\n}\n` +
+        // (THUG2's options menu tests its rows' is_enabled_script as the selection moves - mainmenu_cas.qb
+        // update_options_menu - but never the selected one, the first when the page opens: THPS3's page opens with its
+        // locked rows locked (0x00441CC0 as the page is shown), the first open one selected)
+        `script ${pageLocksScript(id)} {\n` +
+        "    if ! ScreenElementExists id=options_vmenu {\n        return\n    }\n" +
+        "    GetScreenElementChildren id=options_vmenu\n    GetArraySize <children>\n" +
+        "    first = -1\n    index = 0\n    while {\n" +
+        "        RemoveParameter is_enabled_script\n        (<children> [<index>]):GetTags\n        enabled = 1\n" +
+        "        if GotParam is_enabled_script {\n            <is_enabled_script> <is_enabled_params>\n" +
+        "            enabled = <is_enabled>\n        }\n" +
+        "        if (<enabled> = 0) {\n" +
+        "            SetScreenElementProps {\n                id=(<children> [<index>])\n                not_focusable\n            }\n" +
+        "            SetScreenElementProps {\n                id={(<children> [<index>]) child=text}\n                rgba=[70 70 70 120]\n            }\n" +
+        "        } else {\n            if (<first> = -1) {\n                first = <index>\n            }\n        }\n" +
+        "        index = (<index> + 1)\n    } repeat <array_size>\n" +
+        "    if (<first> > 0) {\n        FireEvent type=unfocus target=options_vmenu\n" +
+        "        FireEvent type=focus target=options_vmenu data={grid_index=<first>}\n    }\n}\n"
     );
 }
 

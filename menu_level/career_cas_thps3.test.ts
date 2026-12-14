@@ -258,4 +258,7 @@ test("a pro's locked rows: THPS3.exe 0x00441CC0's - Name for a pro, the rest of 
         ns,
         /script thps3_cas_page \{[\s\S]*page_title = "Create Skater"[\s\S]*page_title = "Edit Skater"[\s\S]*title=<page_title>/,
     );
+    // (the page opens with its locked rows locked, the first open one selected)
+    assert.match(ns, /title=<page_title>\n {4}thps3_cas_page_locks\n\}/);
+    assert.match(ns, /script thps3_cas_page_locks \{[\s\S]*not_focusable[\s\S]*data=\{grid_index=<first>\}/);
 });
