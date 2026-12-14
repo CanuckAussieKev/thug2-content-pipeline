@@ -541,6 +541,7 @@ export function addMoves(
             report.push(
                 `career ${career.id}: its game's tricks - ${c.tricks} tricks, ${c.lists} trick lists, ${c.keyMaps} key maps, ` +
                     `${c.data} other trick data, ${c.scripts} scripts THUG2 hasn't; ` +
+                    `data only its scripts name (round T4SKIN): ${c.scriptData.join(" ") || "none"}; ` +
                     `THUG2's move tables emptied (${c.thug2TableEntries} entries): ${c.emptied.join(" ") || "none"}; ` +
                     `THUG2's trick structures absent: ${c.lacks}; ` +
                     `its skater layer (round CAREERSKATER): ${c.layer.scripts} scripts, ${c.layer.installed} installed over THUG2's, ` +
@@ -605,8 +606,16 @@ export function addCas(
         const rigOf = CAS_RIGS[career.game.toUpperCase()];
         const install = rigOf === undefined ? undefined : installs[rigOf.install];
         const tricks = careerTricks.get(career);
-        const retarget = builtAnims(career)?.retarget;
-        if (rigOf === undefined || install === undefined || retarget === undefined) {
+        const built = builtAnims(career);
+        // (round T4CAS3: the skater on its game's own skeleton - the parts as they are - or re-skinned onto THUG2's by
+        // the clips' rig)
+        const skin =
+            built?.own !== undefined
+                ? { own: built.own }
+                : built?.retarget !== undefined
+                  ? { retarget: built.retarget }
+                  : undefined;
+        if (rigOf === undefined || install === undefined || skin === undefined) {
             report.push(
                 `career ${career.id}: its Create-a-Skater: THUG2's (${rigOf === undefined ? `no CAS rig for ${career.game}` : `no ${career.game} install`})`,
             );
@@ -618,7 +627,7 @@ export function addCas(
             scripts,
             game,
             install,
-            retarget,
+            skin,
             decompile,
             compileScripts,
             new Set(tricks?.fields.keys() ?? []),
@@ -945,7 +954,7 @@ export function careersGlobal(careers: readonly Career[]): string {
         const tricks =
             set === undefined
                 ? ""
-                : ` trick_set=${set.global} trick_set_lacks=${set.lacksGlobal} skater_layer=${set.layerGlobal}${set.anims?.rows.length ? ` trick_anims=${loadScript(career.id)}` : ""}`;
+                : ` trick_set=${set.global} trick_set_lacks=${set.lacksGlobal} skater_layer=${set.layerGlobal}${set.anims?.rows.length && set.anims.rig.own === undefined ? ` trick_anims=${loadScript(career.id)}` : ""}`;
         // (round CAREERCAS: cas_set - the global of its game's Create-a-Skater, career_cas.ts)
         const casSet = careerCas.get(career);
         const cas = casSet === undefined ? "" : ` cas_set=${casSet.global}`;
