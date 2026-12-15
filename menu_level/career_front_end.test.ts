@@ -6,8 +6,10 @@ import {
     addShopPlaceHooks,
     FRONT_END_HOOKS,
     frontEndLayer,
+    SELECT_SHORTCUT,
     type SourceScripts,
     screenPlace,
+    selectHandler,
 } from "./career_front_end.ts";
 
 // A statement's tokens: names (0x16), `=` (0x07) between a key and its value.
@@ -102,6 +104,32 @@ test("frontEndLayer: its game's nodes and clips in THUG2's front-end names, THUG
     assert.match(layer.ns, /\n {4}cas_setup_rotating_camera=thps4_front_end_camera\n/);
     // nothing of THUG2's main menu
     assert.doesNotMatch(layer.ns, /trg_playerrestart|TRG_TR_Level_Light|virtual_cam/i);
+    // its game handed pad_select nothing: THUG2's Select shortcut none (round CAREERSHOP3)
+    assert.match(layer.ns, new RegExp(`\\n {4}${SELECT_SHORTCUT}=thps4_front_end_none\\n`));
+});
+
+test("selectHandler: the script a game hands pad_select as an event handler, none for a button mapping", () => {
+    const tok = (t: number, name?: string): Tok => [t, name === undefined ? Buffer.alloc(0) : word(qb.checksum(name))];
+    const names = new Map(
+        [
+            ["pad_select", "my_select"],
+            ["select", "x"],
+        ]
+            .flat()
+            .map((n) => [qb.checksum(n), n] as const),
+    );
+    const handler: Tok[] = [
+        tok(0x05),
+        tok(0x03),
+        tok(0x16, "pad_select"),
+        tok(0x16, "my_select"),
+        tok(0x04),
+        tok(0x06),
+    ];
+    const mapping: Tok[] = [tok(0x05), tok(0x16, "select"), tok(0x16, "pad_select"), tok(0x06)];
+    const mk = (line: Tok[]): SourceScripts => ({ names, lines: new Map([[1, [line]]]), clips: new Set() });
+    assert.equal(selectHandler(mk(handler)), "my_select");
+    assert.equal(selectHandler(mk(mapping)), undefined);
 });
 
 const SKATESHOP = `script SkateshopAI {
