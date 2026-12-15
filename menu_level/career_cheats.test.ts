@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CHEAT_EFFECTS, CHEAT_SCRIPTS, rowText, UNLOCK_GLOBALS, unlockGlobalsText } from "./career_cheats.ts";
+import * as qb from "thug2-level-converter-core/level_port/qb.ts";
+import {
+    CHEAT_EFFECTS,
+    CHEAT_SCRIPTS,
+    careerGlobal,
+    changedGlobals,
+    rowText,
+    type Sources,
+    UNLOCK_GLOBALS,
+    unlockGlobalsText,
+} from "./career_cheats.ts";
 import { RUNS } from "./career_menu.ts";
 import { pauseEntryText, pauseScripts } from "./career_pause.ts";
 
@@ -38,4 +48,30 @@ test("the career menu runs Cheats; the pause menu makes it", () => {
     assert.match(pauseScripts(), /script ported_pause_cheats \{\n {4}if ! InNetGame/);
     assert.match(CHEAT_SCRIPTS, /PortedCareer_TryCheatString string=<string>/);
     assert.match(CHEAT_SCRIPTS, /script ported_career_cheat_toggle/);
+});
+
+// (round T3CHEATS4) the career's own state: every global the source's scripts change
+test("changedGlobals / careerGlobal: the globals a change statement names, under the career's name", () => {
+    const n = (s: string): Buffer => Buffer.from(Uint32Array.of(qb.checksum(s)).buffer);
+    const file = new qb.QbFile(
+        Buffer.concat([
+            Buffer.from([0x23, 0x16]),
+            n("cheat_give_neversoft_skaters"),
+            Buffer.from([0x01, 0x16]),
+            n("change"),
+            Buffer.from([0x16]),
+            n("give_neversoft_skaters"),
+            Buffer.from([0x07, 0x17, 1, 0, 0, 0, 0x01, 0x24, 0x01, 0x00]),
+        ]),
+        "cheats.qb",
+    );
+    const src: Sources = {
+        files: new Map([["cheats.qb", file]]),
+        names: new Map(),
+        ints: new Map(),
+        aliases: new Map(),
+        globals: new Map(),
+    };
+    assert.deepEqual([...changedGlobals(src)], [qb.checksum("give_neversoft_skaters")]);
+    assert.equal(careerGlobal("thps3", "give_neversoft_skaters"), "thps3_global_give_neversoft_skaters");
 });

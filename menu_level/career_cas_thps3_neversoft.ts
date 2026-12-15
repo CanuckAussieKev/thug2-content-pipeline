@@ -37,11 +37,13 @@ export interface NeversoftScripts {
     missing: string[]; // statements the port has no command for
 }
 
-// The scripts `start` reaches, translated (`scripts`: THPS3's script bodies by name).
+// The scripts `start` reaches, translated (`scripts`: THPS3's script bodies by name; `global`: a word's name in the
+// career's scripts - the career's own for a global THPS3's scripts change, career_cheats.ts careerGlobal - or undefined).
 export function neversoftScripts(
     id: string,
     start: string,
     scripts: (name: string) => readonly string[] | undefined,
+    global: (word: string) => string | undefined = () => undefined,
 ): NeversoftScripts {
     const made = new Map<string, string>();
     const missing: string[] = [];
@@ -90,6 +92,8 @@ export function neversoftScripts(
                 todo.push(n.toLowerCase());
                 return `do=${portScript(id, n)}`;
             });
+            // (round T3CHEATS4: THPS3's state the career keeps - IsTrue give_neversoft_skaters reads the career's)
+            text = text.replace(/(?<![<\w"])([A-Za-z_][A-Za-z0-9_]*)\b(?!\s*=|>)/g, (m, n: string) => global(n) ?? m);
             out.push(text);
         }
         bodies.push(`script ${portScript(id, name)} {\n${out.map((l) => `    ${l}`).join("\n")}\n}\n`);

@@ -76,3 +76,16 @@ test("neversoftListText: each entry's appearance the set's, the rest as THPS3 ha
     assert.match(out!.text, /appearance=\{made\}/);
     assert.equal(leftOut.length, 1);
 });
+
+// (round T3CHEATS4) THPS3's state the career keeps: a global its scripts change read under the career's name
+test("neversoftScripts: a global THPS3's scripts change is read as the career's", () => {
+    const made = neversoftScripts(
+        "thps3",
+        "check_for_neversoft_skaters",
+        (n) => SCRIPTS.get(n.toLowerCase()),
+        (word) => (word.toLowerCase() === "give_neversoft_skaters" ? `thps3_global_${word}` : undefined),
+    );
+    assert.match(made.ns, /if IsTrue thps3_global_give_neversoft_skaters \{/);
+    assert.doesNotMatch(made.ns, /IsTrue give_neversoft_skaters/);
+    assert.match(made.ns, /contains=<string>/);
+});

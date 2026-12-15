@@ -86,6 +86,7 @@ import {
     readGeneralMenus,
 } from "./career_cas_thps3_general.ts";
 import { NEVERSOFT_LIST, neversoftListText, neversoftScripts, portScript } from "./career_cas_thps3_neversoft.ts";
+import { careerGlobal, changedGlobals, readSources } from "./career_cheats.ts";
 import { nativeImg } from "./loading_art.ts";
 import { readPngBgra } from "./ported_career_hud.ts";
 
@@ -1270,14 +1271,18 @@ export function buildThps3CasSet(
     const generalMissing: string[] = [];
     const general = generalRows(g(GENERAL_ROWS), src.names, generalMenus, generalMissing);
     if (generalMissing.length) leftOut.push(`Edit Skater page general: ${generalMissing.join(", ")}`);
-    // (round T3CHEATS3) the scripts the name keyboard's other handlers run, made the set's
+    // (round T3CHEATS3) the scripts the name keyboard's other handlers run, made the set's; (round T3CHEATS4) THPS3's
+    // globals its scripts change read as the career's own (career_cheats.ts careerGlobal)
+    const careerState = changedGlobals(readSources(folder));
     const changed = new Map<string, string>();
     const changedNs: string[] = [];
     for (const m of generalMenus.values())
         if (m.kind === "keyboard")
             for (const t of m.changed) {
                 if (changed.has(t.toLowerCase())) continue;
-                const made = neversoftScripts(id, t, src.scripts);
+                const made = neversoftScripts(id, t, src.scripts, (word) =>
+                    careerState.has(qb.checksum(word)) ? careerGlobal(id, word) : undefined,
+                );
                 if (made.missing.length) {
                     leftOut.push(`General page: ${t} not run - no command for ${made.missing.join(", ")}`);
                     continue;

@@ -135,3 +135,53 @@ export function qwertyKeyboard(text: string): string {
     }
     return text;
 }
+
+// (round T3CHEATS4) NOT ORIGINAL - the on-screen keyboard telling a caller each change of its text, as THPS3's keyboard
+// did (its ContentsChangedEventHandler: a ported THPS3 career's name keyboard runs THPS3's Neversoft name check on every
+// change - career_cas_thps3_general.ts). create_onscreen_keyboard takes contents_changed_script=<script> and
+// contents_changed_params={...}: kept on the keyboard (its anchor's tags) with the text it opened with; after a key is
+// typed (keyboard_button_pressed) or erased (keyboard_handle_backspace), keyboard_contents_changed runs the script with
+// those parameters and string=<the text now> when the text differs from the last it was told. Every keyboard the
+// game's scripts make without them is as it was.
+export const CONTENTS_CHANGED_SCRIPT = "keyboard_contents_changed";
+export function contentsChangedKeyboard(text: string): string {
+    text = text.replace(/\r\n?/g, "\n");
+    const alias = "AssignAlias id=keyboard_anchor alias=current_menu_anchor";
+    once(text, alias, "create_onscreen_keyboard's AssignAlias");
+    const create = scriptAt(text, "create_onscreen_keyboard");
+    const at = text.indexOf(alias);
+    if (!create || at < create.start || at > create.end)
+        throw new Error("keyboard.qb: the AssignAlias isn't create_onscreen_keyboard's");
+    const lineEnd = text.indexOf("\n", at);
+    text =
+        `${text.slice(0, lineEnd + 1)}` +
+        "    if GotParam contents_changed_script {\n" +
+        "        keyboard_anchor:SetTags contents_changed_script=<contents_changed_script> contents_changed_params=<contents_changed_params> contents_last=<text>\n" +
+        "    }\n" +
+        text.slice(lineEnd + 1);
+    for (const name of ["keyboard_button_pressed", "keyboard_handle_backspace"]) {
+        const found = scriptAt(text, name);
+        if (!found) throw new Error(`keyboard.qb: ${name} not found`);
+        const close = text.lastIndexOf("}", found.end);
+        text = `${text.slice(0, close)}    ${CONTENTS_CHANGED_SCRIPT}\n${text.slice(close)}`;
+    }
+    // (the new script before the names' table NeverScript ends its text with, when there is one)
+    const table = text.search(/^__register_checksums__/m);
+    const [head, tail] = table < 0 ? [text.replace(/\n*$/, "\n"), ""] : [text.slice(0, table), text.slice(table)];
+    return (
+        head +
+        `script ${CONTENTS_CHANGED_SCRIPT} {\n` +
+        "    if ObjectExists id=keyboard_anchor {\n" +
+        "        keyboard_anchor:GetTags\n" +
+        "        if GotParam contents_changed_script {\n" +
+        "            GetTextElementString id=keyboard_current_string\n" +
+        "            if ! (<string> = <contents_last>) {\n" +
+        "                keyboard_anchor:SetTags contents_last=<string>\n" +
+        "                <contents_changed_script> <contents_changed_params> string=<string>\n" +
+        "            }\n" +
+        "        }\n" +
+        "    }\n" +
+        "}\n" +
+        tail
+    );
+}

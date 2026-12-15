@@ -15,7 +15,8 @@
 // Street / All-around / Vert, Stance Regular / Goofy, Push Style Never Mongo / Always Mongo / Mongo on Switch (VALUE_TEXT).
 // A height or weight stored is inches x 1/72 / pounds x 1/180 (0x004BBEF0), the body made again
 // (career_cas_thps3_body.ts). THPS3's name check (check_for_neversoft_skaters - its Neversoft names once the weeatdirt
-// code set give_neversoft_skaters): run on the name entered (round T3CHEATS3, career_cas_thps3.ts neversoftNs). The
+// code set give_neversoft_skaters): run on every change of the name typed, as THPS3's keyboard ran it (round T3CHEATS4;
+// career_cas_thps3.ts neversoftNs, the keyboard's contents_changed_script - keyboard_qwerty.ts). The
 // rows a pro can't change: LOCKED_ROWS (the row-enabled script).
 
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
@@ -166,6 +167,7 @@ const changeScript = (id: string): string => `${id}_cas_general_change`;
 const rowScript = (id: string): string => `${id}_cas_general_row`;
 const keyboardScript = (id: string): string => `${id}_cas_general_keyboard`;
 const keyboardDoneScript = (id: string): string => `${id}_cas_general_keyboard_done`;
+const keyboardChangedScript = (id: string): string => `${id}_cas_general_keyboard_changed`;
 const rowItem = (id: string, row: string): string => `${id}_cas_general_${row}`.toLowerCase();
 // (round T3CAS7) a row's submenu (THPS3's slider / list), a choice's setting and its selection's
 const subScript = (id: string): string => `${id}_cas_general_sub`;
@@ -400,11 +402,26 @@ export function generalNs(
         `    if GotParam back {\n        ${generalScript(id)} focus=<focus>\n    }\n}\n` +
         `script ${pickFocusScript(id)} {\n    edit_skater_info_focus <...>\n` +
         `    if GotParam select {\n        ${pickScript(id)} <...>\n    }\n}\n`;
+    // (round T3CHEATS4) THPS3's other handlers of a keyboard (its Neversoft names: ContentsChangedEventHandler) run as
+    // the text changes, the text typed so far given (string=): the on-screen keyboard's contents_changed_script
+    // (keyboard_qwerty.ts contentsChangedKeyboard), the row's field its parameter
+    const changedRows = rows
+        .filter((r) => r.menu.kind === "keyboard")
+        .map((r) => ({
+            field: r.menu.field,
+            scripts: (r.menu.kind === "keyboard" ? r.menu.changed : [])
+                .map((t) => changedScripts.get(t.toLowerCase()))
+                .filter((t): t is string => t !== undefined),
+        }))
+        .filter((r) => r.scripts.length > 0);
     const keyboard =
         `script ${keyboardScript(id)} {\n` +
         "    FireEvent type=unfocus target=cas_category_menu\n    DestroyScreenElement id=current_menu_anchor\n    wait 1 frame\n" +
         "    create_onscreen_keyboard {\n        text=<text>\n        keyboard_title=<title>\n        min_length=0\n        max_length=<max_length>\n" +
         "        text_to_change=<field>\n        focus=<focus>\n" +
+        (changedRows.length
+            ? `        contents_changed_script=${keyboardChangedScript(id)}\n        contents_changed_params={text_to_change=<field>}\n`
+            : "") +
         `        keyboard_done_script=${keyboardDoneScript(id)}\n        keyboard_cancel_script=${keyboardDoneScript(id)}\n        allow_cancel\n    }\n}\n` +
         `script ${keyboardDoneScript(id)} {\n` +
         "    GetTextElementString id=keyboard_current_string\n    GetCurrentSkaterProfileIndex\n" +
@@ -412,18 +429,22 @@ export function generalNs(
             .filter((r) => r.menu.kind === "keyboard")
             .map(
                 (r) =>
-                    `    if (<text_to_change> = ${r.menu.field}) {\n        SetSkaterProfileInfo player=<CurrentSkaterProfileIndex> params={${r.menu.field}=<string>}\n` +
-                    // (round T3CHEATS3) THPS3's other handlers of the keyboard (its Neversoft names), on the text typed -
-                    // run once it's entered: THUG2's keyboard tells nothing as the text changes
-                    (r.menu.kind === "keyboard" ? r.menu.changed : [])
-                        .map((t) => changedScripts.get(t.toLowerCase()))
-                        .filter((t): t is string => t !== undefined)
-                        .map((t) => `        ${t} string=<string>\n`)
-                        .join("") +
-                    "    }\n",
+                    `    if (<text_to_change> = ${r.menu.field}) {\n        SetSkaterProfileInfo player=<CurrentSkaterProfileIndex> params={${r.menu.field}=<string>}\n    }\n`,
             )
             .join("") +
-        `    destroy_onscreen_keyboard\n    ${generalScript(id)} focus=<focus>\n}\n`;
+        `    destroy_onscreen_keyboard\n    ${generalScript(id)} focus=<focus>\n}\n` +
+        (changedRows.length
+            ? `script ${keyboardChangedScript(id)} {\n` +
+              changedRows
+                  .map(
+                      (r) =>
+                          `    if (<text_to_change> = ${r.field}) {\n` +
+                          r.scripts.map((t) => `        ${t} string=<string>\n`).join("") +
+                          "    }\n",
+                  )
+                  .join("") +
+              "}\n"
+            : "");
     return values + screen + row + change + sub + pick + keyboard;
 }
 

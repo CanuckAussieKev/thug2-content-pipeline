@@ -159,8 +159,34 @@ export function readSources(folder: string): Sources {
     return s;
 }
 
+// (round T3CHEATS4) A source game's script state is the career's own: a global its scripts `change` (cheats.qb's
+// give_neversoft_skaters, select_shift) is read and written in the career's translated scripts under the career's name
+// for it, `<career>_global_<name>` - never THUG2's global of the same name (THUG2's own start-up turns its
+// give_neversoft_skaters on in a debug build: the career's Neversoft names were open without the weeatdirt code). Declared
+// with the source's value (careerCheats). The pipeline's translations of a career's scripts (the cheats, the Create-a-
+// Skater name check - career_cas_thps3_neversoft.ts) use it.
+export const careerGlobal = (id: string, name: string): string => `${id}_global_${name}`;
+// The globals the source's scripts `change` (`change <name>=...` in any script of any file), by checksum.
+export function changedGlobals(src: Sources): Set<number> {
+    const out = new Set<number>();
+    const change = qb.checksum("change");
+    for (const f of src.files.values())
+        for (const statements of f.scripts.values())
+            for (const line of statements)
+                for (let i = 0; i + 2 < line.length; i++)
+                    if (
+                        line[i]![0] === 0x16 &&
+                        u32(line[i]![1]) === change &&
+                        line[i + 1]![0] === 0x16 &&
+                        line[i + 2]![0] === 0x07
+                    )
+                        out.add(u32(line[i + 1]![1]));
+    return out;
+}
+
 export interface Translation {
     prefix: string; // the career's scripts' prefix (thps3_cheat_)
+    global: (name: number) => string; // a global's name in the career's scripts (careerGlobal for the changed ones)
     flagName: (constant: number) => string; // a global flag constant's career flag
     soundPath: (sound: number) => string | undefined; // a sound's LoadSound path in the port (none: not converted)
 }
@@ -229,7 +255,7 @@ function translateScript(
                 const a = args[0];
                 if (a?.key === undefined || a.int === undefined)
                     throw new Error(`${nameOf(script)}: change of no number`);
-                return `change ${nameOf(a.key)}=${a.int}`;
+                return `change ${tr.global(a.key)}=${a.int}`;
             }
             case "playsound": {
                 const sound = args[0]?.name;
@@ -365,8 +391,10 @@ export function careerCheats(
                         const p = str(line[i + 1]![1]);
                         soundPaths.set(qb.checksum(p.split(/[\\/]/).pop()!), p);
                     }
+    const changed = changedGlobals(src);
     const tr: Translation = {
         prefix,
+        global: (name) => (changed.has(name) ? careerGlobal(id, nameOf(name)) : nameOf(name)),
         flagName: (bit) => globalFlags.find((f) => f.bit === bit)?.flag ?? nameOfConstant(src, bit),
         soundPath: (sound) => {
             const p = soundPaths.get(sound);
@@ -388,11 +416,14 @@ export function careerCheats(
     let ns = "";
     for (const s of reach(file, roots)) ns += translateScript(file, s, src, tr, unported, panels);
     for (const p of panels) ns += panelScript(file, p, src, tr);
-    // (a global the scripts change that THUG2's scripts have no value of: the source's, as its file gave it)
-    for (const m of ns.matchAll(/^\s*change (\w+)=/gm)) {
-        const v = src.globals.get(qb.checksum(m[1]!));
-        if (typeof v === "number" && !ns.includes(`\n${m[1]} = `)) ns = `${m[1]} = ${v}\n${ns}`;
+    // (every global the source's scripts change, the career's own: declared with the source's value, as its file gave
+    // it - for the scripts here and the Create-a-Skater name check's reads, career_cas_thps3_neversoft.ts)
+    const declared: string[] = [];
+    for (const g of [...changed].sort((a, b) => a - b)) {
+        const v = src.globals.get(g);
+        if (typeof v === "number") declared.push(`${careerGlobal(id, nameOf(g))} = ${v}\n`);
     }
+    ns = declared.join("") + ns;
     // the keyboard (optionsmenu.qb create_cheat_keyboard's keyboardcontrol)
     const keyboard = keyboardOf(src);
     // the pause menu's rows
