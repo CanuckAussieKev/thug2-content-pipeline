@@ -29,6 +29,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
+import { scopedGlobalName } from "thug2-level-converter-core/level_port/script_port.ts";
 import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
 import { FLAG_COMMANDS } from "thug2-thps3-level-converter/thps3_levels/thps3_career_scripts.ts";
 
@@ -165,7 +166,8 @@ export function readSources(folder: string): Sources {
 // give_neversoft_skaters on in a debug build: the career's Neversoft names were open without the weeatdirt code). Declared
 // with the source's value (careerCheats). The pipeline's translations of a career's scripts (the cheats, the Create-a-
 // Skater name check - career_cas_thps3_neversoft.ts) use it.
-export const careerGlobal = (id: string, name: string): string => `${id}_global_${name}`;
+// (round CAREERGLOBALS: core's scopedGlobalName - the translator gives the scripts' reads the same copy)
+export const careerGlobal = scopedGlobalName;
 // The globals the source's scripts `change` (`change <name>=...` in any script of any file), by checksum.
 export function changedGlobals(src: Sources): Set<number> {
     const out = new Set<number>();
