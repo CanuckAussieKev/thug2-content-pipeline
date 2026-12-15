@@ -31,6 +31,7 @@ import {
     saveImportText,
     shopGlobalScripts,
     unlockText,
+    withFrontEndMenus,
 } from "./ported_careers.ts";
 
 const CAREER: Career = {
@@ -803,11 +804,17 @@ test("cash unlock: a level bought with the career's cash (round C4CASHLVL)", () 
         levels,
         /ported_career_cash_levels career=<career> back=<back> levels=<levels>\n[\s\S]*?\n {4}roundbar_menu_finish/,
     );
-    // (round T3CAS4) in the front end, the career's own menu rows after the levels
+    // (round T3CAS4) in the front end, the career's own menu rows after the levels; (round CAREERSHOP) THUG2's front
+    // end or the career's own front-end level - opened in THUG2's, the career's level is loaded for it
     assert.match(
         levels,
-        /if LevelIs Load_MainMenu \{\n {8}if StructureContains structure=\(ported_careers \[<index>\]\) menu \{\n {12}ported_career_menu_rows /,
+        /if \(<in_front_end> = 1\) \{\n {8}if StructureContains structure=\(ported_careers \[<index>\]\) menu \{\n {12}ported_career_menu_rows /,
     );
+    assert.match(
+        levels,
+        /if LevelIs Load_MainMenu \{\n {8}in_front_end = 1\n {8}if StructureContains structure=\(ported_careers \[<index>\]\) front_end \{\n {12}if GotParam focus \{\n {16}ported_career_front_end_load /,
+    );
+    assert.match(levels, /script ported_career_front_end_menu \{[\s\S]*?\n {4}ported_career_menu_reopen\n\}/);
     assert.match(
         levels,
         /script ported_career_menu_row \{[\s\S]*?if ChecksumEquals a=<action> b=appearance \{\n {8}ported_career_cas_open/,
@@ -1152,4 +1159,18 @@ test("a shop row opening its game's screen, and the shop's global (round CAREERP
     assert.match(scripts, /^in_secrets_menu = 0\n/);
     assert.match(scripts, /if PortedCareer_Active career=thps4 \{\n {8}change in_secrets_menu=<value>/);
     assert.equal(shopGlobalScripts([CAREER]), "script ported_career_shop_open_global {\n}\n");
+});
+
+// (round CAREERSHOP) a career's front-end level loads THUG2's front end's menu files (level_Mainmenu's more_level_qbs)
+test("front-end level loads the main menu's menu files", () => {
+    const text =
+        'level_Mainmenu = {\n    structure_name=level_Mainmenu \n    load_script=Load_MainMenu \n    more_level_qbs=[\n        "levels\\\\mainmenu\\\\mainmenu_cas.qb" \n        "levels\\\\mainmenu\\\\edit_graphics_sprites.qb" \n    ] \n} \n' +
+        'Level_practice = {\n    structure_name=Level_practice \n    load_script=Load_practice \n    qb="levels\\\\thps4_skateshop\\\\thps4_skateshop.qb" \n} \n';
+    const out = withFrontEndMenus(text, new Set(["Load_practice"]));
+    const practice = out.slice(out.indexOf("Level_practice"));
+    assert.match(
+        practice,
+        /more_level_qbs=\[\n {8}"levels\\\\mainmenu\\\\mainmenu_cas\.qb" \n {8}"levels\\\\mainmenu\\\\edit_graphics_sprites\.qb" \n {4}\]/,
+    );
+    assert.equal(withFrontEndMenus(text, new Set()), text);
 });
