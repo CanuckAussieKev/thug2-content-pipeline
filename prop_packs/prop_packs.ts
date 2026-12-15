@@ -222,8 +222,8 @@ function copyTree(from: string, to: string): number {
 }
 
 function syncPack(out: string, id: string): void {
-    for (const root of overlayRoot(out))
-        copyTree(path.join(out, PROPS_FOLDER, "levels", id), path.join(root, "levels", id));
+    for (const overlayDir of overlayRoot(out))
+        copyTree(path.join(out, PROPS_FOLDER, "levels", id), path.join(overlayDir, "levels", id));
 }
 
 // The packs and the pictures copied into an overlay folder (make_menu_level calls this after making it again).

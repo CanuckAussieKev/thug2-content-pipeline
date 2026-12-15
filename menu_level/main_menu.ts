@@ -29,6 +29,7 @@ import {
 } from "thug2-level-converter-core/lib/edits.ts";
 import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { requireNs } from "thug2-level-converter-core/lib/neverscript.ts";
+import { installPath } from "../install_path.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const OWN = path.join(HERE, "main_menu.ns");
@@ -111,7 +112,7 @@ async function main(argv: string[]): Promise<number> {
     });
     // (make_menu_level.ts reads the archives; imported here, it imports this file)
     const { prxFiles } = await import("./make_menu_level.ts");
-    const pre = path.join(resolveInstall(values.game!, "thug2"), "Data", "pre");
+    const pre = installPath(resolveInstall(values.game!, "thug2"), "Data", "pre");
     const work = fs.mkdtempSync(path.join(os.tmpdir(), "tmp"));
     try {
         const look = new PrxScripts(

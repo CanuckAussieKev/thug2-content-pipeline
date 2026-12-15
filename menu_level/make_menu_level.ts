@@ -67,6 +67,7 @@ import { unpackNumbers } from "thug2-level-converter-core/lib/struct.ts";
 import { decodeAsciiReplace, decodeLatin1, encodeLatin1, writeText } from "thug2-level-converter-core/lib/text.ts";
 import { applyTextEdits, CAR_SCRIPTS, DRIVING_EDITS } from "thug2-thug1-level-converter/thug1_levels/driving.ts"; // (PC-THUG1-22, Anteara Mod's copy)
 import { thugproLevelLoads } from "thug2-thugpro-compat/thugpro/online_levels.ts"; // (TP-R14: the levels THUGPRO plays online)
+import { installPath } from "../install_path.ts";
 import { PIPELINE } from "../pipeline.ts";
 import * as propPacks from "../prop_packs/prop_packs.ts"; // (the level editor's prop packs, copied back in)
 import * as thawBmxInstall from "../thaw_bmx/install.ts"; // (THAW's BMX: bike, skeleton, animations - phase 1)
@@ -361,7 +362,7 @@ export function dropUninstalledDefault(text: string, game: string): string {
     // is dropped unless the scene is installed.
     const entry = search(/\n *\{text="Default" level_num=30 [^\n]*level=load_Default[^\n]*\} *(?=\n)/, text);
     if (!entry) exitWith("gamemenu_levelselect.qb: the Default entry not found");
-    const level = path.join(game, "Data", "levels", "Default");
+    const level = installPath(game, "Data", "levels", "Default");
     if (fs.existsSync(path.join(level, "Default.scn.xbx")) && fs.existsSync(path.join(level, "Default.qb"))) {
         return text;
     }
@@ -960,7 +961,7 @@ async function main(): Promise<number> {
     game = resolveInstall(game, "thug2");
     const out = values.out || path.join(game, "thug2-decomp-data");
 
-    const pre = path.join(game, "Data", "pre");
+    const pre = installPath(game, "Data", "pre");
     const qbScripts = path.join(pre, "qb_scripts.prx");
     const menuScripts = path.join(pre, "mainmenu_scripts.prx");
 
@@ -1258,7 +1259,7 @@ async function main(): Promise<number> {
                 // (a loose file of the game's - not in qb_scripts.prx, not in qdir.txt)
                 overlayCompetition(
                     decompile(
-                        fs.readFileSync(path.join(game, "Data", ...portedCareers.COMPETITION_QB.split("\\"))),
+                        fs.readFileSync(installPath(game, "Data", ...portedCareers.COMPETITION_QB.split("\\"))),
                         "goal_competition.qb",
                     ),
                 ),
@@ -1647,14 +1648,14 @@ async function main(): Promise<number> {
         );
         // And the script values only the overlay has (net_values.ts): what the game never sends to THUG2's and
         // THUGPRO's players.
-        const gamePre = path.join(game, "Data", "pre");
+        const gamePre = installPath(game, "Data", "pre");
         const gameQbs = fs.existsSync(gamePre)
             ? fs
                   .readdirSync(gamePre)
                   .filter((name) => /\.prx$/i.test(name))
                   .flatMap((name) => [...prxFiles(path.join(gamePre, name)).values()])
             : [];
-        print(netValues.writeNetValues(out, gameQbs, path.join(game, "Data", "scripts")));
+        print(netValues.writeNetValues(out, gameQbs, installPath(game, "Data", "scripts")));
         // And the level files' global names against the start files' (overlay_names.ts): a level file defining a start
         // file's name takes it away from every later level when it is unloaded (round C4PEDCRASH) - the run fails.
         const nameProblems = overlayNames.checkOverlay(overlayNames.readOverlay(out));

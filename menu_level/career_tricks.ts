@@ -21,6 +21,7 @@ import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Local, Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import { Float } from "thug2-level-converter-core/lib/numbers.ts";
+import { installPath } from "../install_path.ts";
 import {
     type AnimRow,
     animationKeys,
@@ -428,7 +429,7 @@ function thug2Globals(game: string): {
     const globals = new Map<number, QbValue>();
     const names = new Map<number, string>();
     const files: qb.QbFile[] = [];
-    for (const [n, data] of prx.entries(path.join(game, "Data", "pre", "qb_scripts.prx"), (n) =>
+    for (const [n, data] of prx.entries(installPath(game, "Data", "pre", "qb_scripts.prx"), (n) =>
         n.toLowerCase().endsWith(".qb"),
     )) {
         const file = parsed(data, n, true); // (THUG2's random jumps carry weights)

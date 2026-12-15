@@ -35,6 +35,7 @@ import { GAME_EXE_NAMES, THAW_REFERENCE_EXE } from "thug2-level-converter-core/l
 import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { decodeLatin1 } from "thug2-level-converter-core/lib/text.ts";
 import * as thaw from "thug2-thaw-level-converter/thaw/thaw.ts";
+import { installPath } from "../install_path.ts";
 
 const BMX = /bike|bmx/i;
 const hex8 = (n: number): string => n.toString(16).padStart(8, "0");
@@ -280,7 +281,7 @@ function readScripts(c: Context): ScriptSet {
         files: new Map(),
         globals: new Map(),
     };
-    for (const [e, d] of thaw.pakFiles(path.join(c.thaw, "data", "pak", "qb.pak.wpc"))) {
+    for (const [e, d] of thaw.pakFiles(installPath(c.thaw, "data", "pak", "qb.pak.wpc"))) {
         if (e.extension !== ".qb") continue;
         const file = e.path ?? nameOf(c, e.full);
         let items: thaw.QbItems;
@@ -420,7 +421,7 @@ export function walkKeys(d: Buffer, bones: number, flags: number): boolean {
 function surveyAssets(c: Context): void {
     print("== skeletons");
     const thug2 = new Map<string, number[]>();
-    for (const [name, d] of prx.entries(path.join(c.thug2, "Data", "pre", "skeletons.prx"))) {
+    for (const [name, d] of prx.entries(installPath(c.thug2, "Data", "pre", "skeletons.prx"))) {
         const count = d.readUInt32LE(8);
         thug2.set(
             name,
@@ -428,7 +429,7 @@ function surveyAssets(c: Context): void {
         );
     }
     const human = thug2.get("skeletons\\THPS6_Human.ske.xbx") ?? [];
-    for (const [e, d] of thaw.pakFiles(path.join(c.thaw, "data", "worlds", "Global", "global.pak.wpc"))) {
+    for (const [e, d] of thaw.pakFiles(installPath(c.thaw, "data", "worlds", "Global", "global.pak.wpc"))) {
         if (e.extension !== ".ske") continue;
         const s = readThawSke(d);
         const version = d.readUInt16LE(0);
@@ -449,7 +450,7 @@ function surveyAssets(c: Context): void {
     let bad = 0;
     let keysOk = 0;
     let keysBad = 0;
-    for (const [e, d] of thaw.pakFiles(path.join(c.thaw, "data", "pak", "bmx_anims", "bmx_anims.pak.wpc"))) {
+    for (const [e, d] of thaw.pakFiles(installPath(c.thaw, "data", "pak", "bmx_anims", "bmx_anims.pak.wpc"))) {
         if (e.extension !== ".ska") continue;
         const version = d.readUInt32LE(0);
         const flags = d.readUInt32LE(4);
@@ -475,14 +476,14 @@ function surveyAssets(c: Context): void {
     );
     for (const [k, n] of stats) print(`  ${String(n).padStart(4)} x ${k}`);
     print(`  per-bone key stream sizes add up to the header's totals: ${ok} yes, ${bad} no`);
-    const tq = fs.readFileSync(path.join(c.thaw, "data", "anims", "standardkeyQ.bin"));
-    const q2 = prx.find(path.join(c.thug2, "Data", "pre", "Bits.prx"), "anims\\standardkeyQ.bin");
+    const tq = fs.readFileSync(installPath(c.thaw, "data", "anims", "standardkeyQ.bin"));
+    const q2 = prx.find(installPath(c.thug2, "Data", "pre", "Bits.prx"), "anims\\standardkeyQ.bin");
     print(
         `  THAW's standard key table (anims\\standardkeyQ.bin) equals THUG2's: ${q2 ? Buffer.compare(tq, q2) === 0 : "THUG2's not found"}`,
     );
     print("\n== bike models");
     for (const rel of ["models\\SpecialItems\\BMX\\si_bmx.skin.wpc", "models\\Veh\\veh_BMX\\veh_bmx.skin.wpc"]) {
-        const f = path.join(c.thaw, "data", rel);
+        const f = installPath(c.thaw, "data", rel);
         print(
             `  ${rel}: ${fs.existsSync(f) ? `${fs.statSync(f).size} bytes, header ${fs.readFileSync(f).subarray(0, 16).toString("hex")}` : "missing"}`,
         );
