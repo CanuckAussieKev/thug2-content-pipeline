@@ -119,7 +119,8 @@ export interface TrickSet {
         // (round BATCH9) and the clips of THUG2's skater states the career's scripts send the skater into, which THUG2's
         // skater hasn't (career_anims.ts stateAnims): loaded under their own names
         anims: { own: number; thug2Had: number; missing: string[]; unreadable: string[]; states: string[] } | undefined;
-        // (round CAREERPLAY) its menu's mode starts: brought (installed under their names), and not brought
+        // (round CAREERPLAY) its menu's mode starts (round CAREERFE2: and its front end's skater scripts): brought
+        // (installed under their names), and not brought
         modeStarts: { brought: string[]; notBrought: string[] };
     };
     // (round CAREERANIMS) the source game's clips the set names, loaded as `<id>_<name>` (career_anims.ts)
@@ -781,6 +782,7 @@ export function buildTrickSet(
     levelScripts: ReadonlySet<number> = new Set(),
     messages?: LayerMessages,
     modeStarts: readonly string[] = [],
+    skaterStarts: readonly string[] = [],
 ): TrickSet {
     unread.length = 0;
     const { files, sources } = readSources(folder);
@@ -957,6 +959,9 @@ export function buildTrickSet(
     // are; the port runs each once its level has loaded (ported_careers.ts ported_career_mode_start)
     const modeRoots = new Set(modeStarts.map(qb.checksum).filter((s) => scripts.has(s)));
     for (const s of modeRoots) roots.add(s);
+    // (round CAREERFE2) the scripts its front end's screens send the skater to (MakeSkaterGoto - career_front_end.ts
+    // frontEndGotos: THPS3's MoveToCounter, Player1MoveBack): run by the skater, translated as its other scripts are
+    for (const s of skaterStarts.map(qb.checksum)) if (scripts.has(s) && !modeRoots.has(s)) roots.add(s);
     // (and the scripts the roots' GotoRandomScript lists go to - randomGotoScripts)
     const randomGotos = randomGotoScripts(files, roots, scripts);
     for (const s of randomGotos) roots.add(s);
@@ -1230,8 +1235,12 @@ export function buildTrickSet(
             },
             anims: animCounts,
             modeStarts: {
-                brought: modeStarts.filter((n) => translatedOut.has(layer.get(qb.checksum(n)) ?? qb.checksum(n))),
-                notBrought: modeStarts.filter((n) => !translatedOut.has(layer.get(qb.checksum(n)) ?? qb.checksum(n))),
+                brought: [...modeStarts, ...skaterStarts].filter((n) =>
+                    translatedOut.has(layer.get(qb.checksum(n)) ?? qb.checksum(n)),
+                ),
+                notBrought: [...modeStarts, ...skaterStarts].filter(
+                    (n) => !translatedOut.has(layer.get(qb.checksum(n)) ?? qb.checksum(n)),
+                ),
             },
         },
         anims,

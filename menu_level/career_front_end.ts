@@ -662,13 +662,7 @@ const SUB_EXIT = /^( *)if GotParam use_cam_anim_for_back \{ ?\n/m;
 export function addCasExitHook(text: string): string {
     const file = "mainmenu_cas.qb";
     const hook = FRONT_END_HOOKS.casExit;
-    const exit = inScript(
-        text,
-        "edit_skater_exit_sub_menu",
-        file,
-        SUB_EXIT,
-        (m) => `${m[1]}${hook}\n${m[0]}`,
-    );
+    const exit = inScript(text, "edit_skater_exit_sub_menu", file, SUB_EXIT, (m) => `${m[1]}${hook}\n${m[0]}`);
     const def = `script ${hook} {\n}\n`;
     const register = exit.text.indexOf("\n__register_checksums__");
     const at = register >= 0 ? register + 1 : exit.text.length;

@@ -326,9 +326,6 @@ test("addCasExitHook: THUG2's statement made a hook, as they were", () => {
     const cas = addCasExitHook(
         "script edit_skater_exit_sub_menu {\n    if GotParam use_cam_anim_for_back {\n        x\n    }\n}\n",
     );
-    assert.match(
-        cas,
-        /\n {4}front_end_cas_exit\n {4}if GotParam use_cam_anim_for_back/,
-    );
+    assert.match(cas, /\n {4}front_end_cas_exit\n {4}if GotParam use_cam_anim_for_back/);
     assert.match(cas, /script front_end_cas_exit \{\n\}/);
 });

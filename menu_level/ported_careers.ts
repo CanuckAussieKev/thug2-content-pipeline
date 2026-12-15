@@ -749,9 +749,10 @@ export function addMoves(
                 careerCode,
                 levelScriptNames(path.join(path.dirname(folder), "levels")),
                 LAYER_MESSAGES[career.game.toUpperCase()],
-                // (round CAREERPLAY: its menu's mode rows' own start scripts - career_menu.ts modeStarts; round
-                // CAREERFE2: and the scripts its front end's screens send the skater to - career_front_end.ts)
-                [...modes, ...frontEndSkaterScripts(career.game, scripts)],
+                // (round CAREERPLAY: its menu's mode rows' own start scripts - career_menu.ts modeStarts)
+                modes,
+                // (round CAREERFE2: the scripts its front end's screens send the skater to - career_front_end.ts)
+                frontEndSkaterScripts(career.game, scripts),
             );
             careerTricks.set(career, set);
             if (career.skater_profile !== undefined) {
@@ -2103,7 +2104,7 @@ ${MENU_RUN_TESTS}            if (<runs> = 1) {
 }
 script ported_career_menu_row {
     change ported_career_menu_open=1
-    change ported_career_front_end_from=<action> // (round CAREERFE2: its way back - ported_career_menu_reopen)
+    change ported_career_front_end_from={from=<action>} // (round CAREERFE2: its way back - ported_career_menu_reopen)
     change ported_career_menu_career=<career>
     change ported_career_menu_back=<back>
     change ported_career_menu_focus=<focus>
@@ -2379,9 +2380,11 @@ script ported_career_menu_reopen {
         DestroyScreenElement id=current_menu_anchor
     }
     ported_career_front_end_skater // (round CAREERFE)
-    // (round CAREERFE2: the way back from the screen the menu was left for - its game's, front_end_place from=)
-    front_end_place screen=menu from=(ported_career_front_end_from)
-    change ported_career_front_end_from=none
+    // (round CAREERFE2: the way back from the screen the menu was left for - its game's, front_end_place from=; kept
+    // in a structure the call is given whole: an expression's name resolves through every global it names -
+    // (ported_career_front_end_from) gave the value of the global named board, not board)
+    front_end_place screen=menu ported_career_front_end_from
+    change ported_career_front_end_from={}
     change ported_career_front_end_lane=0
     newfe_ported_career_menu career=(ported_career_menu_career) back=(ported_career_menu_back) focus=(ported_career_menu_focus)
     change ported_career_menu_focus=none
@@ -4123,7 +4126,7 @@ const MENU_GLOBALS =
     "ported_career_front_end_pending = 0\nported_career_run_started = 0\n" +
     // (round CAREERFE2) the screen the career's menu was left for (its way back: front_end_place from=) and the lane of
     // the career's list focused (0 none yet, 1 its levels, 2 its rows - ported_career_level_focus)
-    "ported_career_front_end_from = none\nported_career_front_end_lane = 0\n";
+    "ported_career_front_end_from = {}\nported_career_front_end_lane = 0\n";
 const CAS_EXIT_ANCHOR = "script edit_skater_menu_exit {\n";
 // (round CAREERPLAY: to_secrets - a page the career's shop opened, its way back to the shop: THUG2's edit_skater_menu_exit
 // went to its create_secrets_menu, THPS4's to its own - the career's is its shop)
