@@ -1190,6 +1190,8 @@ export function buildTrickSet(
                 provided: [...view.scripts, ...levelScripts, ...careerCommands, ...messageScripts],
                 auditPart: "career tricks",
                 rewrites,
+                // (round T4GOALS5: its game's exception commands on the object when its engine had them so)
+                objectExceptions: scriptPort.OBJECT_EXCEPTION_GAMES.has(id),
             });
             // (round SKINDARK: the model scripts as THUG2's model builder runs them - MODEL_BUILDER; round SKATERUI2: the
             // particle systems' scripts as the system runs them - PARTICLE_SYSTEM)

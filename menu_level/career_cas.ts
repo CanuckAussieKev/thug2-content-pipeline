@@ -824,6 +824,8 @@ export function buildCasSet(
                 ),
                 auditPart: "career cas",
                 renames,
+                // (round T4GOALS5: its game's exception commands on the object when its engine had them so)
+                objectExceptions: scriptPort.OBJECT_EXCEPTION_GAMES.has(rig.install),
             });
             out = tr.run(brought.filter((s) => tr.canBring(s)).map((s) => [s, scriptPort.SKATER]));
             const more = new Set<number>();
