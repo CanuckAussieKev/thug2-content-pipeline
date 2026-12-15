@@ -20,7 +20,7 @@ test("THPS3's lists are its menu scripts' items in their order", () => {
             "ported_pause_reset_level_goals ported_pause_sound_options ported_pause_cheats ported_pause_your_options " +
             "ported_pause_end_run ported_pause_end_competition] end_run_pause=[ported_pause_retry " +
             "ported_pause_view_goal_movies ported_pause_change_level ported_pause_edit_stats ported_pause_edit_tricks " +
-            "ported_pause_cheats ported_pause_your_options ported_pause_leave_game] tricks_mid_run=1",
+            "ported_pause_cheats ported_pause_your_options ported_pause_leave_game] tricks_mid_run=1 pause_skater=0",
     );
     // (round CAREERSHOP4, D-93; round CASSETTE2, its note) THPS3's Quit leaves for its main menu (chosen_leave_server) -
     // its front end, the shop - as THPS4's goes to its skate shop: the career's quit to its front end
@@ -30,9 +30,14 @@ test("THPS3's lists are its menu scripts' items in their order", () => {
     assert.match(pauseEntryText("THPS4"), /^ pause=\[ported_pause_continue ported_pause_career_goal_items /);
     assert.doesNotMatch(pauseEntryText("THPS4"), /end_run_pause/);
     // (round CAREERFIX: THPS4's practice menu - skateshop_practice_pause_menu's Continue and Quit Practice)
-    assert.match(pauseEntryText("THPS4"), / practice_pause=\[ported_pause_continue ported_pause_quit_practice\]$/);
+    assert.match(
+        pauseEntryText("THPS4"),
+        / practice_pause=\[ported_pause_continue ported_pause_quit_practice\] pause_skater=0$/,
+    );
     assert.doesNotMatch(pauseEntryText("THPS3"), /practice_pause/);
     assert.equal(pauseEntryText("THUG1"), "");
+    // (round SKATERUI2, D-100) neither game drew the skater beside its pause menus: none beside them in their careers
+    for (const game of ["THPS3", "THPS4"]) assert.match(pauseEntryText(game), / pause_skater=0/);
 });
 
 test("every item of every list has a script or is named as missing", () => {
@@ -93,14 +98,14 @@ test("a career's entry carries its game's lists; a competition level says so", (
     const text = careersGlobal([career]);
     assert.match(
         text,
-        /\]\s* pause=\[ported_pause_continue .*\] end_run_pause=\[ported_pause_retry .*\] tricks_mid_run=1 movies="thps3" skin="thps3"\}/,
+        /\]\s* pause=\[ported_pause_continue .*\] end_run_pause=\[ported_pause_retry .*\] tricks_mid_run=1 pause_skater=0 movies="thps3" skin="thps3"\}/,
     );
     assert.match(text, / competition=1\}/);
     assert.match(text, /^ported_career_level_competition = 0$/m);
 });
 
 test("EDIT TRICKS mid-run: THPS3's item edits, asked of the career", () => {
-    assert.match(pauseEntryText("THPS3"), / tricks_mid_run=1$/);
+    assert.match(pauseEntryText("THPS3"), / tricks_mid_run=1 /);
     assert.doesNotMatch(pauseEntryText("THPS4"), /tricks_mid_run/);
     const text =
         "script edit_tricks_menu_can_edit {\n    if GameModeEquals is_classic {\n        if ! LevelIs load_mainmenu {\n" +

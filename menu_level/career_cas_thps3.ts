@@ -55,6 +55,7 @@ import {
     type CasSet,
     type Decompile,
     modelFolder,
+    nonlocalBonesField,
     SKATER_ASSET_INFO,
     setGlobal,
     textureFolder,
@@ -1254,6 +1255,9 @@ export function buildThps3CasSet(
     // 0x00488F40 adds THUG2's sleeves, shoe_laces, lower legs and bare_torso parts to every appearance): the set's own,
     // empty, while the career runs
     fields.push([APPEARANCE_INIT, "{\n    }"]);
+    // (round SKATERUI) THPS3 scales each vertex about its bone (career_cas_thps3_body.ts): no bone scales its children -
+    // THUG2's nonlocal_bones (the collars) made none of THPS3's (career_cas.ts NONLOCAL_BONES)
+    fields.push(nonlocalBonesField(undefined));
     // (round T3CAS8) the skater's own skeleton and what loads it - THUG2's skater_asset_info, as career_cas.ts writes it
     // for THPS4's (src/game/rider/skater_rig.h)
     fields.push([
