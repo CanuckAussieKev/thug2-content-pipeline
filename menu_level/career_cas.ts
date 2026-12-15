@@ -118,6 +118,8 @@ export interface CasSet {
         shapeKeysDropped: string[];
         scriptsBrought: string[];
         scriptsThug2: string[];
+        // (round CAREERPLAY) of the brought, those only a brought script names (a menu row's value - followed)
+        scriptsFollowed?: string[];
         rebind: RebindStats;
     };
 }
@@ -251,10 +253,14 @@ export function callStructs(data: Buffer, script: number, command: number, weigh
 
 // The game's Edit Skater categories as `edit_skater_categories`' value (NeverScript), or undefined when the game has
 // no such menu script.
+// (round CAREERPLAY2) `inScreen`: a category whose page is its game's own (`isPage` of its pad_choose_script) opens it in
+// its game's Create-a-Skater screen (casScreen): pad_choose_script the screen, pad_choose_params {page=<its script>
+// page_params=<its params>}.
 export function categoriesValue(
     folder: string,
     rig: CasRig,
     names: ReadonlyMap<number, string>,
+    inScreen?: { screen: string; isPage: (script: number) => boolean },
 ): { value: string; count: number } | undefined {
     const keys = new Set(CATEGORY_KEYS.map(qb.checksum));
     for (const file of fs.readdirSync(folder).sort()) {
@@ -278,7 +284,29 @@ export function categoriesValue(
         const entries = calls.map(
             (c) => new qb.Struct(c.entries.filter(([k, v]) => k !== null && keys.has(k.value) && !own(v))),
         );
-        return { value: valueNs(entries.map(strip), names, 1), count: entries.length };
+        const [chooseKey, paramsKey] = [qb.checksum("pad_choose_script"), qb.checksum("pad_choose_params")];
+        const inItsScreen = (entry: qb.Struct): qb.Struct => {
+            const script = entry.entries.find(([k]) => k?.value === chooseKey)?.[1];
+            if (inScreen === undefined || !(script instanceof qb.Name) || !inScreen.isPage(script.value)) return entry;
+            const params = entry.entries.find(([k]) => k?.value === paramsKey)?.[1];
+            const page = new qb.Struct([
+                [new qb.Name(qb.checksum("page")), script],
+                ...(params === undefined ? [] : ([[new qb.Name(qb.checksum("page_params")), params]] as qb.Entry[])),
+            ]);
+            return new qb.Struct([
+                ...entry.entries.filter(([k]) => k?.value !== chooseKey && k?.value !== paramsKey),
+                [new qb.Name(chooseKey), new qb.Name(qb.checksum(inScreen.screen))],
+                [new qb.Name(paramsKey), page],
+            ]);
+        };
+        return {
+            value: valueNs(
+                entries.map((e) => inItsScreen(strip(e) as qb.Struct)),
+                names,
+                1,
+            ),
+            count: entries.length,
+        };
     }
     return undefined;
 }
@@ -421,6 +449,145 @@ export function thug2Roster(roster: string): string {
     return withLastNames(withFamilies(roster));
 }
 
+// --- (round CAREERPLAY2) its game's Create-a-Skater screen ----------------------------------------------------------
+//
+// A page of its game's Create-a-Skater runs in the screen its game built it in: THPS4's pages (Secret Gear's
+// edit_skater_create_secret_gear_menu, the info page...) put their block in edit_skater_anchor_middle on edit_skater_anchor
+// under select_skater_mainbar - the frame skateshop.qb create_edit_skater_menu builds before it calls its main page
+// (edit_skater_create_main_menu), and a page then replaces the main page's block (THPS4's own pattern:
+// exit_onscreen_keyboard_from_edit_skater's `create_edit_skater_menu` then `edit_skater_info_menu`). The career's CAS is
+// THUG2's screen with its game's categories (categoriesValue), which has none of that frame - a page of its game's built
+// there had no parent (the Secret Gear crash, a sprite with no window). So a category whose page is its game's opens
+// the game's screen first, as its game had it open when the row was chosen: the screen - the script that calls the rig's
+// main page, found in the source (casScreen) - brought under the set's name (casScreenNames' screen), its main page
+// call the page asked for (framePage: `page` / `page_params`); the page's way back to the main page (its pad_back_script
+// edit_skater_create_main_menu) is the port's main page (career_menu.ts THPS4_PAGES). A brought script's call of the
+// game's Create-a-Skater screen (THPS4's launch_secret_gear: skateshop_create_cas_menu, then the Secret Gear page) is the
+// career's CAS made ready (ported_careers.ts ported_career_cas_prepare) and the screen (enter).
+
+// The script of the source that calls the rig's main page as a statement (THPS4's create_edit_skater_menu): undefined
+// when no script or more than one does.
+export function casScreen(
+    folder: string,
+    rig: CasRig,
+    names: ReadonlyMap<number, string> = new Map(),
+): { script: string; main: string } | undefined {
+    const main = qb.checksum(rig.menu.script);
+    const callers = new Map<number, string>();
+    for (const file of fs.readdirSync(folder).sort()) {
+        if (!file.toLowerCase().endsWith(".qb")) continue;
+        const data = fs.readFileSync(path.join(folder, file));
+        const toks = [...qb.tokens(data, qb.RANDOM_WEIGHTS[rig.install])];
+        const nameOf = new Map<number, string>();
+        for (const [, ty, p] of toks)
+            if (ty === 0x2b) nameOf.set(p.readUInt32LE(0), p.subarray(4, p.length - 1).toString("latin1"));
+        let script: number | null = null;
+        let lineStart = false;
+        for (let i = 0; i < toks.length; i++) {
+            const [, ty, p] = toks[i]!;
+            if (ty === 0x23 && toks[i + 1]?.[1] === 0x16) {
+                script = toks[i + 1]![2].readUInt32LE(0);
+                i++;
+                lineStart = false;
+                continue;
+            }
+            if (ty === 0x24) script = null;
+            if (ty === 0x01 || ty === 0x02) {
+                lineStart = true;
+                continue;
+            }
+            if (ty === 0x2b) continue;
+            if (lineStart && script !== null && ty === 0x16 && p.readUInt32LE(0) === main)
+                callers.set(script, nameOf.get(script) ?? qb.nameText(script, names));
+            lineStart = false;
+        }
+    }
+    if (callers.size !== 1) return undefined;
+    return { script: [...callers.values()][0]!, main: rig.menu.script };
+}
+
+// The port's names for a set's screen: the game's screen (`<id>_cas_screen`), its main page call (`<id>_cas_frame_page`:
+// the page asked for, or nothing - a page called next builds it), the screen opened from THUG2's (`<id>_cas_open`: THUG2's
+// category bar unfocused first - ported_careers.ts ported_career_cas_bar_unfocus) and a brought call of its game's CAS screen
+// (`<id>_cas_enter`).
+export function casScreenNames(id: string): { screen: string; framePage: string; open: string; enter: string } {
+    return {
+        screen: `${id}_cas_screen`,
+        framePage: `${id}_cas_frame_page`,
+        open: `${id}_cas_open`,
+        enter: `${id}_cas_enter`,
+    };
+}
+
+// The screen's translated code as the set's: its own name the set's screen, its main page call (the rig's main page -
+// renamed by the set's renames) the frame page.
+export function screenAsTheSets(
+    code: Uint8Array,
+    screen: { script: string; main: string },
+    names: { screen: string; framePage: string },
+    renames: Readonly<Record<string, string>>,
+): Buffer {
+    const out = Buffer.from(code);
+    const self = qb.checksum(screen.script);
+    const main = qb.checksum(renames[screen.main] ?? screen.main);
+    let first = true;
+    for (const [at, ty, p] of qb.tokens(out)) {
+        if (ty !== 0x16) continue;
+        const k = p.readUInt32LE(0);
+        if (first && k === self) out.writeUInt32LE(qb.checksum(names.screen), at + 1);
+        else if (k === main) out.writeUInt32LE(qb.checksum(names.framePage), at + 1);
+        first = false;
+    }
+    return out;
+}
+
+// The set's frame page, its opening from THUG2's screen and its entry (NeverScript). The entry makes the career's CAS
+// ready only when it isn't up (THUG2's category bar is its mark - the new front end reads it so): its game's screen script
+// (THPS4's skateshop_create_cas_menu) loads no skater but from the main menu - its shop and its CAS ran in the skate shop
+// with the skater there - and Secret Gear's buy calls it again from inside the CAS (secret_bought, launch_secret_gear).
+export function screenScripts(names: { screen: string; framePage: string; open: string; enter: string }): string {
+    return (
+        `script ${names.framePage} {\n    if GotParam page {\n        <page> <page_params>\n    }\n}\n` +
+        `script ${names.open} {\n    ported_career_cas_bar_unfocus\n    ${names.screen} <...>\n}\n` +
+        `script ${names.enter} {\n    if ! ScreenElementExists id=cas_category_anchor {\n        ported_career_cas_prepare\n    }\n    ${names.open} <...>\n}\n`
+    );
+}
+
+// (round CAREERPLAY2) Its game's career commands as the career's, in the scripts its Create-a-Skater brings: THPS4's cash
+// (GoalManager_GetCash / SpendCash: the engine's career cash, src/game/skate/ported_career.cpp) and its global flags
+// (GetGlobalFlag / SetGlobalFlag / UnSetGlobalFlag: the career's flags, named and saved with it) - as the converter makes
+// them in the career's other scripts (thug2-thps4-level-converter thps4_cash.ts COMMAND_EDITS, thps4_points.ts
+// NAME_EDITS). Secret Gear and the deck page buy with them: a flag and the cash, as THPS4's secret_bought /
+// boardshop_buy_deck_accept.
+export const CAREER_COMMANDS: Readonly<Record<string, string>> = {
+    GoalManager_GetCash: "PortedCareer_GetCash",
+    GoalManager_SpendCash: "PortedCareer_SpendCash",
+    GetGlobalFlag: "PortedCareer_GetFlag",
+    SetGlobalFlag: "PortedCareer_SetFlag",
+    UnSetGlobalFlag: "PortedCareer_UnSetFlag",
+};
+
+// A source file's data with its game's career commands named as the career's (CAREER_COMMANDS): every name token of one.
+// (and the set's renames: its game's screens the port has screens of - a page's way back is a value, `pad_back_script =
+// edit_skater_create_main_menu`, which the translator's renames don't reach) - a script's own name kept.
+export function withCareerCommands(
+    data: Uint8Array,
+    weights: boolean,
+    renames: Readonly<Record<string, string>> = {},
+): Buffer {
+    const out = Buffer.from(data);
+    const to = new Map(
+        Object.entries({ ...CAREER_COMMANDS, ...renames }).map(([a, b]) => [qb.checksum(a), qb.checksum(b)] as const),
+    );
+    let defining = false;
+    for (const [at, ty, p] of qb.tokens(out, weights)) {
+        const k = ty === 0x16 && !defining ? to.get(p.readUInt32LE(0)) : undefined;
+        if (k !== undefined) out.writeUInt32LE(k, at + 1);
+        defining = ty === 0x23;
+    }
+    return out;
+}
+
 // --- the set ------------------------------------------------------------------------------------------------------------
 
 export function buildCasSet(
@@ -434,10 +601,36 @@ export function buildCasSet(
     trickFields: ReadonlySet<number>,
     rig: CasRig,
     thug2Menus: ReadonlySet<number>, // (round CAREERCAS2) the scripts of THUG2's front-end level (thug2MenuScripts)
+    // (round CAREERPLAY) the scripts the career's other screens open in its Create-a-Skater (its shop's rows: THPS4's
+    // launch_secret_gear / launch_secret_decks), and its game's menu screens the port has screens of (career_menu.ts
+    // menuScreenScripts: a call of one runs the port's)
+    opens: readonly string[] = [],
+    screens: ReadonlyMap<string, string> = new Map(),
+    // (round CAREERPLAY2) its game's script for its menu's Create-a-Skater row (career_menu.ts appearanceScript: THPS4's
+    // skateshop_create_cas_menu) - a brought script's call of it enters the career's Create-a-Skater in its game's screen
+    appearance?: string,
 ): CasSet {
     const source = readSource(folder, decompile, rig.install);
-    // (round CAREERCAS2) its Edit Skater categories, a root of its own
-    const categories = categoriesValue(folder, rig, source.names);
+    // the scripts the set names: THUG2's where it has one, else the source game's translated
+    const t2 = new scriptPort.Thug2(game);
+    // (round CAREERCAS2: THUG2's front-end menu scripts - the CAS screens' own, mainmenu_cas.qb's - are THUG2's too)
+    const thug2Has = (k: number): boolean => t2.scripts.has(k) || thug2Menus.has(k);
+    // (round CAREERPLAY2) its game's Create-a-Skater screen - the frame its pages are built in (casScreen) - and the
+    // port's names for it
+    const screen = casScreen(folder, rig, source.names);
+    const portNames = casScreenNames(id);
+    const names = new Map(source.names);
+    for (const n of [...Object.values(portNames), "page", "page_params"]) names.set(qb.checksum(n), n);
+    // (round CAREERCAS2) its Edit Skater categories, a root of its own; (round CAREERPLAY2) a category whose page is its
+    // game's (THUG2 has no script of the name: Secret Gear's edit_skater_create_secret_gear_menu, Board Options'
+    // launch_boardshop_menu) opens it in its game's screen, as its game did - the page is built in the screen's frame
+    const isPage = (k: number): boolean => source.scripts.has(k) && !thug2Has(k);
+    const categories = categoriesValue(
+        folder,
+        rig,
+        names,
+        screen === undefined ? undefined : { screen: portNames.open, isPage },
+    );
     if (categories !== undefined)
         source.text.set(qb.checksum(CATEGORIES), { name: CATEGORIES, value: categories.value, file: "(its menu)" });
     const roots = [...ROOTS, CATEGORIES].map(qb.checksum).filter((k) => source.text.has(k));
@@ -553,27 +746,94 @@ export function buildCasSet(
         );
     }
 
-    // the scripts the set names: THUG2's where it has one, else the source game's translated
-    const t2 = new scriptPort.Thug2(game);
-    // (round CAREERCAS2: THUG2's front-end menu scripts - the CAS screens' own, mainmenu_cas.qb's - are THUG2's too)
-    const thug2Has = (k: number): boolean => t2.scripts.has(k) || thug2Menus.has(k);
-    const brought = [...scriptsNamed].filter((s) => !thug2Has(s));
-    const kept = [...scriptsNamed].filter(thug2Has);
+    // (round CAREERPLAY: and the scripts the career's other screens open here - opens)
+    for (const n of opens) if (source.scripts.has(qb.checksum(n))) scriptsNamed.add(qb.checksum(n));
+    // (round CAREERPLAY: its game's menu screens the port has screens of - a call of one is the port's: create_secrets_menu
+    // its shop, edit_skater_create_main_menu its Create-a-Skater's main page; round CAREERPLAY2: its game's Create-a-Skater
+    // screen - THPS4's skateshop_create_cas_menu - the set's entry, casScreenNames' enter)
+    // (called or named as a menu row's script: the translator's renames)
+    const screenNames = new Map(screens);
+    if (screen !== undefined && appearance !== undefined) screenNames.set(appearance, portNames.enter);
+    const screenOf = new Map([...screenNames].map(([from, to]) => [qb.checksum(from), qb.checksum(to)] as const));
+    for (const to of [...screenNames.values(), ...Object.values(CAREER_COMMANDS)]) names.set(qb.checksum(to), to);
+    const renames = Object.fromEntries(screenNames);
+    for (const s of screenOf.keys()) scriptsNamed.delete(s);
+    // (round CAREERPLAY2: the screen brought when a page opens in it - under the set's name, casScreenNames' screen)
+    const pagesInScreen = [...scriptsNamed].filter(isPage);
+    if (screen !== undefined && pagesInScreen.length) scriptsNamed.add(qb.checksum(screen.script));
+    const brought = [...scriptsNamed].filter((s) => !thug2Has(s) || s === qb.checksum(screen?.script ?? ""));
+    const kept = [...scriptsNamed].filter((s) => !brought.includes(s));
     let scriptsNs = "";
-    const names = new Map(source.names);
+    // (round CAREERPLAY) the scripts a brought script's menu rows run are brought too, to the end - a menu row names
+    // the script it runs as a value (menuRowScripts) (THPS4's boardshop_create_main_menu: `pad_choose_script=boardshop_create_deck_menu`,
+    // the deck page's `pad_back boardshop_menu_exit`), which the translator doesn't follow: the row did nothing
+    const followed: number[] = [];
     if (brought.length) {
         const sources = fs
             .readdirSync(folder)
             .filter((n) => n.toLowerCase().endsWith(".qb"))
             .sort()
-            .map((n) => new scriptPort.Source(fs.readFileSync(path.join(folder, n)), n));
-        const tr = new scriptPort.Translator(sources, t2, () => true, [], [], names, {
-            keptIn: [],
-            provided: new Set([...t2.scripts, ...thug2Menus]),
-            auditPart: "career cas",
-        });
-        const out = tr.run(brought.filter((s) => tr.canBring(s)).map((s) => [s, scriptPort.SKATER]));
-        scriptsNs = compileScripts(out, names);
+            // (round CAREERPLAY2: its game's career commands the career's wherever they're named - statements, conditions,
+            // values - before the translator reads them: SetGlobalFlag is one THUG2 leaves out of a level's scripts,
+            // and a condition in brackets, `if NOT ( GetGlobalFlag ... )`, wasn't renamed)
+            .map(
+                (n) =>
+                    new scriptPort.Source(
+                        withCareerCommands(
+                            fs.readFileSync(path.join(folder, n)),
+                            qb.RANDOM_WEIGHTS[rig.install],
+                            renames,
+                        ),
+                        n,
+                    ),
+            );
+        let out = new Map<number, Buffer>();
+        for (;;) {
+            const tr = new scriptPort.Translator(sources, t2, () => true, [], [], names, {
+                keptIn: [],
+                // (the screen's own name THUG2 has too - create_edit_skater_menu: its game's brought, renamed after)
+                provided: new Set(
+                    [
+                        ...t2.scripts,
+                        ...thug2Menus,
+                        ...screenOf.keys(),
+                        ...screenOf.values(),
+                        ...Object.values(CAREER_COMMANDS).map((n) => qb.checksum(n)),
+                    ].filter((k) => k !== qb.checksum(screen?.script ?? "")),
+                ),
+                auditPart: "career cas",
+                renames,
+            });
+            out = tr.run(brought.filter((s) => tr.canBring(s)).map((s) => [s, scriptPort.SKATER]));
+            const more = new Set<number>();
+            for (const code of out.values())
+                for (const n of menuRowScripts(code, names)) {
+                    if (
+                        source.scripts.has(n) &&
+                        !out.has(n) &&
+                        !brought.includes(n) &&
+                        !thug2Has(n) &&
+                        !screenOf.has(n) &&
+                        tr.canBring(n)
+                    )
+                        more.add(n);
+                }
+            if (!more.size) break;
+            for (const n of [...more].sort((a, b) => a - b)) {
+                brought.push(n);
+                followed.push(n);
+            }
+        }
+        // (round CAREERPLAY2) its game's screen under the set's name, its call of its main page the page it was opened
+        // for (casScreenNames' framePage)
+        if (screen !== undefined && out.has(qb.checksum(screen.script))) {
+            const code = out.get(qb.checksum(screen.script))!;
+            out.delete(qb.checksum(screen.script));
+            out.set(qb.checksum(portNames.screen), screenAsTheSets(code, screen, portNames, renames));
+        }
+        scriptsNs =
+            compileScripts(out, names) +
+            (screen !== undefined && out.has(qb.checksum(portNames.screen)) ? screenScripts(portNames) : "");
     }
     const nameText = (k: number): string => qb.nameText(k, names);
     const global = setGlobal(id);
@@ -593,6 +853,7 @@ export function buildCasSet(
         shapeKeysDropped: [...dropped].sort(),
         scriptsBrought: brought.map(nameText).sort(),
         scriptsThug2: kept.map(nameText).sort(),
+        scriptsFollowed: followed.map(nameText).sort(),
         rebind: { ...rebindStats, mean: rebindStats.vertices ? rebindStats.mean / rebindStats.vertices : 0 },
     };
     const report = [
@@ -609,9 +870,41 @@ export function buildCasSet(
         `body shapes' and bone groups' bones the skater's skeleton hasn't (left out): ${stats.shapeKeysDropped.join(" ") || "none"}`,
         `scripts its data names: ${stats.scriptsBrought.length} its game's (THUG2 has none of the name)` +
             (stats.scriptsBrought.length ? ` ${stats.scriptsBrought.join(" ")}` : "") +
-            `; ${stats.scriptsThug2.length} THUG2's of the name ${stats.scriptsThug2.join(" ")}`,
+            `; ${stats.scriptsThug2.length} THUG2's of the name ${stats.scriptsThug2.join(" ")}` +
+            (followed.length
+                ? `; of the brought, only named by its scripts (round CAREERPLAY - menu rows' scripts): ${followed.map(nameText).sort().join(" ")}`
+                : ""),
     ];
     return { global, ns, names: fields.map(([n]) => n), files, report, counts: stats };
+}
+
+// (round CAREERPLAY) The scripts a compiled script names as values: an event handler's `{pad_<event> <name>}` and every
+// `<key>=<name>` - a menu row's pad_choose_script / pad_back_script, and (round CAREERPLAY2) a parameter a row is given
+// later (THPS4's boardshop_create_deck_menu: `buy_deck_script=boardshop_buy_deck`, then `{pad_choose <buy_deck_script>}` -
+// the deck page's buy, left out when only pad_ keys were read). The caller keeps the names that are its game's scripts.
+export function menuRowScripts(code: Uint8Array, names: ReadonlyMap<number, string>): number[] {
+    const toks = [...qb.tokens(code)].filter(([, t]) => t !== 0x2b);
+    const nameAt = (k: number): number | null => {
+        const tok = toks[k];
+        return tok !== undefined && tok[1] === 0x16 ? tok[2].readUInt32LE(0) : null;
+    };
+    const out: number[] = [];
+    for (let k = 0; k < toks.length; k++) {
+        const key = nameAt(k);
+        if (key === null) continue;
+        // (`<key> = <name>`)
+        if (toks[k + 1]?.[1] === 0x07) {
+            const v = nameAt(k + 2);
+            if (v !== null) out.push(v);
+            continue;
+        }
+        // (`{pad_choose <name>}` - an event handler)
+        if (toks[k - 1]?.[1] === 0x03 && (names.get(key) ?? "").toLowerCase().startsWith("pad_")) {
+            const v = nameAt(k + 1);
+            if (v !== null) out.push(v);
+        }
+    }
+    return out;
 }
 
 // (round CAREERCAS2) The scripts THUG2's front-end level defines (Data\pre\mainmenu_scripts.prx: the main menu's and the

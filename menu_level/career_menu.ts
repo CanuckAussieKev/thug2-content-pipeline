@@ -347,6 +347,42 @@ export function modeStarts(rows: readonly MenuRow[]): string[] {
     return [...new Set(rows.filter((r) => r.action !== undefined && MODE_ACTIONS.has(r.action)).map((r) => r.source))];
 }
 
+// (round CAREERPLAY) The port's screen of each action the career's menu opens (ported_careers.ts ported_career_menu_row)
+// where it is a script of its own; a brought script's call of its game's screen for the action (the deck page's way back
+// calls create_secrets_menu - THPS4's shop) runs the port's (career_cas.ts `screens`). (round CAREERPLAY2) The
+// appearance action - THPS4's skateshop_create_cas_menu, its Create-a-Skater screen - is the career's own entry to its
+// Create-a-Skater with its game's screen built (career_cas.ts casEnter), named by the set: not listed here.
+export const ACTION_SCREENS: Readonly<Partial<Record<MenuAction, string>>> = {
+    cash: "ported_career_shop",
+    progress: "ported_career_progress_menu_create",
+};
+// And the pages inside those screens the port has pages of: THPS4's Create-a-Skater main page (skateshop.qb
+// edit_skater_create_main_menu - its pages' way back) is the port's CAS main page, THUG2's create_edit_skater_menu with the
+// career's categories (it focuses THUG2's category bar again, which a page of its game's run in its game's screen
+// unfocused - career_cas.ts casScreen); THPS4's shop list (secrets_menu.qb create_secrets_sub_menu index=<n>, the
+// secret_types list n - its buy dialogs' way back) the port's list (ported_career_shop_list, the shop's list n: the
+// converter reads the lists in secret_types' order).
+export const THPS4_PAGES: Readonly<Record<string, string>> = {
+    edit_skater_create_main_menu: "create_edit_skater_menu",
+    create_secrets_sub_menu: "ported_career_shop_list",
+};
+export function menuScreenScripts(game: string): Map<string, string> {
+    const thps4 = game.toUpperCase() === "THPS4";
+    const scripts = thps4 ? THPS4_SCRIPTS : {};
+    const out = new Map<string, string>();
+    for (const [script, action] of Object.entries(scripts)) {
+        const to = ACTION_SCREENS[action];
+        if (to !== undefined) out.set(script, to);
+    }
+    for (const [script, to] of Object.entries(thps4 ? THPS4_PAGES : {})) out.set(script, to);
+    return out;
+}
+// (round CAREERPLAY2) Its game's script for the appearance action (THPS4's skateshop_create_cas_menu), undefined none.
+export function appearanceScript(game: string): string | undefined {
+    const scripts = game.toUpperCase() === "THPS4" ? THPS4_SCRIPTS : {};
+    return Object.entries(scripts).find(([, action]) => action === "appearance")?.[0];
+}
+
 // The rows as the careers entry's `menu=[...]` (NeverScript): text and action (none: `action=unknown`).
 export function menuRowsNs(rows: readonly MenuRow[]): string {
     const q = (s: string): string => `"${s.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;

@@ -24,12 +24,14 @@ import { type BuiltAnims, buildAnims, loadScript, SKATER_RIGS, writeAnims } from
 import { buildCasSet, CAS_RIGS, type CasSet, type Decompile, thug2MenuScripts, writeCasFiles } from "./career_cas.ts";
 import { buildThps3CasSet } from "./career_cas_thps3.ts";
 import {
+    appearanceScript,
     careerMenuRows,
     careerPracticeLevel,
     RUNS as MENU_RUNS,
     type MenuRow,
     menuReport,
     menuRowsNs,
+    menuScreenScripts,
     modeStarts,
 } from "./career_menu.ts";
 import {
@@ -142,11 +144,18 @@ export interface ShopItem {
 export interface ShopList {
     title: string;
     items: ShopItem[];
+    // (round CAREERPLAY) a row that opens a screen of its game's own instead of the list (THPS4's Clothes and Decks:
+    // launch_secret_gear, launch_secret_decks from_secrets): the script - brought with the career's scripts - and the
+    // bare names it is passed
+    opens?: { script: string; flags: string[] };
 }
 export interface CareerShop {
     title: string;
     lists: ShopList[];
     source?: string;
+    // (round CAREERPLAY) the global its game's shop held 1 while open (THPS4's in_secrets_menu): the screens it opens
+    // read it to come back to the shop
+    menu_global?: string;
 }
 
 export interface Career {
@@ -821,6 +830,12 @@ export function addCas(
                       new Set(tricks?.fields.keys() ?? []),
                       rigOf,
                       menus,
+                      // (round CAREERPLAY: the shop rows' screens of its game, and the port's screens of its menu)
+                      (career.shop?.lists ?? []).flatMap((l) => (l.opens === undefined ? [] : [l.opens.script])),
+                      menuScreenScripts(career.game),
+                      // (round CAREERPLAY2: its menu's Create-a-Skater row's script - a brought call of it enters the CAS in
+                      // its game's screen)
+                      appearanceScript(career.game),
                   );
         careerCas.set(career, set);
         report.push(`career ${career.id}: its Create-a-Skater - ${set.report.join("; ")}`);
@@ -1122,8 +1137,16 @@ export function shopText(shop: CareerShop | undefined): string {
         ];
         return `{${parts.join("")}}`;
     };
+    // (round CAREERPLAY: a row opening a screen of the game's own - `opens`)
+    const opens = (l: ShopList): string =>
+        l.opens === undefined
+            ? ""
+            : ` opens={screen=${nsKey(l.opens.script)} params={${l.opens.flags.map(nsKey).join(" ")}}}`;
     return ` shop={title=${quoted(shop.title)} lists=[${shop.lists
-        .map((l, k) => `{title=${quoted(l.title)} items=[${l.items.map((it, n) => item(it, k, n)).join(" ")}]}`)
+        .map(
+            (l, k) =>
+                `{title=${quoted(l.title)}${opens(l)} items=[${l.items.map((it, n) => item(it, k, n)).join(" ")}]}`,
+        )
         .join(" ")}]}`;
 }
 
@@ -1871,6 +1894,7 @@ script ported_career_menu_row {
 }
 script ported_career_menu_reopen {
     change ported_career_menu_open=0
+    ported_career_shop_open_global value=0
     PortedCareer_Save
     if ObjectExists id=current_menu_anchor {
         DestroyScreenElement id=current_menu_anchor
@@ -1879,6 +1903,20 @@ script ported_career_menu_reopen {
     change ported_career_menu_focus=none
 }
 script ported_career_cas_open {
+    ported_career_cas_prepare
+    create_edit_skater_menu came_from_main_menu
+}
+// (round CAREERPLAY2) THUG2's Create-a-Skater category bar (mainmenu_cas.qb build_cas_category_menu: cas_category_menu,
+// focused with the screen) unfocused while a page of the career's game runs in its game's screen (career_cas.ts
+// casScreenNames' open), which had no such bar: focused, it took the page's buttons (Back on Secret Gear opened THUG2's
+// head options). It stays up - the CAS skater and camera are its (the new front end reads it so) - and the main page
+// focuses it again (update_cas_category_menu).
+script ported_career_cas_bar_unfocus {
+    if ScreenElementExists id=cas_category_menu {
+        FireEvent type=unfocus target=cas_category_menu
+    }
+}
+script ported_career_cas_prepare {
     GoalManager_HidePoints
     GoalManager_HideGoalPoints
     select_skater_get_current_skater_name
@@ -1889,7 +1927,6 @@ script ported_career_cas_open {
     build_cas_category_menu
     change main_menu_jump_to_cas=1
     change current_cas_category=0
-    create_edit_skater_menu came_from_main_menu
 }
 script ported_career_board_open {
     GoalManager_HidePoints
@@ -2123,18 +2160,46 @@ script ported_career_shop {
     }
     shop = (ported_careers [<index>].shop)
     lists = (<shop>.lists)
+    ported_career_shop_open_global value=1
     make_new_roundbar_menu title=(<shop>.title) pos=(130.0, 100.0) spacing=6 pad_back_script=generic_menu_pad_back pad_back_params={callback=ported_career_menu_reopen} vmenu_id=newfe_ported_shop_vmenu
     GetArraySize <lists>
     num_lists = <array_size>
     k = 0
     while {
-        add_roundbar_menu_item text=((<lists> [<k>]).title) pad_choose_script=ported_career_shop_list pad_choose_params={list=<k>}
+        if StructureContains structure=(<lists> [<k>]) opens {
+            add_roundbar_menu_item text=((<lists> [<k>]).title) pad_choose_script=ported_career_shop_open pad_choose_params={list=<k>}
+        } else {
+            add_roundbar_menu_item text=((<lists> [<k>]).title) pad_choose_script=ported_career_shop_list pad_choose_params={list=<k>}
+        }
         k = (<k> + 1)
     } repeat <num_lists>
     add_roundbar_menu_item text="Done" pad_choose_script=ported_career_menu_reopen
     roundbar_menu_finish build_pause_parts=0
 }
+script ported_career_shop_open {
+    ported_career_active_index
+    if ! GotParam index {
+        return
+    }
+    opens = (((ported_careers [<index>].shop).lists [<list>]).opens)
+    if ObjectExists id=current_menu_anchor {
+        DestroyScreenElement id=current_menu_anchor
+    }
+    screen_script = (<opens>.screen)
+    screen_params = (<opens>.params)
+    if ! ScriptExists <screen_script> {
+        printf "ported career: the shop row's screen isn't there"
+        ported_career_shop
+        return
+    }
+    <screen_script> <screen_params>
+}
 script ported_career_shop_list {
+    if ! GotParam list {
+        if GotParam index {
+            list = <index>
+        }
+    }
     ported_career_active_index
     if ObjectExists id=current_menu_anchor {
         DestroyScreenElement id=current_menu_anchor
@@ -2579,6 +2644,21 @@ function beforeRegister(text: string, added: string): string {
     return text.slice(0, end) + added + text.slice(end);
 }
 
+// (round CAREERPLAY) The global each career's shop holds 1 while open (its game's: CareerShop.menu_global - THPS4's
+// in_secrets_menu, which its pages opened from the shop read to come back to it), set by the shop's scripts
+// (ported_career_shop_open_global value=1 / 0) for the active career.
+export function shopGlobalScripts(careers: readonly Career[]): string {
+    const withGlobal = careers.filter((c) => c.shop?.menu_global !== undefined);
+    const globals = [...new Set(withGlobal.map((c) => c.shop!.menu_global!))].map((g) => `${nsKey(g)} = 0\n`).join("");
+    const sets = withGlobal
+        .map(
+            (c) =>
+                `    if PortedCareer_Active career=${nsKey(c.id)} {\n        change ${nsKey(c.shop!.menu_global!)}=<value>\n    }\n`,
+        )
+        .join("");
+    return `${globals}script ported_career_shop_open_global {\n${sets}}\n`;
+}
+
 export function addToLevels(text: string, careers: readonly Career[]): string {
     if (!careers.length) return text;
     if (countOf(text, GOALS_ANCHOR) !== 1)
@@ -2592,7 +2672,10 @@ export function addToLevels(text: string, careers: readonly Career[]): string {
         careers.map((c) => careerTricks.get(c)?.ns ?? "").join("\n") +
         careerAnimsScripts(careers) +
         careers.map((c) => careerCas.get(c)?.ns ?? "").join(""); // (round CAREERCAS)
-    return beforeRegister(text, careersGlobal(careers) + sets + LEVEL_SCRIPTS + careersHudScripts(careers));
+    return beforeRegister(
+        text,
+        careersGlobal(careers) + sets + LEVEL_SCRIPTS + shopGlobalScripts(careers) + careersHudScripts(careers),
+    );
 }
 
 // (round CAREERANIMS) Each career's tricks' clips (career_anims.ts) - built once, by writeCareerAnims or for Levels.qb.
@@ -3349,8 +3432,12 @@ const MENU_GLOBALS =
     "ported_career_after_quit = none\nported_career_after_quit_career = none\n" +
     "ported_career_menu_focus = none\nported_career_cas_stats_open = 0\n";
 const CAS_EXIT_ANCHOR = "script edit_skater_menu_exit {\n";
+// (round CAREERPLAY: to_secrets - a page the career's shop opened, its way back to the shop: THUG2's edit_skater_menu_exit
+// went to its create_secrets_menu, THPS4's to its own - the career's is its shop)
 const CAS_EXIT_RETURN =
-    "    if (ported_career_menu_open = 1) {\n        if ! GotParam just_exit {\n            ported_career_cas_close\n        }\n        return\n    }\n";
+    "    if (ported_career_menu_open = 1) {\n        if ! GotParam just_exit {\n            if GotParam to_secrets {\n" +
+    "                ported_career_cas_leave\n                ported_career_shop\n            } else {\n" +
+    "                ported_career_cas_close\n            }\n        }\n        return\n    }\n";
 
 function insertAfterOnce(text: string, anchor: string, insert: string, file: string): string {
     const at = text.indexOf(anchor);
