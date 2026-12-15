@@ -2163,6 +2163,14 @@ script ported_career_front_end_menu {
     } repeat
     wait 1 gameframe
     printf "ported career: its menu over its game's front-end level"
+    // (round CAREERSHOP4) The skater made the front end's shop skater before any screen opens: the level's start leaves
+    // it skating (its physics running), and every screen of the career's front end keeps the skater where its own
+    // scripts put it - none pauses its physics. Both games did this on reaching their shop's menus: THPS4's skate shop
+    // start (SkateShop_Startup > maybe_auto_load_from_memory_card) opened its main menu, secrets shop or skater select,
+    // each MakeSkaterGoto SkateshopAI; THUG2's career menu (skateshop.qb create_ss_menu) runs ss_initialization, whose
+    // SkateshopAI pauses the shop skater's physics. Without it the first Create-a-Skater after the shop loaded (career
+    // start, QUIT, Quit Practice) had the skater riding round the shop.
+    ss_initialization
     to = (ported_career_after_quit)
     change ported_career_after_quit=none
     if (<to> = skater) {
@@ -2619,8 +2627,9 @@ script ported_career_quit_to_menu {
     }
     menu_confirm_quit title="QUIT?" text=<text> text_dims=(400.0, 0.0) yes_script=ported_career_quit_to params={to=<to>}
 }
-// (round B19FIX) Every ported career's Quit leaves its level for the career's own front end, the career kept - THPS4's
-// Quit went to its skate shop's menus; THPS3's career menu is in THUG2's front end (ported_career_quit_to)
+// (round B19FIX) A ported career's Quit (career_pause.ts quit) leaves its level for the career's own front end, the
+// career kept - THPS4's Quit went to its skate shop's menus (ported_career_quit_to). (round CAREERSHOP4, D-93) THPS3's
+// went to its main menu - its own item, career_pause.ts leave_game.
 script ported_career_quit_confirm {
     ported_career_active_index
     if GotParam index {

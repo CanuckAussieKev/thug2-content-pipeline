@@ -62,7 +62,8 @@ export function selectHandler(source: SourceScripts): string | undefined {
         for (const line of lines)
             for (let i = 1; i + 1 < line.length; i++) {
                 const [t, p] = line[i]!;
-                if (t !== 0x16 || u32(p) !== padSelect || line[i - 1]![0] !== 0x03 || line[i + 1]![0] !== 0x16) continue;
+                if (t !== 0x16 || u32(p) !== padSelect || line[i - 1]![0] !== 0x03 || line[i + 1]![0] !== 0x16)
+                    continue;
                 const handler = source.names.get(u32(line[i + 1]![1]));
                 if (handler !== undefined) return handler;
             }
