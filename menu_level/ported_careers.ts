@@ -200,6 +200,10 @@ export interface Career {
     // reads the career's text through it while the career runs, whatever map the glyph style picks for THUG2's own
     // (ported_career.cpp use_career_meta_buttons, port decision D-102). None: THUG2's.
     meta_button_map?: string;
+    // (round T4GOALS4) false: the source game's VIEW GOALS listed the goals with no count of those won (THPS4's
+    // GoalManager_AddViewGoalsList 0x004EC440 / create_view_goals_menu: each goal's text and record only) - the goals
+    // screen shows none while the career runs (ported_career.cpp view_goals_counted). None: counted, as THUG2's.
+    view_goals_count?: boolean;
     // (round T3COMP) the source game's script that announces a level opened - THPS3's UnlockNormalLvl, run with
     // S_Name=<the level's title> (the converter puts it in the career's .qb files): the levels a career's goals open
     // are announced by it where the source game did, at the run's end and after a competition's medal
@@ -1304,7 +1308,8 @@ export function careersGlobal(careers: readonly Career[]): string {
                       .join(" ")}}`;
         const prefix =
             (career.script_prefix === undefined ? "" : ` script_prefix=${quoted(career.script_prefix)}`) +
-            (career.meta_button_map === undefined ? "" : ` meta_button_map=${quoted(career.meta_button_map)}`);
+            (career.meta_button_map === undefined ? "" : ` meta_button_map=${quoted(career.meta_button_map)}`) +
+            (career.view_goals_count === undefined ? "" : ` view_goals_count=${career.view_goals_count ? 1 : 0}`);
         const unlockScript =
             (career.unlock_script === undefined ? "" : ` unlock_script=${career.unlock_script}`) +
             (career.secrets_script === undefined ? "" : ` secrets_script=${career.secrets_script}`);
