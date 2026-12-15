@@ -403,6 +403,9 @@ export interface CareerPhysics {
     // (round PHYSDIFF) where the source game's engine code differed from THUG2's: career_physics.ts ENGINE_DIFFERENCES
     // names, made the profile's `engine` flags (the converter states each with its address)
     engine?: readonly string[];
+    // (round PHYS17) the source game's skater exception list (its event names, in its order): the profile's
+    // exception_order
+    exceptions?: readonly string[];
 }
 
 export interface CareerTrickSet {
@@ -1199,6 +1202,7 @@ export function addPhysics(careers: readonly Career[], thug2Physics: Uint8Array)
                 names,
                 `${career.id} physics.qb`,
                 career.physics.engine,
+                career.physics.exceptions,
             );
             careerProfile.set(career, profile);
             careerStatIndex.set(career, profile.statIndex);
