@@ -195,6 +195,11 @@ export interface Career {
     // some goal scripts by name (the race's next waypoint, the horse's next spot, the ped arrow...) - while the career
     // runs it starts the prefixed one where the career has it.
     script_prefix?: string;
+    // (round T4GOALS3) the meta button map the source game's PC executable read its text's \m tags through (THPS4 PC:
+    // meta_button_map_xbox) - a script array THUG2 has with the same values for the tags the career uses; the engine
+    // reads the career's text through it while the career runs, whatever map the glyph style picks for THUG2's own
+    // (ported_career.cpp use_career_meta_buttons, port decision D-102). None: THUG2's.
+    meta_button_map?: string;
     // (round T3COMP) the source game's script that announces a level opened - THPS3's UnlockNormalLvl, run with
     // S_Name=<the level's title> (the converter puts it in the career's .qb files): the levels a career's goals open
     // are announced by it where the source game did, at the run's end and after a competition's medal
@@ -595,6 +600,8 @@ function checkCareer(career: Career, file: string): void {
     if (career.per_skater !== undefined) checkPerSkater(career.per_skater, career, bad);
     if (career.script_prefix !== undefined && !NAME.test(career.script_prefix))
         bad(`script_prefix "${career.script_prefix}" isn't a name prefix`);
+    if (career.meta_button_map !== undefined && !/^meta_button_map_(ps2|xbox|gamecube)$/.test(career.meta_button_map))
+        bad(`meta_button_map "${career.meta_button_map}" isn't one of THUG2's meta button maps`);
     for (const level of career.levels) {
         if (level.career_qb !== undefined && !DATA_PATH.test(level.career_qb))
             bad(`career_qb "${level.career_qb}" isn't a data path`);
@@ -1295,7 +1302,9 @@ export function careersGlobal(careers: readonly Career[]): string {
                 : ` goal_cash={${Object.entries(career.cash.goals)
                       .map(([goal, amount]) => `${goal}=${amount}`)
                       .join(" ")}}`;
-        const prefix = career.script_prefix === undefined ? "" : ` script_prefix=${quoted(career.script_prefix)}`;
+        const prefix =
+            (career.script_prefix === undefined ? "" : ` script_prefix=${quoted(career.script_prefix)}`) +
+            (career.meta_button_map === undefined ? "" : ` meta_button_map=${quoted(career.meta_button_map)}`);
         const unlockScript =
             (career.unlock_script === undefined ? "" : ` unlock_script=${career.unlock_script}`) +
             (career.secrets_script === undefined ? "" : ` secrets_script=${career.secrets_script}`);
@@ -3238,9 +3247,14 @@ export const REPLAY_SCRIPTS = String.raw`script ported_career_view_goals_item {
 // parameter of the goal to the script's, and a goal's params can hold a name twice (THPS4's pro challenges: the
 // generic view_goals_text "Gaps5 goal" under their own) - read in the list's loop, what one goal left (RemoveParameter
 // takes one) became the next goals' text (Alcatraz's three minigames, which have none, listed as "Gaps5 goal").
+// (round T4GOALS3) and only the goals THPS4's list had (PortedCareer_ViewGoalsLists: open tiers, the skater's own
+// pro challenge, no net goals) - the goals screen counts what is listed.
 script ported_career_view_goals_add {
     GoalManager_GetGoalParams Name=<replay_goal>
     if ! GotParam view_goals_text {
+        return
+    }
+    if ! PortedCareer_ViewGoalsLists Name=<replay_goal> {
         return
     }
     if PortedCareer_CanReplayGoal Name=<replay_goal> {
