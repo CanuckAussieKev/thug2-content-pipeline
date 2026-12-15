@@ -9,8 +9,8 @@
 // A career whose game has no list keeps THUG2's pause menu as before.
 //
 // What THUG2 has no system for is named in PAUSE_MISSING and not made (THPS3's and THPS4's SAVE GAME: the career
-// saves itself at every change, there is no memory card to save to; THPS3's CHEATS: its cheat unlocks are another
-// system than THUG2's; THPS4's INSTANT REPLAY: THUG2 has no replay viewer). Neversoft's debug items of those menus
+// saves itself at every change, there is no memory card to save to; THPS4's INSTANT REPLAY: THUG2 has no replay viewer).
+// (round T3CHEATS: THPS3's CHEATS is made - the career's own cheats, career_cheats.ts.) Neversoft's debug items of those menus
 // (Skip to Restart, the debug menu: `if ! CD`) are tools and no career offers tools - only the one debug item that is
 // the career's own (RESET LEVEL GOALS) is made, under the same `! CD` test.
 // YOUR OPTIONS is the one item of ours in the lists (`your_options`): the shared hub with the career's progress, stats,
@@ -69,6 +69,19 @@ const ITEMS: Readonly<Record<string, string>> = {
         }
     }
 `,
+    // (round T3CHEATS) THPS3's Cheats (RefreshGameMenu / Refresh_EndofRunMenu: not in a network game, once its cheats'
+    // menu flag - CHEAT_UNLOCKED_1 - is got): the career's cheats' menu (career_cheats.ts ported_career_cheat_menu)
+    cheats: `    if ! InNetGame {
+        ported_career_active_index
+        if GotParam index {
+            if StructureContains structure=(ported_careers [<index>]) cheats {
+                if PortedCareer_GetFlag flag=((ported_careers [<index>]).cheats.menu_flag) {
+                    add_roundbar_menu_item text="CHEATS" id=menu_ported_cheats pad_choose_script=ported_career_cheat_menu
+                }
+            }
+        }
+    }
+`,
     // THPS3's Sound Options: the options screen on its sound tab
     sound_options: `    if NewFrontend_Item item=options {
         add_roundbar_menu_item text="SOUND OPTIONS" id=menu_sound_options pad_choose_script=newfe_open pad_choose_params={screen=options group=sound}
@@ -106,7 +119,9 @@ const ITEMS: Readonly<Record<string, string>> = {
         add_roundbar_menu_item text="CHANGE LEVEL" id=menu_level_select pad_choose_script=launch_level_select_menu tag_grid_x=1
     }
 `,
-    quit: `    add_roundbar_menu_item text="QUIT" id=menu_skateshop pad_choose_script=generic_menu_pad_choose pad_choose_params={callback=menu_confirm_quit}
+    // (round CAREERSHOP: ported_career_quit_confirm - THUG2's question; a career with its game's front-end level quits
+    // there, its menu over it, as THPS4's Quit went to its skate shop's menu - ported_careers.ts ported_career_quit_to)
+    quit: `    add_roundbar_menu_item text="QUIT" id=menu_skateshop pad_choose_script=generic_menu_pad_choose pad_choose_params={callback=ported_career_quit_confirm}
 `,
     // THPS4's goal items (End Current Run in a competition, Retry Last Goal, End Current Goal): the career's own script
     // (the THPS4 converter's thps4_pause.ts), which brings the ones its goal scripts allow
@@ -127,7 +142,6 @@ const ITEMS: Readonly<Record<string, string>> = {
 // Items a source game's menu has that THUG2 has no system for: not made (see the header).
 export const PAUSE_MISSING: Readonly<Record<string, string>> = {
     save_game: "the career saves itself at every change; there is no memory card",
-    cheats: "THPS3's cheat unlocks are not THUG2's cheat system",
     instant_replay: "THUG2 has no instant replay viewer",
 };
 

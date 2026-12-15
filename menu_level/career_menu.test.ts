@@ -56,19 +56,20 @@ test("a career's rows as the careers entry's menu=[...]", () => {
 test("the rows the port runs open THUG2's screen of their job", () => {
     assert.equal(THPS3_LINKS.cas_menu_container, "appearance");
     assert.equal(THPS4_SCRIPTS.skateshop_create_cas_menu, "appearance");
-    for (const a of ["appearance", "tricks", "skater", "progress", "board", "practice"] as const)
+    for (const a of ["appearance", "tricks", "skater", "progress", "board", "practice", "load"] as const)
         assert.ok(RUNS.has(a));
 });
 
 test("a row the port doesn't run says what keeps it from running; stats runs (T3CAS5)", () => {
     assert.ok(RUNS.has("stats"));
     assert.ok(RUNS.has("cash")); // (round CAREERUI: THPS4's Spend Cash, its secrets shop)
-    for (const action of ["load"] as const) {
-        assert.ok(!RUNS.has(action));
-        assert.ok(NOT_RUN_WHY[action]);
-    }
+    // (round T3LOAD: Load Skater runs - a career with its game's saved skaters, cas_files; what keeps it from running
+    // without them said, as practice's)
+    assert.ok(RUNS.has("load"));
+    assert.ok(NOT_RUN_WHY.load);
     const report = menuReport([{ text: "Load Skater", action: "load", source: "load_skater" }]);
-    assert.match(report, /not run yet: THPS3.s Load Skater/);
+    assert.doesNotMatch(report, /not run yet/);
+    assert.match(menuReport([{ text: "Mystery", action: undefined, source: "x" }]), /\? x/);
 });
 
 test("CAREERUI2: THPS4 and THPS3 ask for a skater at every start, each with its reason", () => {
@@ -81,11 +82,15 @@ test("CAREERUI2: THPS4 and THPS3 ask for a skater at every start, each with its 
 test("CAREERUI2: the skater select's Back goes to the career's while a career screen opened it", () => {
     const shop = [
         "script launch_ss_menu {\n    x\n}\n",
-        "script select_skater_menu_back {\n    call <callback>\n}\n",
-        "script SkateshopAI {\n    SkaterInit a ReturnControl\n    stream_freq = 0\n    idle\n}\n",
+        // (round CAREERSHOP2: the placements and lights career_front_end.ts makes scripts of their own)
+        "script select_skater_menu_back {\n    skater:Obj_MoveToNode name=trg_playerrestart orient\n    call <callback>\n}\n",
+        "script SkateshopAI {\n    SkaterInit a ReturnControl\n    skater:Obj_MoveToNode name=trg_playerrestart orient\n" +
+            "    skater:Rotate y=190\n    FakeLights percent=100 prefix=TRG_TR_Level_Light\n    stream_freq = 0\n    idle\n}\n",
         // (round T3LOOK: the select's board-off after its goto, which addShopSkaterScripts requires once)
         "script select_skater_hmenu_focus {\n    MakeSkaterGoto SkateshopAI Params={}\n    skater:SwitchOffBoard\n}\n",
         "script select_skater_menu_add_hmenu_items {\n        if ! GetGlobalFlag flag=(<unlock_flag> + 0) {\n        }\n}\n",
+        // (round T3LOAD: the select's Load Skater, which addSkaterSelectLoad requires once)
+        "script ss_overwrite_warning {\n    x\n}\n",
     ].join("");
     const out = addCareerMenuReturnSkateshop(shop);
     assert.match(

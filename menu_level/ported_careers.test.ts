@@ -9,8 +9,10 @@ import {
     addCareerPauseItems,
     addCasSkaterIdle,
     addCasStatsReturn,
+    addDeckLock,
     addHud,
     addShopSkaterScripts,
+    addSkaterSelectLoad,
     addToClassicMenu,
     addToCompetition,
     addToFrontEnd,
@@ -22,6 +24,8 @@ import {
     addToTimedScoreRun,
     type Career,
     careersGlobal,
+    casFilesText,
+    DECK_LOCKED_TEXT,
     foreignBindings,
     gapMenuChanged,
     mainMenuQuitReturn,
@@ -31,6 +35,7 @@ import {
     saveImportText,
     shopGlobalScripts,
     unlockText,
+    withFrontEndMenus,
 } from "./ported_careers.ts";
 
 const CAREER: Career = {
@@ -803,11 +808,17 @@ test("cash unlock: a level bought with the career's cash (round C4CASHLVL)", () 
         levels,
         /ported_career_cash_levels career=<career> back=<back> levels=<levels>\n[\s\S]*?\n {4}roundbar_menu_finish/,
     );
-    // (round T3CAS4) in the front end, the career's own menu rows after the levels
+    // (round T3CAS4) in the front end, the career's own menu rows after the levels; (round CAREERSHOP) THUG2's front
+    // end or the career's own front-end level - opened in THUG2's, the career's level is loaded for it
     assert.match(
         levels,
-        /if LevelIs Load_MainMenu \{\n {8}if StructureContains structure=\(ported_careers \[<index>\]\) menu \{\n {12}ported_career_menu_rows /,
+        /if \(<in_front_end> = 1\) \{\n {8}if StructureContains structure=\(ported_careers \[<index>\]\) menu \{\n {12}ported_career_menu_rows /,
     );
+    assert.match(
+        levels,
+        /if LevelIs Load_MainMenu \{\n {8}in_front_end = 1\n {8}if StructureContains structure=\(ported_careers \[<index>\]\) front_end \{\n {12}if GotParam focus \{\n {16}ported_career_front_end_load /,
+    );
+    assert.match(levels, /script ported_career_front_end_menu \{[\s\S]*?\n {4}ported_career_menu_reopen\n\}/);
     assert.match(
         levels,
         /script ported_career_menu_row \{[\s\S]*?if ChecksumEquals a=<action> b=appearance \{\n {8}ported_career_cas_open/,
@@ -815,7 +826,12 @@ test("cash unlock: a level bought with the career's cash (round C4CASHLVL)", () 
     assert.match(levels, /script ported_career_cash_levels \{[\s\S]*?pad_choose_script=ported_career_cash_buy/);
     // (round CAREERLAYOUT: items carry the level's name alone - the totals, goals, locks and costs are drawn from the data)
     assert.doesNotMatch(levels, /PRO PTS TO SPEND|UNLOCK WITH CASH|LOCKED - /);
-    assert.match(levels, /Are you sure you want to buy this level for \$%p\?/);
+    // (round CAREERSHOP2: THPS4's buy dialog, secrets_menu.qb secret_buy_item - Yes above No)
+    assert.match(levels, /title="Buy this item\?"\n[\s\S]*?Are you sure you want to spend \$%p\?/);
+    assert.match(
+        levels,
+        /script ported_career_cash_buy \{[\s\S]*?buttons=\[\{font=small text="Yes" pad_choose_script=ported_career_cash_confirm[^\n]*\n {16}\{font=small text="No"/,
+    );
     assert.match(levels, /if PortedCareer_SpendCash <price> flag=<flag> \{/);
     // a cash level's row stays out of the main list while it is locked (the section shows it)
     assert.match(levels, /if \(<unlock> = cash\) \{\n {8}return\n {4}\}\n {4}ported_career_price <\.\.\.>/);
@@ -1131,6 +1147,75 @@ test("career UI (round CAREERUI): the shop row runs, the main menu gives way to 
     assert.equal(mainMenuQuitReturn(menu, []), menu);
 });
 
+// (round T3LOAD) THPS3's saved created skaters: the career entry's cas_files, and Load Skater's screen
+test("cas_files: the saved skaters' folder and format in the career's entry; Load Skater's scripts (T3LOAD)", () => {
+    const spec = {
+        path: "C:\\Games\\THPS3\\Data\\Settings\\Cas",
+        pattern: "*.cas",
+        skater: "custom",
+        version: 1,
+        goal_words: 32,
+        level_flag_words: 32,
+        global_words: 8,
+    };
+    assert.equal(
+        casFilesText(spec),
+        ' cas_files={path="C:/Games/THPS3/Data/Settings/Cas" pattern="*.cas" skater=custom version=1 goal_words=32 level_flag_words=32 global_words=8}',
+    );
+    assert.equal(casFilesText(undefined), "");
+    // (round T3LOAD2) THPS3's DeckFlags facts; the skater select's load only where the source's select had one
+    assert.match(
+        casFilesText({ ...spec, deck_flags: { start: 1, level_flag: 9 }, select_load: false }),
+        / global_words=8 deck_flags=\{start=1 level_flag=9\}\}$/,
+    );
+    assert.match(casFilesText({ ...spec, select_load: true }), / select_load\}$/);
+    // (no Create-a-Skater set of its game: no cas_files - the engine maps the files' looks through the set's source_looks)
+    assert.ok(!careersGlobal([{ ...CAREER, cas_files: spec }]).includes("cas_files"));
+    const levels = addToLevels(LEVELS, [CAREER]);
+    assert.match(
+        levels,
+        /if ChecksumEquals a=<action> b=load \{\n\s+ported_career_index career=<career>\n\s+if StructureContains structure=\(ported_careers \[<index>\]\) cas_files/,
+    );
+    assert.match(levels, /script ported_career_load_menu \{\n\s+if PortedCareer_CasFiles/);
+    assert.match(levels, /title="Info" text="No Create a Skater\\\\nfiles found\."/);
+    assert.match(
+        levels,
+        /if PortedCareer_LoadCas file=<file> \{\n\s+ported_career_load_message title="Successful !" text="Load successful !"/,
+    );
+});
+
+// (round T3LOAD) the skater select's Load Skater in a ported career: its game's (the career's cas_files), never THUG2's
+test("the skater select's Load Skater in a ported career is its game's Load Skater (T3LOAD)", () => {
+    const shop =
+        'script ss_overwrite_warning {title = "Load Skater" callback = cas_reset_skater_and_goto_menu\n    FireEvent Type=unfocus target=select_skater_hmenu\n}\n';
+    const text = addSkaterSelectLoad(shop);
+    assert.match(
+        text,
+        /script ss_overwrite_warning \{[^\n]*\n {4}if PortedCareer_Active \{\n {8}ported_career_skater_load\n {8}return\n {4}\}\n {4}FireEvent/,
+    );
+    const levels = addToLevels(LEVELS, [CAREER]);
+    assert.match(
+        levels,
+        /script ported_career_skater_load \{[\s\S]*?if StructureContains structure=\(ported_careers \[<c>\]\) cas_files \{\n\s+if ! StructureContains structure=\(ported_careers \[<c>\]\.cas_files\) select_load \{\n\s+return[\s\S]*?ported_career_load_menu/,
+    );
+});
+
+// (round T3LOAD3) THPS3's locked decks: an option with deck_bit is shown, not choosable, named Locked
+test("addDeckLock: an option with deck_bit asks PortedCareer_DeckUnlocked before its row is added (T3LOAD3)", () => {
+    const text =
+        "script edit_skater_possibly_add_cas_item {\n    cas_item_is_visible <...>\n" +
+        "            GetUpperCaseString <frontend_desc> \n            add_roundbar_menu_item {\n" +
+        "                text=<UpperCaseString> \n            }\n}\nscript other {\n}\n";
+    const out = addDeckLock(text);
+    assert.match(
+        out,
+        new RegExp(
+            "if GotParam deck_bit \\{\\n {16}if ! PortedCareer_DeckUnlocked bit=<deck_bit> \\{\\n {20}<not_focusable> = not_focusable\\n" +
+                ` {20}<frontend_desc> = "${DECK_LOCKED_TEXT}"\\n {16}\\}\\n {12}\\}\\n {12}GetUpperCaseString`,
+        ),
+    );
+});
+
 test("a shop row opening its game's screen, and the shop's global (round CAREERPLAY)", () => {
     const career: Career = {
         ...CAREER,
@@ -1152,4 +1237,18 @@ test("a shop row opening its game's screen, and the shop's global (round CAREERP
     assert.match(scripts, /^in_secrets_menu = 0\n/);
     assert.match(scripts, /if PortedCareer_Active career=thps4 \{\n {8}change in_secrets_menu=<value>/);
     assert.equal(shopGlobalScripts([CAREER]), "script ported_career_shop_open_global {\n}\n");
+});
+
+// (round CAREERSHOP) a career's front-end level loads THUG2's front end's menu files (level_Mainmenu's more_level_qbs)
+test("front-end level loads the main menu's menu files", () => {
+    const text =
+        'level_Mainmenu = {\n    structure_name=level_Mainmenu \n    load_script=Load_MainMenu \n    more_level_qbs=[\n        "levels\\\\mainmenu\\\\mainmenu_cas.qb" \n        "levels\\\\mainmenu\\\\edit_graphics_sprites.qb" \n    ] \n} \n' +
+        'Level_practice = {\n    structure_name=Level_practice \n    load_script=Load_practice \n    qb="levels\\\\thps4_skateshop\\\\thps4_skateshop.qb" \n} \n';
+    const out = withFrontEndMenus(text, new Set(["Load_practice"]));
+    const practice = out.slice(out.indexOf("Level_practice"));
+    assert.match(
+        practice,
+        /more_level_qbs=\[\n {8}"levels\\\\mainmenu\\\\mainmenu_cas\.qb" \n {8}"levels\\\\mainmenu\\\\edit_graphics_sprites\.qb" \n {4}\]/,
+    );
+    assert.equal(withFrontEndMenus(text, new Set()), text);
 });

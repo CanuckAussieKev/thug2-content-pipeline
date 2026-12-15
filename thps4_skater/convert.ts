@@ -395,7 +395,8 @@ export function rig(
             return { clips, retarget: new Retarget(source, target, mapByName(source, target, BONES, CARRIED)) };
         },
         // (round T4CAS3) the career's skater on THPS4's own skeleton (own_skeleton.ts)
-        own: (id, rows) => buildOwnSkater(id, thps4, thug2, rows),
+        // (round T4MINI2: with the career's skater_anims of THPS4's other sets - its minigames' clips)
+        own: (id, rows) => buildOwnSkater(id, thps4, thug2, rows, careerSkaterAnims(thug2)),
     };
 }
 

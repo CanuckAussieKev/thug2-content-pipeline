@@ -6,17 +6,21 @@ import * as zlib from "node:zlib";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import {
     boardshopRows,
+    deckBitsOf,
     deckUsers,
     editScriptsNs,
     evalMeshes,
     evalTarget,
+    exceptionsData,
     exceptionsScript,
     flagsOf,
     LOCKED_ROWS,
     pageRow,
     scriptBodies,
+    sourceLooksText,
     statementParams,
 } from "./career_cas_thps3.ts";
+import { doneNs, doneRows } from "./career_cas_thps3_done.ts";
 import { readPngBgra } from "./ported_career_hud.ts";
 
 const SCRIPTS = scriptBodies(
@@ -283,4 +287,202 @@ test("a deck set's users: every skater an entry of its deck pictures names (T3CA
     assert.deepEqual(users.get("junnosuke"), ["Hawk", "Junnosuke"]);
     assert.deepEqual(users.get("custom"), ["Custom"]);
     assert.equal(deckUsers(undefined, names).size, 0);
+});
+
+// (round T3LOAD3) a deck's bit in its skater's DeckFlags: its place among the entries with that skater's flag
+test("deckBitsOf: the n-th entry of a skater's decks is bit n, counted per skater (T3LOAD3)", () => {
+    const names = new Map<number, string>();
+    const name = (n: string): qb.Name => {
+        names.set(qb.checksum(n), n);
+        return new qb.Name(qb.checksum(n));
+    };
+    const deck = (flag: string): qb.Struct => new qb.Struct([[null, name(flag)]]);
+    const decks = new Map([
+        ["hawk", ["Hawk"]],
+        ["custom", ["Custom"]],
+    ]);
+    const arr = [deck("hawk"), deck("custom"), deck("hawk"), deck("other"), deck("hawk")];
+    const bits = deckBitsOf(arr, decks, names);
+    assert.deepEqual(
+        arr.map((o) => bits.get(o)),
+        [0, 0, 1, undefined, 2],
+    );
+});
+
+// (round T3LOAD) a saved skater file's looks: each body's parts by THPS3's category, THPS3's info fields and special slots
+test("source_looks: THPS3's categories as the set's parts per body, its roster's info fields (T3LOAD)", () => {
+    const k = (n: string): qb.Name => new qb.Name(qb.checksum(n));
+    const slots = [new qb.Struct([]), new qb.Struct([])];
+    const roster = [
+        new qb.Struct([
+            [k("name"), k("custom")],
+            [k("age"), 16],
+            [k("specials"), new qb.Struct([[null, slots]])],
+        ]),
+    ];
+    const names = new Map([
+        [qb.checksum("name"), "name"],
+        [qb.checksum("age"), "age"],
+        [qb.checksum("specials"), "specials"],
+    ]);
+    const text = sourceLooksText(
+        [
+            { type: "male", set: "m" },
+            { type: "female", set: "f" },
+        ],
+        ["Head", "Torso"],
+        (set, c) => `thps3_${set}_${c}`.toLowerCase(),
+        "thps3_body",
+        roster,
+        names,
+        "thps3_cas_body_shape",
+    );
+    assert.match(text, /body_part=thps3_body board_part=board shape_part=body_shape shape_script=thps3_cas_body_shape/);
+    assert.match(text, /\{type=male parts=\{Head=thps3_m_head Torso=thps3_m_torso\}\}/);
+    assert.match(text, /\{type=female parts=\{Head=thps3_f_head Torso=thps3_f_torso\}\}/);
+    assert.match(text, /kept=\[body_type height_scale weight_scale scaling_mode\]/);
+    assert.match(text, /info_fields=\[name age specials\]/);
+    assert.match(text, /special_slots=2/);
+});
+
+// (round T3LOAD) the Done page: THPS3's rows, Save changes and Done run; (round T3LOAD2) Reset Appearance and Randomize
+// appearance run their targets' statements, Save changes' files menu
+test("the Done page: cas_done_children's rows, their targets run, Save changes' files menu (T3LOAD, T3LOAD2)", () => {
+    const row = (text: string, target: string): qb.Struct =>
+        new qb.Struct([
+            [new qb.Name(qb.checksum("text")), text],
+            [new qb.Name(qb.checksum("target")), target],
+        ]);
+    const scripts = new Map([
+        ["reset_to_defaults", ["ResetDefaultAppearance", "ResetDefaultStats", "reload_cas"]],
+        ["randomize_appearance", ["RandomizeAppearance", "reload_cas"]],
+        ["unknown_target", ["SomethingElse"]],
+    ]);
+    const rows = doneRows(
+        [
+            row("Save changes", "_EditCurrentSaveCAS"),
+            row("Reset Appearance", "reset_to_defaults"),
+            row("Randomize appearance", "randomize_appearance"),
+            row("Mystery", "unknown_target"),
+            row("Done", "go_back"),
+        ],
+        new Map(),
+        (name) => scripts.get(name),
+    );
+    assert.deepEqual(
+        rows.map((r) => r.runs),
+        ["save", "lines", "lines", undefined, "back"],
+    );
+    assert.deepEqual(rows[1]?.lines, [
+        "PortedCareer_ResetAppearance player=<CurrentSkaterProfileIndex>",
+        "RefreshSkaterModel skater=0 profile=<CurrentSkaterProfileIndex>",
+    ]);
+    assert.deepEqual(rows[3]?.missing, ["SomethingElse"]);
+    const ns = doneNs("thps3", rows, "Done", 15);
+    assert.match(ns, /text="Save changes" [^\n]* pad_choose_script=thps3_cas_save\}/);
+    assert.match(ns, /text="Reset Appearance" [^\n]* pad_choose_script=thps3_cas_done_run_1\}/);
+    assert.match(
+        ns,
+        /script thps3_cas_done_run_2 \{\n {4}GetCurrentSkaterProfileIndex\n {4}PortedCareer_RandomizeAppearance/,
+    );
+    assert.match(ns, /text="Mystery" [^\n]* not_focusable=not_focusable\}/);
+    assert.match(ns, /text="Done" [^\n]* pad_choose_script=thps3_cas_done_back\}/);
+    assert.match(ns, /keyboard_title="Enter name:"\n\s+min_length=1\n\s+max_length=16/);
+    assert.match(ns, /if PortedCareer_CasFileExists name=<string> \{/);
+    // (No on "Overwrite previous save?": back to the keyboard with the name typed)
+    assert.match(
+        ns,
+        /title="Overwrite" text="Overwrite previous save\?"[^\n]*text="No" pad_choose_script=thps3_cas_save pad_choose_params=\{typed=<string>\}/,
+    );
+    // (a new name: THPS3's files menu - Create new first, the files, the free space; none - saved at once)
+    assert.match(ns, /if ! PortedCareer_CasFiles own icon_kb=15 \{\n\s+thps3_cas_save_write name=<name>/);
+    assert.match(ns, /title="THPS3 files"/);
+    assert.match(ns, /add_roundbar_menu_item text="Create new" pad_choose_script=thps3_cas_save_write/);
+    assert.match(ns, /title="Overwrite" text="Overwrite previous file\?"[^\n]*replace=<file>/);
+    // (round T3LOAD3) both overwrite questions open on Yes, THPS3's first line
+    assert.equal(ns.match(/text="Yes" id=thps3_dialog_first_line /g)?.length, 2);
+    assert.equal(
+        ns.match(/FireEvent type=focus target=dialog_box_vmenu data=\{child_id=thps3_dialog_first_line\}/g)?.length,
+        2,
+    );
+    assert.match(ns, /"Space needed: %k KB" k=<needed_kb>/);
+    assert.match(ns, /"Free space: %k KB" k=<free_kb>/);
+    assert.match(ns, /if PortedCareer_SaveCas name=<name> replace=<replace> \{/);
+    assert.match(ns, /title="Error !" text="Save failed !"/);
+});
+
+// (round T3LOAD2) what Reset Appearance and Randomize appearance read: a body's own fields, the categories in order with
+// their random_probability, the reset's and the randomizing's facts; an exception table as data
+test("source_looks: Reset / Randomize facts and the exception table as data (T3LOAD2)", () => {
+    const text = sourceLooksText(
+        [{ type: "male", set: "m" }],
+        ["Head", "Hat"],
+        (set, c) => `thps3_${set}_${c}`.toLowerCase(),
+        "thps3_body",
+        [],
+        new Map(),
+        "thps3_cas_body_shape",
+        {
+            bodies: new Map([["male", ["default_profile=appearance_custom_skater_male", "exceptions=[]"]]]),
+            categories: [{ name: "Head" }, { name: "Hat", probability: 0.5 }],
+            reset: "{fields={height_scale={scale=1.0}} parts={Hat={h=0}} base=appearance_default_male}",
+            randomize: "{fixed=[boardup boarddown] locked=head weight={min=130 max=250 per=0.00555555569}}",
+        },
+    );
+    assert.match(text, /\{type=male parts=\{[^}]*\} default_profile=appearance_custom_skater_male exceptions=\[\]\}/);
+    assert.match(text, /categories=\[\{name=Head\} \{name=Hat random_probability=0.5\}\]/);
+    assert.match(
+        text,
+        /reset=\{fields=\{height_scale=\{scale=1.0\}\} parts=\{Hat=\{h=0\}\} base=appearance_default_male\}/,
+    );
+    assert.match(text, /randomize=\{fixed=\[boardup boarddown\] locked=head weight=/);
+
+    const k = (n: string): qb.Name => new qb.Name(qb.checksum(n));
+    const names = new Map(["hat", "head", "flag", "flag_is_not", "no_hats", "is_bald"].map((n) => [qb.checksum(n), n]));
+    const table = [
+        new qb.Struct([
+            [k("condition"), new qb.Struct([[k("flag"), k("no_hats")]])],
+            [k("disqualify"), [new qb.Struct([[null, k("hat")]])]],
+        ]),
+        new qb.Struct([
+            [
+                k("condition"),
+                new qb.Struct([
+                    [null, k("head")],
+                    [k("flag_is_not"), k("is_bald")],
+                ]),
+            ],
+            [
+                k("disqualify"),
+                new qb.Struct([
+                    [null, k("hat")],
+                    [null, "Beanie"],
+                ]),
+            ],
+        ]),
+        new qb.Struct([
+            [
+                k("condition"),
+                new qb.Struct([
+                    [null, k("head")],
+                    [null, "Tony Hawk"],
+                ]),
+            ],
+            [k("disqualify"), [new qb.Struct([[k("flag"), k("is_bald")]])]],
+        ]),
+    ];
+    const data = exceptionsData(
+        table,
+        [
+            ["Head", "thps3_m_head"],
+            ["Hat", "thps3_m_hat"],
+        ],
+        names,
+    );
+    assert.equal(
+        data,
+        "[{condition={flag=no_hats} disqualify=[{part=thps3_m_hat}]} " +
+            '{condition={part=thps3_m_head flag_is_not=is_bald} disqualify=[{part=thps3_m_hat desc="Beanie"}]} ' +
+            '{condition={part=thps3_m_head desc="Tony Hawk"} disqualify=[{flag=is_bald}]}]',
+    );
 });
