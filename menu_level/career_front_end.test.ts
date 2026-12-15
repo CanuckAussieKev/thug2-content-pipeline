@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import {
+    addCasExitHook,
     addCasPlaceHook,
     addShopPlaceHooks,
     calledPlace,
     FRONT_END_HOOKS,
     frontEndLayer,
+    frontEndStart,
     SELECT_SHORTCUT,
     type SourceScripts,
     screenPlace,
@@ -209,4 +211,124 @@ test("calledPlace: a string clip in a called script (THPS3's SetCareerMode > Mai
     // a screen whose scripts play none has no place: the camera stays the menu's
     const cas = calledPlace(t3, qb.checksum("Player1ToChangeAppearance"), new Set());
     assert.equal(cas.clip, undefined);
+});
+
+// (round CAREERFE2) THPS3's screens: player 1's branch of `if CurrentSkaterProfileIs 1`, the skater's script
+// (MakeSkaterGoto ... skater=0), the level's objects shown / hidden, a screen's way back.
+const t = (n: number, p?: Buffer): Tok => [n, p ?? Buffer.alloc(0)];
+const nm = (names: Map<number, string>, n: string): Tok => {
+    names.set(qb.checksum(n), n);
+    return t(0x16, word(qb.checksum(n)));
+};
+const int = (v: number): Tok => {
+    const b = Buffer.alloc(4);
+    b.writeInt32LE(v);
+    return t(0x17, b);
+};
+const str = (v: string): Tok => t(0x1b, Buffer.from(`${v}\0`, "latin1"));
+function thps3Like(): SourceScripts {
+    const names = new Map<number, string>();
+    const n = (x: string): Tok => nm(names, x);
+    const play = (clip: string): Tok[] => [
+        n("PlaySkaterCamAnim"),
+        n("skater"),
+        t(0x07),
+        int(0),
+        n("name"),
+        t(0x07),
+        str(clip),
+        n("play_hold"),
+    ];
+    const lines = new Map<number, Tok[][]>([
+        [
+            qb.checksum("ToBoard"),
+            [[n("ToBoardCam")], [n("MakeSkaterGoto"), n("MoveToCounter"), n("skater"), t(0x07), int(0)]],
+        ],
+        [
+            qb.checksum("ToBoardCam"),
+            [
+                [t(0x25), n("CurrentSkaterProfileIs"), int(1)],
+                play("Cam_Board02"),
+                [t(0x26)],
+                play("Cam_Board01"),
+                [t(0x28)],
+            ],
+        ],
+        [qb.checksum("BoardBack"), [play("Cam_BoardBack01"), [n("MakeSkaterGoto"), n("MoveBack")], [n("TVInit")]]],
+        [
+            qb.checksum("TVInit"),
+            [
+                [n("Invisible"), n("prefix"), t(0x07), str("tv_")],
+                [n("Visible"), n("name"), t(0x07), n("tv_idle")],
+            ],
+        ],
+        [qb.checksum("Menu"), [play("Cam_Menu01")]],
+        [qb.checksum("Head"), [play("Cam_Head01")]],
+        [qb.checksum("HeadBack"), [play("Cam_HeadBack01")]],
+        [qb.checksum("HeadStatic"), [play("Cam_HeadStatic01")]],
+        [qb.checksum("Flow"), [[n("LoadRequestedLevel")], [t(0x25), n("InFrontEnd")], [n("TVInit")], [t(0x28)]]],
+    ]);
+    return { names, lines, clips: new Set() };
+}
+
+test("screenPlace / calledPlace: player 1's branch, the skater's script, the objects shown", () => {
+    const src = thps3Like();
+    const board = calledPlace(src, qb.checksum("ToBoard"), new Set());
+    assert.equal(board.clip, "Cam_Board01");
+    assert.equal(board.goto, "MoveToCounter");
+    const back = calledPlace(src, qb.checksum("BoardBack"), new Set());
+    assert.equal(back.clip, "Cam_BoardBack01");
+    assert.deepEqual(back.shows, ['Invisible prefix="tv_"', "Visible name=tv_idle"]);
+});
+
+test("frontEndLayer (round CAREERFE2): ways back, the level's start, the TV, the part cameras", () => {
+    const src = thps3Like();
+    const screens = new Map([
+        ["menu", "Menu"],
+        ["board", "ToBoard"],
+    ]);
+    const layer = frontEndLayer("t3", src, screens, "Menu", {
+        backs: new Map([["board", "BoardBack"]]),
+        start: frontEndStart(src),
+        brought: new Set(["movetocounter", "moveback", "shopidle"]),
+        tvs: { shown: ["tv_a", "tv_a_l"], idle: "tv_idle" },
+        casAnims: [{ show: "Head", back: "HeadBack", reload: "HeadStatic" }],
+    });
+    // the menu from the board: its way back's camera and skater script, else its own
+    assert.match(
+        layer.ns,
+        /b=menu \{\n {8}placed = 0\n {8}if GotParam from \{\n {12}if ChecksumEquals a=<from> b=board \{\n {16}KillSkaterCamAnim all\n {16}PlaySkaterCamAnim name=Cam_BoardBack01 play_hold\n {16}MakeSkaterGoto MoveBack\n {16}Invisible prefix="tv_"\n {16}Visible name=tv_idle\n {16}placed = 1\n/,
+    );
+    assert.match(
+        layer.ns,
+        /if \(<placed> = 0\) \{\n {12}KillSkaterCamAnim all\n {12}PlaySkaterCamAnim name=Cam_Menu01 play_hold/,
+    );
+    assert.match(layer.ns, /b=board \{\n[^}]*MakeSkaterGoto MoveToCounter\n/);
+    assert.match(layer.ns, /b=start \{\n {8}Invisible prefix="tv_"\n {8}Visible name=tv_idle\n {4}\}/);
+    assert.doesNotMatch(layer.ns, /shop_skater/);
+    assert.match(
+        layer.ns,
+        /script t3_front_end_level_tv \{\n {4}Invisible name=tv_idle\n {4}Invisible name=tv_a\n {4}Invisible name=tv_a_l\n/,
+    );
+    assert.match(
+        layer.ns,
+        /b=Head \{\n {12}clip = Cam_Head01\n {12}if ChecksumEquals a=\(t3_front_end_cas_show\) b=Head \{\n {16}clip = Cam_HeadStatic01/,
+    );
+    assert.match(layer.ns, /change t3_front_end_cas_back=Cam_HeadBack01/);
+    assert.match(layer.ns, /\n {4}front_end_cas_exit=t3_front_end_cas_exit\n/);
+    // a skater script not brought: none
+    const bare = frontEndLayer("t3", src, screens, "Menu", { brought: new Set() });
+    assert.doesNotMatch(bare.ns, /MakeSkaterGoto/);
+    assert.match(bare.report.join("\n"), /not brought[^\n]*MoveToCounter/);
+});
+
+test("addCasExitHook: THUG2's statement made a hook, as they were", () => {
+    const cas = addCasExitHook(
+        "script edit_skater_exit_sub_menu {\n    if GotParam use_cam_anim_for_back {\n        x\n    }\n}\n",
+    );
+    assert.match(
+        cas,
+        /\n {4}front_end_cas_exit\n {4}if GotParam use_cam_anim_for_back/,
+    );
+    assert.match(cas, /script front_end_cas_exit \{\n\}/);
 });

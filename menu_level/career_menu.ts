@@ -208,25 +208,8 @@ const nameOf = (v: Value | undefined, names: ReadonlyMap<number, string>): strin
 export const THPS3_MENU_QB = "mainmenu.qb";
 export const THPS3_MENU_ID = "career_menu";
 
-export function readThps3Menu(
-    data: Buffer,
-    menuId: string = THPS3_MENU_ID,
-    links: Readonly<Record<string, MenuAction>> = THPS3_LINKS,
-    file: string = THPS3_MENU_QB,
-): MenuRow[] {
-    const { toks, names } = fileTokens(data, false);
-    const id = qb.checksum("id");
-    const menu = qb.checksum(menuId);
-    const at = toks.findIndex(
-        (x, i) =>
-            x.t === 0x16 &&
-            u32(x.p) === id &&
-            toks[i + 1]?.t === 0x07 &&
-            toks[i + 2]?.t === 0x16 &&
-            u32(toks[i + 2]!.p) === menu,
-    );
-    if (at < 0) throw new Error(`THPS3 ${file}: the menu ${menuId} not found`);
-    // (the structure it is in: back to its open brace)
+// The structure holding `key=<value>` (a name) at a token index: back to its open brace.
+function structAround(toks: readonly Tok[], at: number): Struct | undefined {
     let depth = 0;
     let start = at;
     for (; start >= 0; start--) {
@@ -237,8 +220,35 @@ export function readThps3Menu(
             depth--;
         }
     }
+    if (start < 0) return undefined;
     const [value] = readValue(toks, start);
-    const children = value instanceof Struct ? value.get("children") : undefined;
+    return value instanceof Struct ? value : undefined;
+}
+// Every structure of a file's tokens with `key=<value>` (names compared by checksum).
+function structsWith(toks: readonly Tok[], key: string, value: string): Struct[] {
+    const k = qb.checksum(key);
+    const v = qb.checksum(value);
+    const out: Struct[] = [];
+    toks.forEach((x, i) => {
+        if (x.t !== 0x16 || u32(x.p) !== k || toks[i + 1]?.t !== 0x07) return;
+        const y = toks[i + 2];
+        if (y?.t !== 0x16 || u32(y.p) !== v) return;
+        const s = structAround(toks, i);
+        if (s !== undefined) out.push(s);
+    });
+    return out;
+}
+
+export function readThps3Menu(
+    data: Buffer,
+    menuId: string = THPS3_MENU_ID,
+    links: Readonly<Record<string, MenuAction>> = THPS3_LINKS,
+    file: string = THPS3_MENU_QB,
+): MenuRow[] {
+    const { toks, names } = fileTokens(data, false);
+    const value = structsWith(toks, "id", menuId)[0];
+    if (value === undefined) throw new Error(`THPS3 ${file}: the menu ${menuId} not found`);
+    const children = value.get("children");
     if (!Array.isArray(children)) throw new Error(`THPS3 ${file}: ${menuId} has no children`);
     const rows: MenuRow[] = [];
     for (const c of children) {
@@ -263,6 +273,64 @@ export function readThps3Menu(
         rows.push({ text, action, source, ...(typeof target === "string" ? { script: target } : {}) });
     }
     return rows;
+}
+
+// (round CAREERFE2) A THPS3 menu's way back: the script its back event handler runs (`createmenu {id=<menu>
+// eventhandlers=[{type=backeventhandler target="<script>"}]}` or `eventhandler={...}`) - in whichever of the game's
+// files makes that menu (boardselect.qb's boardshop_menu: BoardshopBackOut; mainmenu.qb's cassette_menu:
+// LevelSelectBackOut). Undefined: a menu with none, or no such menu.
+export function thps3MenuBack(scripts: string, menuId: string): string | undefined {
+    if (!fs.existsSync(scripts)) return undefined;
+    const back = qb.checksum("backeventhandler");
+    for (const file of fs.readdirSync(scripts).sort()) {
+        if (!file.toLowerCase().endsWith(".qb")) continue;
+        const { toks } = fileTokens(fs.readFileSync(`${scripts}/${file}`), false);
+        for (const menu of structsWith(toks, "id", menuId)) {
+            const handlers = [menu.get("eventhandlers"), menu.get("eventhandler")].flatMap((h) =>
+                Array.isArray(h) ? h : h === undefined ? [] : [h],
+            );
+            for (const h of handlers) {
+                if (!(h instanceof Struct)) continue;
+                const type = h.get("type");
+                const target = h.get("target");
+                if (type instanceof Name && type.value === back && typeof target === "string") return target;
+            }
+        }
+    }
+    return undefined;
+}
+
+// (round CAREERFE2) THPS3's level select (mainmenu.qb BuildCassetteMenu): a cassette per level - `createmenu
+// {type=cassettemenuelement ModelName=<the shop's cassette model> TVImageName=<the shop's TV picture>
+// LockedTVImageName=<its locked one> ... eventhandler={... params={level=<load script>}}}`. THPS3.exe's cassette menu
+// (Front::CassetteMenu, 0x00443B20) shows on the shop's TV the selected cassette's picture - its TVImageName, or its
+// LockedTVImageName while the level is locked - and hides every other cassette's two pictures and the TV's idle picture
+// (THPS3_TV_IDLE). A fact of its data, per level: its load script and its two pictures.
+export interface LevelSelectTv {
+    level: string; // its game's load script (Load_Foun)
+    tv: string;
+    tvLocked: string;
+}
+// The TV's idle picture the cassette menu hides while a cassette is shown (THPS3.exe 0x00443B20: the string at
+// 0x005BE77C, "ss_go_TV_THPScreen"; mainmenu.qb InitTVScreensVisibility shows it again).
+export const THPS3_TV_IDLE = "ss_go_TV_THPScreen";
+export const THPS3_LEVEL_ELEMENT = "cassettemenuelement";
+export function levelSelectTvs(game: string, scripts: string): LevelSelectTv[] {
+    if (game.toUpperCase() !== "THPS3" || !fs.existsSync(scripts)) return [];
+    const file = findCaseless(scripts, THPS3_MENU_QB);
+    if (file === null) return [];
+    const { toks, names } = fileTokens(fs.readFileSync(file), false);
+    const out: LevelSelectTv[] = [];
+    for (const s of structsWith(toks, "type", THPS3_LEVEL_ELEMENT)) {
+        const tv = nameOf(s.get("TVImageName"), names);
+        const tvLocked = nameOf(s.get("LockedTVImageName"), names);
+        const handler = s.get("eventhandler");
+        const params = handler instanceof Struct ? handler.get("params") : undefined;
+        const level = params instanceof Struct ? nameOf(params.get("level"), names) : undefined;
+        if (tv === undefined || tvLocked === undefined || level === undefined) continue; // (the park editor's)
+        out.push({ level, tv, tvLocked });
+    }
+    return out;
 }
 
 // --- THPS4 ---------------------------------------------------------------------------------------------------------
@@ -449,27 +517,35 @@ export function frontEndScreens(
     game: string,
     rows: readonly MenuRow[] = [],
     scripts = "",
-): { screens: Map<string, string>; casMain: string } | undefined {
+): { screens: Map<string, string>; casMain: string; backs: Map<string, string> } | undefined {
     if (game.toUpperCase() === "THPS3") {
         const file = scripts ? findCaseless(scripts, THPS3_MENU_QB) : null;
         if (file === null) return undefined;
-        const opener = readThps3Menu(fs.readFileSync(file), THPS3_FRONT_MENU.id, {}).find(
+        const data = fs.readFileSync(file);
+        const opener = readThps3Menu(data, THPS3_FRONT_MENU.id, {}).find(
             (r) => r.source.toLowerCase() === THPS3_FRONT_MENU.link,
         )?.script;
         const casMain = rows.find((r) => r.action === "appearance")?.script;
         if (opener === undefined || casMain === undefined) return undefined;
         const screens = new Map<string, string>([["menu", opener]]);
-        for (const r of rows)
-            if (r.action !== undefined && r.script !== undefined && !screens.has(r.action))
-                screens.set(r.action, r.script);
-        return { screens, casMain };
+        // (round CAREERFE2) and its level select's (the career's list's level lane - the rows leave it out), each screen's
+        // way back (its menu's back event handler: BoardshopBackOut, LevelSelectBackOut)
+        const all = [...rows, ...readThps3Menu(data).filter((r) => r.action === "levels")];
+        const backs = new Map<string, string>();
+        for (const r of all) {
+            if (r.action === undefined || r.script === undefined || screens.has(r.action)) continue;
+            screens.set(r.action, r.script);
+            const back = thps3MenuBack(scripts, r.source);
+            if (back !== undefined) backs.set(r.action, back);
+        }
+        return { screens, casMain, backs };
     }
     if (game.toUpperCase() !== "THPS4") return undefined;
     const screens = new Map<string, string>([["menu", THPS4_MENU_SCRIPT]]);
     for (const [script, action] of Object.entries(THPS4_SCRIPTS)) if (!screens.has(action)) screens.set(action, script);
     const casMain = Object.entries(THPS4_PAGES).find(([, to]) => to === "create_edit_skater_menu")?.[0];
     if (casMain === undefined) return undefined;
-    return { screens, casMain };
+    return { screens, casMain, backs: new Map() };
 }
 // (round CAREERPLAY2) Its game's script for the appearance action (THPS4's skateshop_create_cas_menu), undefined none.
 export function appearanceScript(game: string): string | undefined {

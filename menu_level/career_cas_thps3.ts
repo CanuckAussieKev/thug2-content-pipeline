@@ -373,6 +373,9 @@ interface Category {
     colorAs?: string; // (round T3CAS8) its colour menu under THUG2's own name for it (the Deck page's wheel_color_menu)
     probability?: number; // (round T3LOAD2) random_probability: how often Randomize appearance gives it an option
     menuAs?: string; // (round T3CAS8) its options menu under THUG2's own name for it (deck_graphic_menu, grip_tape_style_menu)
+    // (round CAREERFE2) its camera's show script: the entry's flag names a global of show_anim / back_anim / reload_anim
+    // (casmenu.qb cas_heads_anims = {show_anim="CASHeadCamAnim" ...}), included in it - its part's row's cam_anim_sub
+    camera?: string;
 }
 
 // (round T3CAS8) THPS3's Change Board (boardselect.qb CreateBoardShopMenu: Change Deck, Griptape, Wheel Color) as THUG2's
@@ -590,9 +593,13 @@ export function buildThps3CasSet(
         if (!(name instanceof qb.Name)) continue;
         const nameText = (v: qb.QbValue | undefined): string | undefined =>
             v instanceof qb.Name ? qb.nameText(v.value, src.names) : undefined;
+        // (round CAREERFE2) its camera's show script - the global its flag names, included (readSource withIncludes)
+        const show = e.get("show_anim");
+        const camera = typeof show === "string" ? show : undefined;
         categories.push({
             name: qb.nameText(name.value, src.names),
             hsv: e.hasFlag("allow_edit_hsv"),
+            ...(camera === undefined ? {} : { camera }),
             menu: nameText(e.get("options_menu_name")),
             colorMenu: nameText(e.get("color_menu_name")),
             ...(typeof e.get("random_probability") === "number"
@@ -1317,9 +1324,11 @@ export function buildThps3CasSet(
         general.length > 0,
         (menu) => {
             // (a row's link: a part's options menu or its colour menu)
+            const camera = (c: Category): { camera?: string } => (c.camera === undefined ? {} : { camera: c.camera });
             for (const c of categories) {
-                if (c.menu === menu) return { submenu: submenu(menu), colour: false, category: c.name };
-                if (c.colorMenu === menu && c.hsv) return { submenu: submenu(menu), colour: true, category: c.name };
+                if (c.menu === menu) return { submenu: submenu(menu), colour: false, category: c.name, ...camera(c) };
+                if (c.colorMenu === menu && c.hsv)
+                    return { submenu: submenu(menu), colour: true, category: c.name, ...camera(c) };
             }
             return undefined;
         },
@@ -1835,11 +1844,20 @@ export function editScriptsNs(id: string): string {
 }
 
 // A page's row (THUG2's shape) with its pro lock (LOCKED_ROWS by the row's id).
-export function pageRow(id: string, text: string, submenu: string, colour: boolean, rowId: string | undefined): string {
+export function pageRow(
+    id: string,
+    text: string,
+    submenu: string,
+    colour: boolean,
+    rowId: string | undefined,
+    camera?: string,
+): string {
     const locks = rowId === undefined ? undefined : LOCKED_ROWS[rowId.toLowerCase()];
     return (
         `{\n            text=${nsLocal(text)}\n            submenu=${submenu}` +
         (colour ? "\n            modifier" : "") +
+        // (round CAREERFE2) its part's camera (its game's show script: career_front_end.ts plays its clip)
+        (camera === undefined ? "" : `\n            cam_anim_sub=${camera}`) +
         (locks?.length
             ? `\n            is_enabled_script=${rowEnabledScript(id)}\n            is_enabled_params={${locks
                   .map((l) => `locked_if_${l}`)
@@ -1853,7 +1871,7 @@ function editPages(
     id: string,
     src: Source,
     general: boolean,
-    linkOf: (menu: string) => { submenu: string; colour: boolean; category: string } | undefined,
+    linkOf: (menu: string) => { submenu: string; colour: boolean; category: string; camera?: string } | undefined,
     last: readonly string[] = [],
 ): { lists: [string, string][]; categories: string; count: number; leftOut: string[]; locked: number } {
     const lists: [string, string][] = [];
@@ -1890,7 +1908,7 @@ function editPages(
             const rowId = c.get("id");
             const rowName = rowId instanceof qb.Name ? qb.nameText(rowId.value, src.names) : undefined;
             if (rowName !== undefined && LOCKED_ROWS[rowName.toLowerCase()] !== undefined) locked++;
-            rows.push(pageRow(id, text, linked.submenu, linked.colour, rowName));
+            rows.push(pageRow(id, text, linked.submenu, linked.colour, rowName, linked.camera));
         }
         // (round T3CAS5) THPS3's Stats page: its rows show the skater's stats (each links casmenu.qb's
         // cas_stats_display_menu, STATS_MENU) - the career's stats screen, the one its pause menu opens
