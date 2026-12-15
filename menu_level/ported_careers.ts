@@ -70,7 +70,7 @@ import {
 import { type CareerMovies, careerMovies, MOVIES_SCRIPTS } from "./career_movies.ts";
 import { addCompetitionEnd, pauseEntryText } from "./career_pause.ts";
 import { careerPhysics, ENGINE_DIFFERENCES, type PhysicsProfile, statIndexOf } from "./career_physics.ts";
-import { type CareerSkin, levelSelectSoundsEntry, skinEntry } from "./career_skin.ts";
+import { type CareerSkin, levelSelectPanelEntry, levelSelectSoundsEntry, skinEntry } from "./career_skin.ts";
 import {
     buildTrickSet,
     CAS_SKATER_IDLE,
@@ -849,14 +849,16 @@ const levelTvText = (tv: LevelSelectTv | undefined, models: boolean): string =>
         ? ""
         : ` tv=${tv.tv} tv_locked=${tv.tvLocked}${models && tv.model !== undefined ? ` model=${tv.model}` : ""}`;
 // (round CASSETTE) each career's level select of 3D models (career_menu.ts levelSelectModels): the career entry's
-// ` level_models={...}` - its source menu's look, the front-end level's near plane, the sounds its exe played
+// ` level_models={...}` - its source menu's look, the front-end level's near plane, the sounds its exe played (round
+// CASSETTE2: and its panel's look - career_skin.ts levelSelectPanelEntry)
 const careerLevelModels = new WeakMap<Career, LevelSelectModels>();
 function levelModelsText(career: Career): string {
     const models = careerLevelModels.get(career);
     if (models === undefined) return "";
     const look = models.look.map(([k, v]) => ` ${k}=${typeof v === "number" ? String(v) : v}`).join("");
     const near = models.near === undefined ? "" : ` near=${models.near}`;
-    return ` level_models={${look}${near}${levelSelectSoundsEntry(careerSkins.get(career))}}`;
+    const skin = careerSkins.get(career);
+    return ` level_models={${look}${near}${levelSelectSoundsEntry(skin)}${levelSelectPanelEntry(skin)}}`;
 }
 // (round CAREERFE2) each career's levels' pictures on its front end's TV (career_menu.ts levelSelectTvs), by level
 const careerLevelTv = new WeakMap<Career, Map<string, LevelSelectTv>>();

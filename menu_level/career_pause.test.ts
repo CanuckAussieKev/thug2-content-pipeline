@@ -22,8 +22,9 @@ test("THPS3's lists are its menu scripts' items in their order", () => {
             "ported_pause_view_goal_movies ported_pause_change_level ported_pause_edit_stats ported_pause_edit_tricks " +
             "ported_pause_cheats ported_pause_your_options ported_pause_leave_game] tricks_mid_run=1",
     );
-    // (round CAREERSHOP4, D-93) THPS3's Quit leaves for the main menu (chosen_leave_server); THPS4's goes to its skate shop
-    assert.match(pauseScripts(), /script ported_pause_leave_game \{[^}]*callback=menu_confirm_quit\}/);
+    // (round CAREERSHOP4, D-93; round CASSETTE2, its note) THPS3's Quit leaves for its main menu (chosen_leave_server) -
+    // its front end, the shop - as THPS4's goes to its skate shop: the career's quit to its front end
+    assert.match(pauseScripts(), /script ported_pause_leave_game \{[^}]*callback=ported_career_quit_confirm\}/);
     assert.match(pauseEntryText("THPS4"), / ported_pause_quit\]/);
     // (THPS4 has one menu; a game without a list keeps THUG2's)
     assert.match(pauseEntryText("THPS4"), /^ pause=\[ported_pause_continue ported_pause_career_goal_items /);

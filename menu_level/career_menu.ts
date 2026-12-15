@@ -388,6 +388,90 @@ export function levelSelectModels(game: string, scripts: string): LevelSelectMod
     const near = frontEndNearPlane(game, scripts);
     return { look, ...(near === undefined ? {} : { near }) };
 }
+// (round CASSETTE2, port decision D-95b) The look of THPS3's cassette menu's panel - mainmenu.qb's BuildCassetteMenu,
+// what the new front end draws over the models (level_models_screen): its heading's text drawer (its first text element's:
+// title) and the one most of its lines use (goals_text) - frontend.qb gives their fonts, scales and colours -, its best-medal icons in the order it makes them (gold, silver, bronze,
+// none: each iconmenuelement's PanelSprites picture and the colour struct it includes - IconColor_Gold...), and its stat
+// points' statsmenuelement's pip_spacing (a global - casmenu.qb's cas_pip_spacing - or a number). The pips' picture is
+// a fact of THPS3.exe (0x004D3180: a statsmenuelement draws panelsprites/pip.png).
+export const THPS3_PANEL_SCRIPT = "BuildCassetteMenu";
+export const THPS3_PIP_PICTURE = "pip";
+export interface LevelSelectPanel {
+    heading: string; // the heading's text drawer (frontend.qb)
+    drawer: string; // the lines' text drawer
+    medals: { picture: string; rgba: number[] }[]; // picture: data\images\PanelSprites\<picture>.png
+    pip: string;
+    pipSpacing: number;
+}
+export function levelSelectPanel(game: string, scripts: string): LevelSelectPanel | undefined {
+    if (game.toUpperCase() !== "THPS3" || !fs.existsSync(scripts)) return undefined;
+    const file = findCaseless(scripts, THPS3_MENU_QB);
+    if (file === null) return undefined;
+    const { toks, names } = fileTokens(fs.readFileSync(file), false);
+    const script = qb.checksum(THPS3_PANEL_SCRIPT);
+    const at = toks.findIndex((x, i) => x.t === 0x23 && toks[i + 1]?.t === 0x16 && u32(toks[i + 1]!.p) === script);
+    if (at < 0) return undefined;
+    let end = at + 2;
+    while (end < toks.length && toks[end]!.t !== 0x24) end++;
+    const body = toks.slice(at + 2, end);
+    // the lines' drawer: the one most of its text elements name
+    const counts = new Map<string, number>();
+    let heading: string | undefined;
+    for (const s of structsWith(body, "Type", "textmenuelement")) {
+        const drawer = nameOf(s.get("drawer"), names);
+        if (drawer !== undefined) counts.set(drawer, (counts.get(drawer) ?? 0) + 1);
+        heading ??= drawer;
+    }
+    const drawer = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (drawer === undefined || heading === undefined) return undefined;
+    const globals = globalValues(scripts);
+    const medals: { picture: string; rgba: number[] }[] = [];
+    for (const s of structsWith(body, "Type", "iconmenuelement")) {
+        const image = s.get("image");
+        if (typeof image !== "string") continue;
+        const picture = image.replace(/^.*[\\/]/, "").replace(/\.png$/i, "");
+        let rgba: number[] | undefined;
+        for (const [key, v] of s.entries) {
+            const colour = key === null && v instanceof Name ? globals.get(v.value) : undefined;
+            if (!(colour instanceof Struct)) continue;
+            const c = ["r", "g", "b", "a"].map((k) => colour.get(k));
+            if (c.every((x) => typeof x === "number")) rgba = c as number[];
+        }
+        if (rgba !== undefined) medals.push({ picture, rgba });
+    }
+    const stats = structsWith(body, "Type", "statsmenuelement")[0];
+    const spacing = stats?.get("pip_spacing");
+    const pipSpacing = spacing instanceof Name ? globals.get(spacing.value) : spacing;
+    if (typeof pipSpacing !== "number") return undefined;
+    return { heading, drawer, medals, pip: THPS3_PIP_PICTURE, pipSpacing };
+}
+// Every `<name> = <value>` at the top of a scripts folder's .qb files, by name checksum (the first file's of a name).
+function globalValues(scripts: string): Map<number, Value> {
+    const out = new Map<number, Value>();
+    for (const f of fs.readdirSync(scripts).sort()) {
+        if (!f.toLowerCase().endsWith(".qb")) continue;
+        let toks: Tok[];
+        try {
+            toks = fileTokens(fs.readFileSync(`${scripts}/${f}`), false).toks;
+        } catch {
+            continue; // (a file the reader can't read: its globals left out)
+        }
+        let depth = 0;
+        for (let i = 0; i < toks.length; i++) {
+            const t = toks[i]!.t;
+            if (t === 0x23) depth++;
+            else if (t === 0x24) depth--;
+            else if (depth === 0 && t === 0x16 && toks[i + 1]?.t === 0x07 && toks[i + 2] !== undefined) {
+                const key = u32(toks[i]!.p);
+                const [v, next] = readValue(toks, i + 2);
+                if (!out.has(key)) out.set(key, v);
+                i = next - 1;
+            }
+        }
+    }
+    return out;
+}
+
 // The near plane the front-end level's load script sets: its first `SetClippingDistances near=<n>` (either branch of
 // THPS3's `if ClipPlaneEnabled`: both 12).
 function frontEndNearPlane(game: string, scripts: string): number | undefined {
