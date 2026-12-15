@@ -129,3 +129,10 @@ test("careerPhysics: the source engine's differences become the profile's engine
     assert.throws(() => careerPhysics(source, THUG2, [], "test", ["not_a_difference"]), /isn't an engine difference/);
     assert.ok(!careerPhysics(source, THUG2, [], "test").ns.includes("engine"));
 });
+
+test("careerPhysics: the source game's skater exception list becomes the profile's exception_order (round PHYS17)", () => {
+    const source = qbFile([["Physics_Air_Gravity", -1350]]);
+    const p = careerPhysics(source, THUG2, [], "test", [], ["Ollied", "GroundGone"]);
+    assert.match(p.ns, /exception_order=\[\s*Ollied\s*,?\s*GroundGone\s*\]/);
+    assert.ok(!careerPhysics(source, THUG2, [], "test").ns.includes("exception_order"));
+});

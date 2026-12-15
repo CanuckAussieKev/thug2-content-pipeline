@@ -97,6 +97,8 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "bash_sets_speed",
     "turn_angle_in_place",
     "gravity_after_spin",
+    "static_world_only",
+    "exceptions_at_object_step",
 ];
 
 const isNumber = (v: qb.QbValue): boolean => typeof v === "number" || v instanceof Float;
@@ -172,6 +174,7 @@ export function careerPhysics(
     stats: readonly string[],
     label: string,
     engine: readonly string[] = [],
+    exceptions: readonly string[] = [],
 ): PhysicsProfile {
     const g = readGlobals(source, label);
     const t = readGlobals(thug2, "THUG2 physics.qb");
@@ -228,10 +231,14 @@ export function careerPhysics(
         if (!ENGINE_DIFFERENCES.includes(flag)) throw new Error(`${label}: "${flag}" isn't an engine difference`);
     }
     if (engine.length) entries.push([new qb.Name(qb.checksum("engine")), engineFlags(engine)]);
+    // (round PHYS17) the source game's skater exception list, in its order: exception_order=[<event> ...] (the order
+    // exceptions_at_object_step runs the reached ones in)
+    if (exceptions.length)
+        entries.push([new qb.Name(qb.checksum("exception_order")), exceptions.map((n) => new qb.Name(qb.checksum(n)))]);
     const names = new Map([
         ...t.file.names,
         ...g.file.names,
-        ...[...engine, "engine"].map((n) => [qb.checksum(n), n] as const),
+        ...[...engine, "engine", ...exceptions, "exception_order"].map((n) => [qb.checksum(n), n] as const),
     ]);
     const ns = qb.toNs(new qb.Struct(entries), names, 2).trimStart();
     return { ns, values: entries.length, statIndex, fixed };
