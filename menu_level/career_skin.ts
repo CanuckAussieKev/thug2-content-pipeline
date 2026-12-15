@@ -34,8 +34,9 @@ import { levelSelectPanel } from "./career_menu.ts";
 import { drawerFontScale, drawerFonts, drawersOf, nativeFont, readPngBgra } from "./ported_career_hud.ts";
 
 // The moments a menu makes a sound (the engine's style::Role): the highlight moving up / down, a choice, Back, a
-// value changed sideways, a screen coming up, a choice refused.
-export const ROLES = ["up", "down", "choose", "back", "sideways", "open", "refuse"] as const;
+// value changed sideways, a screen coming up, a choice refused, (round T4GOALS3, port decision D-98) a level's pause
+// menu coming up.
+export const ROLES = ["up", "down", "choose", "back", "sideways", "open", "refuse", "pause_open"] as const;
 export type Role = (typeof ROLES)[number];
 
 export interface SkinSound {
@@ -236,6 +237,8 @@ const ROLE_SCRIPTS: Readonly<Record<string, Partial<Record<Role, RoleScript>>>> 
         back: { file: "gamemenu.qb", script: "generic_menu_pad_back_sound" },
         sideways: { file: "gamemenu.qb", script: "generic_menu_scroll_sideways_sound" },
         open: { file: "dialogbox.qb", script: "animate_dialog_box_in" },
+        // (round T4GOALS3: its create_pause_menu's `if not GotParam no_sound` play - MenuBack, vol 50)
+        pause_open: { file: "gamemenu.qb", script: "create_pause_menu", guard: "no_sound" },
     },
 };
 // The roles a game's exe voices itself (no script plays them): the sound's name - loaded by skater_sfx.qb as the
