@@ -162,10 +162,13 @@ export function addCareerProgress(text: string): string {
 
 // (round CAREERRESET) YOUR OPTIONS' RESET LEVEL GOALS - one item for every career, where the career keeps a record of
 // the rewards it gave (Career_Has item=reset_goals: a ported career; THUG2's story / classic keep none), between GAME
-// PROGRESS and VIEW GAPS. After a confirmation (none in a career whose game asked none - its entry's
-// reset_goals_at_once, career_pause.ts: THPS3) the level's goals are reset (PortedCareer_ResetLevelGoals: unbeaten,
+// PROGRESS and VIEW GAPS. After a confirmation the level's goals are reset (PortedCareer_ResetLevelGoals: unbeaten,
 // their saved states dropped - the career's reward record, points, opened levels and stat points kept) and the level
 // loads again, its goals as on a first visit; won again, a goal gives its success but not its rewards.
+// (round T3CHEATS2) A career whose game had its own Reset Level Goals runs that instead - its entry's
+// reset_goals_script (the converter's: THPS3's game.qb ResetLevelGoals, in each career level's copy): no question, the
+// pause menu closed (its line's kill_menu), the game's own writes (its goals unset, its stat points and deck taken back,
+// its message), no reload.
 const RESET_GOALS_ANCHOR = '    add_roundbar_menu_item text="VIEW GAPS" ';
 const RESET_GOALS_ITEM =
     "    if Career_Has item=reset_goals {\n" +
@@ -177,8 +180,14 @@ export const RESET_GOALS_SCRIPTS = String.raw`script ported_career_reset_goals_c
     }
     ported_career_active_index
     if GotParam index {
-        if StructureContains structure=(ported_careers [<index>]) reset_goals_at_once {
-            ported_career_reset_goals_apply
+        if StructureContains structure=(ported_careers [<index>]) reset_goals_script {
+            reset_goals_script = ((ported_careers [<index>]).reset_goals_script)
+            exit_pause_menu
+            if ScriptExists <reset_goals_script> {
+                <reset_goals_script>
+            } else {
+                printf "ported career: the game's Reset Level Goals isn't in this level's scripts"
+            }
             return
         }
     }

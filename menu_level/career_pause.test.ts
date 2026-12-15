@@ -20,7 +20,7 @@ test("THPS3's lists are its menu scripts' items in their order", () => {
             "ported_pause_reset_level_goals ported_pause_sound_options ported_pause_cheats ported_pause_your_options " +
             "ported_pause_end_run ported_pause_end_competition] end_run_pause=[ported_pause_retry " +
             "ported_pause_view_goal_movies ported_pause_change_level ported_pause_edit_stats ported_pause_edit_tricks " +
-            "ported_pause_cheats ported_pause_your_options ported_pause_quit] reset_goals_at_once=1 tricks_mid_run=1",
+            "ported_pause_cheats ported_pause_your_options ported_pause_quit] tricks_mid_run=1",
     );
     // (THPS4 has one menu; a game without a list keeps THUG2's)
     assert.match(pauseEntryText("THPS4"), /^ pause=\[ported_pause_continue ported_pause_career_goal_items /);
@@ -89,7 +89,7 @@ test("a career's entry carries its game's lists; a competition level says so", (
     const text = careersGlobal([career]);
     assert.match(
         text,
-        /\]\s* pause=\[ported_pause_continue .*\] end_run_pause=\[ported_pause_retry .*\] reset_goals_at_once=1 tricks_mid_run=1 movies="thps3" skin="thps3"\}/,
+        /\]\s* pause=\[ported_pause_continue .*\] end_run_pause=\[ported_pause_retry .*\] tricks_mid_run=1 movies="thps3" skin="thps3"\}/,
     );
     assert.match(text, / competition=1\}/);
     assert.match(text, /^ported_career_level_competition = 0$/m);

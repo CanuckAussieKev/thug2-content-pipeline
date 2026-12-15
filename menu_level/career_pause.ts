@@ -154,11 +154,6 @@ export interface PauseLists {
     // the game's EDIT TRICKS item, when it has one in the menu mid-run, edits there (THPS3's AddLine "Edit Tricks" is the
     // trick editor, whatever the run): THUG2's classic mode only views the tricks mid-run (edit_tricks_menu_can_edit)
     edit_tricks_mid_run?: boolean;
-    // (round T3CHEATS) RESET LEVEL GOALS resets at once, no question - the game's own asked none (THPS3's game.qb
-    // ResetLevelGoals: its item `kill_menu`, the goals unset, "Goals reset"); the entry's reset_goals_at_once
-    // (career_menus.ts ported_career_reset_goals_confirm). Without it the item asks first (THUG2's YOUR OPTIONS item -
-    // THPS4's menus had none).
-    reset_goals_at_once?: boolean;
 }
 
 // THPS3 (game.qb): RefreshGameMenu - Continue, Retry, Edit Tricks, View Goals List and Reset Level Goals (a career level
@@ -172,7 +167,6 @@ export interface PauseLists {
 export const PAUSE_LISTS: Readonly<Record<string, PauseLists>> = {
     THPS3: {
         edit_tricks_mid_run: true,
-        reset_goals_at_once: true,
         pause: [
             "continue",
             "retry",
@@ -240,8 +234,7 @@ export function pauseEntryText(game: string): string {
     const end = lists.end_run !== undefined ? ` end_run_pause=[${pauseArray(lists.end_run)}]` : "";
     const edits = lists.edit_tricks_mid_run ? " tricks_mid_run=1" : "";
     const practice = lists.practice !== undefined ? ` practice_pause=[${pauseArray(lists.practice)}]` : "";
-    const reset = lists.reset_goals_at_once ? " reset_goals_at_once=1" : "";
-    return ` pause=[${pauseArray(lists.pause)}]${end}${practice}${reset}${edits}`;
+    return ` pause=[${pauseArray(lists.pause)}]${end}${practice}${edits}`;
 }
 
 // (round CAREERRULES) EDIT STATS marked at the top of the menu while stat points the career's THUG2 Physics rule gave

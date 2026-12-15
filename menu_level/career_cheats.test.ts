@@ -16,23 +16,25 @@ test("only THPS3's career reads unlock globals (THPS4 never had them)", () => {
     assert.deepEqual(Object.keys(UNLOCK_GLOBALS), ["THPS3"]);
 });
 
-test("the ported effects are THPS3's seven with code in the port", () => {
+test("the ported effects are THPS3's eleven with code in the port (T3CHEATS2: all its menu's)", () => {
     assert.deepEqual(Object.keys(CHEAT_EFFECTS["THPS3"]!).sort(), [
         "CHEAT_ALWAYS_SPECIAL",
+        "CHEAT_FIRST_PERSON",
+        "CHEAT_GIANT",
+        "CHEAT_KID",
         "CHEAT_MATRIX",
         "CHEAT_MOON",
         "CHEAT_PERFECT_MANUAL",
         "CHEAT_PERFECT_RAIL",
         "CHEAT_SIM",
+        "CHEAT_SNOWBOARD",
         "CHEAT_STATS_13",
     ]);
 });
 
-test("the career menu runs Cheats; the pause menu makes it; THPS3 resets goals at once", () => {
+test("the career menu runs Cheats; the pause menu makes it", () => {
     assert.ok(RUNS.has("cheats"));
     assert.match(pauseEntryText("THPS3"), /ported_pause_cheats/);
-    assert.match(pauseEntryText("THPS3"), / reset_goals_at_once=1/);
-    assert.doesNotMatch(pauseEntryText("THPS4"), /reset_goals_at_once/);
     assert.match(pauseScripts(), /script ported_pause_cheats \{\n {4}if ! InNetGame/);
     assert.match(CHEAT_SCRIPTS, /PortedCareer_TryCheatString string=<string>/);
     assert.match(CHEAT_SCRIPTS, /script ported_career_cheat_toggle/);

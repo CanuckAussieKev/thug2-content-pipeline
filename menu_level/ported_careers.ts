@@ -215,6 +215,9 @@ export interface Career {
     // stat points, a new one starting from `start.<skater>` (else the career's `stats`); `points_to_all` a stat point given
     // to every skater. A career without it keeps one career for every skater.
     per_skater?: PerSkater;
+    // (round T3CHEATS2) the script its game's Reset Level Goals ran, in each career level's copy (the converter's:
+    // THPS3's ResetLevelGoals); none: the framework's reset (career_menus.ts RESET_GOALS_SCRIPTS)
+    reset_goals_script?: string;
     // (round CAREERMOVES) the source game's tricks: the converter stages its scripts (careers/<scripts>/*.qb), and
     // career_tricks.ts makes the career's trick set from them - its tricks, trick lists, key maps and Edit Tricks list
     // (one global, `<id>_trick_set`, in Levels.qb with ported_careers). The engine puts the set's fields in THUG2's globals' place while the career runs
@@ -1314,6 +1317,9 @@ export function careersGlobal(careers: readonly Career[]): string {
         // (round THPS3PAUSE: the pause menu's lists - the source game's items, career_pause.ts)
         const pauseLists = pauseEntryText(career.game);
         const pauseMusic = pauseResumesMusic(career) ? " pause_resumes_music=1" : "";
+        // (round T3CHEATS2: reset_goals_script - its game's own Reset Level Goals, career_menus.ts RESET_GOALS_SCRIPTS)
+        const resetGoals =
+            career.reset_goals_script === undefined ? "" : ` reset_goals_script=${career.reset_goals_script}`;
         // (round GOALTRICKS 2: pictures - the career's own screen pictures' folder under images\, ported_career_hud.ts)
         const pictureFolder = picturesFolder(career.game);
         const pictures = pictureFolder === undefined ? "" : ` pictures=${quoted(pictureFolder)}`;
@@ -1359,7 +1365,7 @@ export function careersGlobal(careers: readonly Career[]): string {
                     `${unlockText(level.unlock)} goals=[${level.goals.join(" ")}]${extra}}`,
             );
         }
-        lines.push(`    ]${pauseLists}${movies}${skin}${shopText(career.shop)}}`);
+        lines.push(`    ]${pauseLists}${resetGoals}${movies}${skin}${shopText(career.shop)}}`);
     }
     lines.push("]");
     // (the level's start goal while its level is up: activated again by classic's retry - ported_career_retry)

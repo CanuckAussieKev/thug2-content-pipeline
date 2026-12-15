@@ -33,10 +33,7 @@ import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
 import { FLAG_COMMANDS } from "thug2-thps3-level-converter/thps3_levels/thps3_career_scripts.ts";
 
 // THPS3's cheats' names whose effect the port has, as THPS3.exe had it (each the effect's reads in THPS3.exe and the
-// port's code that does the same). The others (CHEAT_SNOWBOARD - 0x0049C130 / 0x0049D740 / 0x0049E5E0 / 0x004AEAE0,
-// the turning and the board's ground and air -, CHEAT_GIANT / CHEAT_KID - 0x004A7930, the skater drawn x2 / x0.3 about
-// its origin offset -, CHEAT_FIRST_PERSON - 0x004A7CF0, the camera at the skater's head) are not ported yet: their rows
-// show, their flags read off.
+// port's code that does the same). (Round T3CHEATS2: all of its pause menu's cheats.)
 export const CHEAT_EFFECTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     THPS3: {
         CHEAT_ALWAYS_SPECIAL:
@@ -48,6 +45,15 @@ export const CHEAT_EFFECTS: Readonly<Record<string, Readonly<Record<string, stri
         CHEAT_MOON: "0x004A2646: gravity times Moon_gravity - core_physics_moves.cpp",
         CHEAT_MATRIX: "0x004A8A4A: the skater's air frames times Matrix_speed - career_physics.cpp cheat_frame_length",
         CHEAT_SIM: "0x004A8A80: the skater's frames times Sim_speed - career_physics.cpp cheat_frame_length",
+        // (round T3CHEATS2 - career_physics.h SourceCheat)
+        CHEAT_SNOWBOARD:
+            "0x0049C130 / 0x0049D740 / 0x0049E5E0 / 0x004AEAE0: the turn times Snowboard_turn_multiplier, the velocity drawn to the facing by SnowBoard_Friction, turned round above 500, YawBetween false - core_physics_turning.cpp, core_physics_moves.cpp, matrix_queries.cpp",
+        CHEAT_GIANT:
+            "0x004A7930: the skater drawn twice its size - adjust_physics_component.cpp, model_component_init.cpp",
+        CHEAT_KID:
+            "0x004A7930: the skater drawn 0.3 times its size - adjust_physics_component.cpp, model_component_init.cpp",
+        CHEAT_FIRST_PERSON:
+            "0x004A7CF0: the camera at the skater's head (up 72, forward 24) - skater_camera_update.cpp",
     },
 };
 
