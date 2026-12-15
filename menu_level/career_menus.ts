@@ -382,6 +382,20 @@ export function addStatsReminder(text: string, required = true): string {
         return required ? exitWith("gameflow.qb: GameFlow_StartRun not found once") : text;
     const after = at + START_RUN_HEAD.length;
     text = `${text.slice(0, after)}    if GameModeEquals is_ported_career {\n        ported_career_stats_reminder\n    }\n${text.slice(after)}`;
+    // (round CAREERSHOP4) The run started - its skaters reset (the play levels' ResetSkaters): a ported career's menu in
+    // its game's front-end level opens after it (ported_careers.ts ported_career_front_end_menu), as THUG2's main menu
+    // after its own branch's main_menu_ok_to_go.
+    const end = text.indexOf("\nscript ", after);
+    const body = text.slice(after, end < 0 ? text.length : end);
+    const reset = /^( *)ResetSkaters *\n/gm;
+    const resets = [...body.matchAll(reset)];
+    if (resets.length !== 1)
+        return required
+            ? exitWith("gameflow.qb: GameFlow_StartRun's ResetSkaters (no parameters) not found once")
+            : text;
+    const r = resets[0]!;
+    const at2 = after + r.index + r[0].length;
+    text = `${text.slice(0, at2)}${r[1]}change ported_career_run_started=1\n${text.slice(at2)}`;
     const register = text.indexOf("\n__register_checksums__");
     const tail = register >= 0 ? register + 1 : text.length;
     return text.slice(0, tail) + STATS_REMINDER_SCRIPT + text.slice(tail);

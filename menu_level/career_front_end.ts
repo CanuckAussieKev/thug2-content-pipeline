@@ -49,6 +49,26 @@ export const FRONT_END_HOOKS = {
 // THUG2's scripts the career's lends in whole: its Create-a-Skater camera and its spinning main menu's geometry.
 export const CAS_CAMERA = "cas_setup_rotating_camera";
 export const SPIN_MENU_VISIBLE = "spin_menu_visible";
+// (round CAREERSHOP3) THUG2's Select shortcut (skutils.qb restore_start_key_binding: root_window's
+// `{pad_select create_view_goals_shortcut}`, its view-goals screen): the career's front-end level has its game's - the
+// script its game's scripts hand pad_select as an event handler (`{pad_select <script>}`), or none when its game had
+// none (THPS4: pad_select only in MenuButtonRemap.qb's button mappings - its skate shop had no Select screen).
+export const SELECT_SHORTCUT = "create_view_goals_shortcut";
+
+// The script a game's scripts hand pad_select as an event handler (`{pad_select <script>}`), undefined when none does.
+export function selectHandler(source: SourceScripts): string | undefined {
+    const padSelect = qb.checksum("pad_select");
+    for (const lines of source.lines.values())
+        for (const line of lines)
+            for (let i = 1; i + 1 < line.length; i++) {
+                const [t, p] = line[i]!;
+                if (t !== 0x16 || u32(p) !== padSelect || line[i - 1]![0] !== 0x03 || line[i + 1]![0] !== 0x16)
+                    continue;
+                const handler = source.names.get(u32(line[i + 1]![1]));
+                if (handler !== undefined) return handler;
+            }
+    return undefined;
+}
 // THUG2's names for its screens' cameras (cas_setup_rotating_camera's cam_anim): skateshop.qb create_ss_menu
 // `cas_setup_rotating_camera cam_anim=careerCam` (its career menu), create_select_skater_menu `cam_anim = selectSkater`
 // (its skater select).
@@ -231,7 +251,9 @@ export function frontEndLayer(
         [FRONT_END_HOOKS.levelLights, name("none")],
         [SPIN_MENU_VISIBLE, name("none")],
         [CAS_CAMERA, name("camera")],
+        [SELECT_SHORTCUT, selectHandler(source) ?? name("none")],
     ];
+    report.push(`career ${id}: its Select shortcut - ${selectHandler(source) ?? "none (its game had none)"}`);
     ns += `${global} = {\n${lend.map(([k, v]) => `    ${k}=${v}\n`).join("")}}\n`;
     return { global, ns, report };
 }
