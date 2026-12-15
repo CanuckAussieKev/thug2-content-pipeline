@@ -91,6 +91,7 @@ import { countOf, replaceFirst } from "./level_select.ts";
 import * as loadingArtGames from "./loading_art_games.ts"; // (the ported levels' own loading pictures)
 import * as loadingSelect from "./loading_select.ts"; // (every level's loading screen = its level select picture)
 import { mainMenuScripts, PrxScripts } from "./main_menu.ts"; // (the standard main menu's scripts, made from the game's)
+import { countNegations } from "./negation_audit.ts"; // (no script calls a name NOT: NeverScript negates with !)
 import * as netLevels from "./net_levels.ts"; // (the online level table: net_levels.txt)
 import * as netValues from "./net_values.ts"; // (the script values only the overlay has: net_values.txt)
 import * as overlayNames from "./overlay_names.ts"; // (the level files' names against the start files')
@@ -1018,6 +1019,10 @@ async function main(): Promise<number> {
             const target = path.join(out, ...name.split(/[\\/]/));
             fs.mkdirSync(path.dirname(target), { recursive: true });
             ns(tool, "-c", file, "-o", target, "-targetGame", "thug2");
+            // (`NOT` is no keyword of NeverScript: `if NOT X` would compile to a call of a script NOT, which never
+            // negates - every script this tool writes passes here, so none may hold one; round T3LOAD3)
+            const nots = countNegations(fs.readFileSync(target)).notNames;
+            if (nots) exitWith(`${target}: ${nots} name(s) NOT - NeverScript negates with !, not NOT`);
             print("wrote", target);
         };
 
@@ -1391,8 +1396,13 @@ async function main(): Promise<number> {
         write(careers.length ? addCareerPauseMenu(pauseMenu) : pauseMenu, "scripts/game/menu/gamemenu_pause.qb");
         if (careers.length) {
             // (EDIT TRICKS mid-run in a career whose source menu edits there)
+            // (round B19FIX: and its way back to the career's menu that opened it - ported_careers.ts
+            // addCareerScreenReturns)
             write(
-                addEditTricksMidRun(decompile(prxFile(qbScripts, EDIT_TRICKS_QB), "edit_tricks_menu.qb")),
+                portedCareers.addCareerScreenReturnsIn(
+                    addEditTricksMidRun(decompile(prxFile(qbScripts, EDIT_TRICKS_QB), "edit_tricks_menu.qb")),
+                    EDIT_TRICKS_QB,
+                ),
                 EDIT_TRICKS_QB,
             );
         }
@@ -1404,7 +1414,11 @@ async function main(): Promise<number> {
             careerMenus.addCareerRules(
                 careerMenus.addResetLevelGoals(
                     careerMenus.scopeYourOptions(
-                        decompile(prxFile(qbScripts, careerMenus.YOUR_OPTIONS_QB), "gamemenu.qb"),
+                        // (round B19FIX: its screens' ways back to a career's menu - set_pro_skater)
+                        portedCareers.addCareerScreenReturnsIn(
+                            decompile(prxFile(qbScripts, careerMenus.YOUR_OPTIONS_QB), "gamemenu.qb"),
+                            careerMenus.YOUR_OPTIONS_QB,
+                        ),
                     ),
                 ),
             ),
@@ -1414,10 +1428,16 @@ async function main(): Promise<number> {
         // C4GOALS: a ported career that owns its stats on career rules, THPS4's, gets classic's screen).
         write(
             // (round T3CAS5: and its way back to a career Create-a-Skater's pages - ported_careers.ts addCasStatsReturn)
-            portedCareers.addCasStatsReturn(
-                careerMenus.scopeStatsMenu(
-                    careerMenus.addStatFloor(decompile(prxFile(qbScripts, careerMenus.STATS_QB), "gamemenu_stats.qb")),
+            // (round B19FIX: and back to the career's menu that opened it - ported_careers.ts addCareerScreenReturns)
+            portedCareers.addCareerScreenReturnsIn(
+                portedCareers.addCasStatsReturn(
+                    careerMenus.scopeStatsMenu(
+                        careerMenus.addStatFloor(
+                            decompile(prxFile(qbScripts, careerMenus.STATS_QB), "gamemenu_stats.qb"),
+                        ),
+                    ),
                 ),
+                careerMenus.STATS_QB,
             ),
             careerMenus.STATS_QB,
         );

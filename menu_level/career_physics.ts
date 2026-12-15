@@ -89,6 +89,8 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "wait_whole_ms",
     "ground_step_runs_on",
     "renderware_collision",
+    "ground_kept_at_contact",
+    "uber_frig_straight_back",
 ];
 
 const isNumber = (v: qb.QbValue): boolean => typeof v === "number" || v instanceof Float;

@@ -23,6 +23,7 @@ import * as thps3Messages from "thug2-thps3-level-converter/thps3_levels/thps3_c
 import { type BuiltAnims, buildAnims, loadScript, SKATER_RIGS, writeAnims } from "./career_anims.ts";
 import { buildCasSet, CAS_RIGS, type CasSet, type Decompile, thug2MenuScripts, writeCasFiles } from "./career_cas.ts";
 import { buildThps3CasSet } from "./career_cas_thps3.ts";
+import { type CareerCheats, CHEAT_SCRIPTS, careerCheats, unlockGlobalsText } from "./career_cheats.ts";
 import {
     addCasPlaceHook,
     addShopPlaceHooks,
@@ -222,6 +223,9 @@ export interface Career {
     // stat points, a new one starting from `start.<skater>` (else the career's `stats`); `points_to_all` a stat point given
     // to every skater. A career without it keeps one career for every skater.
     per_skater?: PerSkater;
+    // (round T3CHEATS2) the script its game's Reset Level Goals ran, in each career level's copy (the converter's:
+    // THPS3's ResetLevelGoals); none: the framework's reset (career_menus.ts RESET_GOALS_SCRIPTS)
+    reset_goals_script?: string;
     // (round CAREERMOVES) the source game's tricks: the converter stages its scripts (careers/<scripts>/*.qb), and
     // career_tricks.ts makes the career's trick set from them - its tricks, trick lists, key maps and Edit Tricks list
     // (one global, `<id>_trick_set`, in Levels.qb with ported_careers). The engine puts the set's fields in THUG2's globals' place while the career runs
@@ -238,6 +242,11 @@ export interface Career {
     // src/game/skate/career_import.h, the format in the decomp's docs/careers/save-import.md). A career without it has
     // no import.
     save_import?: CareerSaveImport;
+    // (round T3LOAD) the source game's saved created skaters (THPS3's Load Skater and Create-a-Skater's Save changes):
+    // their folder in its install (read only), the skater a file holds, its version and its Career's word counts (the
+    // converter's - thps3_save.ts casFiles; read by the engine's src/game/skate/career_cas_file.h). Needs save_import (its
+    // short names) and the career's Create-a-Skater set (its source_looks).
+    cas_files?: CareerCasFiles;
     // (round CAREERUI) the source game's shop where its cash is spent (THPS4's secrets shop)
     shop?: CareerShop;
     levels: CareerLevel[];
@@ -257,6 +266,23 @@ export interface CareerSkaterProfile {
     specials?: CareerSpecialSlot[];
     // one skater's own (a template's name -> its key map / specials), over the two above: the source game's pros' own
     skaters?: Record<string, { trick_mapping?: Record<string, string>; specials?: CareerSpecialSlot[] }>;
+    source?: string;
+}
+
+export interface CareerCasFiles {
+    path: string;
+    pattern: string;
+    skater: string;
+    version: number;
+    goal_words: number;
+    level_flag_words: number;
+    global_words: number;
+    // (round T3LOAD2) a skater's DeckFlags as the source writes them: `start` every skater's at first, the bit of each
+    // level whose LevelFlags bit `level_flag` is set (THPS3's GOAL_DECK)
+    deck_flags?: { start: number; level_flag: number };
+    // (round T3LOAD2) the source's skater select has a Load Skater of its own (THPS3's hasn't - promenu.qb
+    // pro_menu_create): only then the select's load key loads its saved skaters
+    select_load?: boolean;
     source?: string;
 }
 
@@ -473,6 +499,36 @@ export function saveImportText(spec: CareerSaveImport | undefined): string {
     return ` save_import={${parts.join("")}} import_game=${quoted(spec.game)}`;
 }
 
+// (round T3LOAD) a cas_files the engine can read, and its text in the career's entry.
+function checkCasFiles(spec: CareerCasFiles, career: Career, bad: (why: string) => never): void {
+    const whole = (v: unknown): boolean => Number.isInteger(v) && (v as number) > 0;
+    if (career.save_import === undefined) bad("cas_files needs save_import (the save's short names)");
+    if (!spec.path || /["\r\n]/.test(spec.path)) bad(`cas_files.path "${spec.path}" isn't a path`);
+    if (!/^[A-Za-z0-9_*.?]+$/.test(spec.pattern)) bad(`cas_files.pattern "${spec.pattern}" isn't a file pattern`);
+    if (!NAME.test(spec.skater)) bad(`cas_files.skater "${spec.skater}" isn't a name`);
+    for (const n of [spec.version, spec.goal_words, spec.level_flag_words, spec.global_words])
+        if (!whole(n)) bad(`cas_files: ${String(n)} isn't a whole number`);
+    if (spec.deck_flags !== undefined) {
+        const { start, level_flag } = spec.deck_flags;
+        if (!Number.isInteger(start) || start < 0) bad(`cas_files.deck_flags.start ${String(start)} isn't a bit set`);
+        if (!Number.isInteger(level_flag) || level_flag < 0 || level_flag >= spec.level_flag_words * 32)
+            bad(`cas_files.deck_flags.level_flag ${String(level_flag)} isn't a level flag`);
+    }
+}
+export function casFilesText(spec: CareerCasFiles | undefined): string {
+    if (spec === undefined) return "";
+    return (
+        ` cas_files={path=${quoted(spec.path.replaceAll("\\", "/"))} pattern=${quoted(spec.pattern)} skater=${spec.skater}` +
+        ` version=${spec.version} goal_words=${spec.goal_words} level_flag_words=${spec.level_flag_words}` +
+        ` global_words=${spec.global_words}` +
+        (spec.deck_flags !== undefined
+            ? ` deck_flags={start=${spec.deck_flags.start} level_flag=${spec.deck_flags.level_flag}}`
+            : "") +
+        (spec.select_load === true ? " select_load" : "") +
+        "}"
+    );
+}
+
 function checkCareer(career: Career, file: string): void {
     const bad = (why: string): never => exitWith(`${file}: ${why}`);
     if (career.format !== 1) bad(`format ${String(career.format)}, not 1`);
@@ -523,6 +579,7 @@ function checkCareer(career: Career, file: string): void {
     }
     if (career.skater_profile !== undefined) checkSkaterProfile(career.skater_profile, bad);
     if (career.save_import !== undefined) checkSaveImport(career.save_import, bad);
+    if (career.cas_files !== undefined) checkCasFiles(career.cas_files, career, bad);
     for (const tier of career.goal_tiers ?? []) {
         if (!NAME.test(tier.flag)) bad(`goal_tiers: "${tier.flag}" isn't a goal flag`);
         if (typeof tier.title !== "string" || !tier.title) bad(`goal_tiers: ${tier.flag} has no title`);
@@ -754,6 +811,8 @@ export function addMoves(
 const careerCas = new WeakMap<Career, CasSet>();
 // (round T3CAS4) each career's own menu rows (addCas)
 const careerMenu = new WeakMap<Career, MenuRow[]>();
+// (round T3CHEATS) each career's cheats (addCas; career_cheats.ts)
+const careerCheatsOf = new WeakMap<Career, CareerCheats>();
 // (round T3CAS8) each career's practice level - the load script of the converted level its menu's Practice skates
 // (career_menu.ts careerPracticeLevel: THPS4's front-end level, the skate shop; THPS4's own load script of a level is
 // Load_<its folder> - the thps4 converter's levels.json `folder`)
@@ -782,6 +841,17 @@ export function addCas(
         if (rows !== undefined) {
             careerMenu.set(career, rows);
             report.push(`career ${career.id}: its menu's rows - ${menuReport(rows)}`);
+        }
+        // (round T3CHEATS) its game's cheats
+        const cheats = careerCheats(
+            career.id,
+            career.game,
+            path.join(careerFolder.get(career) ?? "", career.trick_set.scripts),
+            career.save_import?.global_flags ?? [],
+        );
+        if (cheats !== undefined) {
+            careerCheatsOf.set(career, cheats);
+            report.push(...cheats.report);
         }
         if (rows?.some((r) => r.action === "practice")) {
             const source = careerPracticeLevel(
@@ -1274,9 +1344,15 @@ export function careersGlobal(careers: readonly Career[]): string {
         const frontEndLayerText = frontEndLayerGlobal === undefined ? "" : ` front_end_layer=${frontEndLayerGlobal}`;
         const skaterProfile = skaterProfileText(career.skater_profile);
         const saveImport = saveImportText(career.save_import); // (round SAVEIMPORT)
+        const casFiles = casSet === undefined ? "" : casFilesText(career.cas_files); // (round T3LOAD)
+        // (round T3CHEATS) its game's cheats and the globals its code read to lift its locks
+        const cheats = (careerCheatsOf.get(career)?.entry ?? "") + unlockGlobalsText(career.game);
         // (round THPS3PAUSE: the pause menu's lists - the source game's items, career_pause.ts)
         const pauseLists = pauseEntryText(career.game);
         const pauseMusic = pauseResumesMusic(career) ? " pause_resumes_music=1" : "";
+        // (round T3CHEATS2: reset_goals_script - its game's own Reset Level Goals, career_menus.ts RESET_GOALS_SCRIPTS)
+        const resetGoals =
+            career.reset_goals_script === undefined ? "" : ` reset_goals_script=${career.reset_goals_script}`;
         // (round GOALTRICKS 2: pictures - the career's own screen pictures' folder under images\, ported_career_hud.ts)
         const pictureFolder = picturesFolder(career.game);
         const pictures = pictureFolder === undefined ? "" : ` pictures=${quoted(pictureFolder)}`;
@@ -1301,7 +1377,7 @@ export function careersGlobal(careers: readonly Career[]): string {
         );
         const rules = ruleText ? ` ${ruleText}` : "";
         lines.push(
-            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${unlockScript}${music}${tiers}${perSkater}${moves}${pauseMusic}${pictures}${tricks}${cas}${menu}${practice}${frontEndLayerText}${skaterProfile}${saveImport}${hud}${rules} levels=[`,
+            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${unlockScript}${music}${tiers}${perSkater}${cheats}${moves}${pauseMusic}${pictures}${tricks}${cas}${menu}${practice}${frontEndLayerText}${skaterProfile}${saveImport}${casFiles}${hud}${rules} levels=[`,
         );
         for (const level of career.levels) {
             const extra = [
@@ -1322,7 +1398,7 @@ export function careersGlobal(careers: readonly Career[]): string {
                     `${unlockText(level.unlock)} goals=[${level.goals.join(" ")}]${extra}}`,
             );
         }
-        lines.push(`    ]${pauseLists}${movies}${skin}${shopText(career.shop)}}`);
+        lines.push(`    ]${pauseLists}${resetGoals}${movies}${skin}${shopText(career.shop)}}`);
     }
     lines.push("]");
     // (the level's start goal while its level is up: activated again by classic's retry - ported_career_retry)
@@ -1415,10 +1491,12 @@ export function careersGlobal(careers: readonly Career[]): string {
 const MENU_RUN_TESTS = [...MENU_RUNS]
     .filter((a) => a !== "divider")
     .map((a) =>
-        a === "practice"
-            ? // (round T3CAS8: a career with a practice level - careerPractice)
-              `            if ChecksumEquals a=<action> b=${a} {\n                ported_career_index career=<career>\n` +
-              `                if StructureContains structure=(ported_careers [<index>]) practice {\n` +
+        // (round T3CAS8: practice - a career with a practice level, careerPractice; round T3LOAD: load - a career with
+        // its game's saved skaters, cas_files)
+        // (round T3CHEATS: cheats - a career with its game's cheats, career_cheats.ts)
+        a === "practice" || a === "load" || a === "cheats"
+            ? `            if ChecksumEquals a=<action> b=${a} {\n                ported_career_index career=<career>\n` +
+              `                if StructureContains structure=(ported_careers [<index>]) ${a === "load" ? "cas_files" : a} {\n` +
               `                    runs = 1\n                }\n            }\n`
             : `            if ChecksumEquals a=<action> b=${a} {\n                runs = 1\n            }\n`,
     )
@@ -1975,6 +2053,86 @@ script ported_career_menu_row {
         ported_career_play level=<practice>
         return
     }
+    // (round T3LOAD: Load Skater - its game's saved skaters, as THPS3's CareerMenuLoadCAS listed them)
+    if ChecksumEquals a=<action> b=load {
+        ported_career_load_menu
+        return
+    }
+    // (round T3CHEATS: Cheats - THPS3's Options > Cheats, its code keyboard: career_cheats.ts)
+    if ChecksumEquals a=<action> b=cheats {
+        ported_career_cheat_code_entry
+        return
+    }
+    ported_career_menu_reopen
+}
+// (round T3LOAD) THPS3's Load Skater (memcard.qb CareerMenuLoadCAS -> LoadCAS): its game's saved created skaters listed by
+// the name each was saved under (the engine's PortedCareer_CasFiles - src/game/skate/career_cas_file.h), none: THPS3's
+// Message_NoCASFiles; one chosen: Message_LoadingData, PortedCareer_LoadCas (the custom skater given the file's looks,
+// info and career, and chosen), Message_LoadSuccessful / Message_LoadFailed, back to the career's list.
+script ported_career_load_menu {
+    if PortedCareer_CasFiles {
+        make_new_roundbar_menu title="Load Skater" pos=(130.0, 100.0) spacing=6 pad_back_script=generic_menu_pad_back pad_back_params={callback=ported_career_menu_reopen} vmenu_id=newfe_ported_career_vmenu
+        GetArraySize <files>
+        num_files = <array_size>
+        i = 0
+        while {
+            file_row = (<files> [<i>])
+            add_roundbar_menu_item text=(<file_row>.title) pad_choose_script=ported_career_load_file pad_choose_params={file=(<file_row>.file)}
+            i = (<i> + 1)
+        } repeat <num_files>
+        roundbar_menu_finish build_pause_parts=0
+    } else {
+        ported_career_load_message title="Info" text="No Create a Skater\\\\nfiles found."
+    }
+}
+// (the skater select's Load Skater in a ported career - SS_LOAD_CAREER: the career in play's, none without its game's
+// saved skaters)
+script ported_career_skater_load {
+    GetArraySize ported_careers
+    num_careers = <array_size>
+    c = 0
+    while {
+        if PortedCareer_Active career=(ported_careers [<c>].career) {
+            if StructureContains structure=(ported_careers [<c>]) cas_files {
+                if ! StructureContains structure=(ported_careers [<c>].cas_files) select_load {
+                    return
+                }
+                FireEvent type=unfocus target=select_skater_hmenu
+                if ObjectExists id=current_menu_anchor {
+                    DestroyScreenElement id=current_menu_anchor
+                }
+                ported_career_load_menu
+            }
+            return
+        }
+        c = (<c> + 1)
+    } repeat <num_careers>
+}
+script ported_career_load_file {
+    if ObjectExists id=current_menu_anchor {
+        DestroyScreenElement id=current_menu_anchor
+    }
+    ported_career_load_message title="Loading..." text="Loading data.\\\\nPlease wait." busy
+    wait 2 gameframes
+    if PortedCareer_LoadCas file=<file> {
+        ported_career_load_message title="Successful !" text="Load successful !"
+    } else {
+        ported_career_load_message title="Error !" text="Load failed !"
+    }
+}
+script ported_career_load_message {
+    dialog_box_exit
+    if ObjectExists id=current_menu_anchor {
+        DestroyScreenElement id=current_menu_anchor
+    }
+    if GotParam busy {
+        create_snazzy_dialog_box {title=<title> text=<text> text_dims=(400.0, 0.0) no_bg}
+    } else {
+        create_snazzy_dialog_box {title=<title> text=<text> text_dims=(400.0, 0.0) no_bg pad_back_script=ported_career_load_done buttons=[{font=small text="OK" pad_choose_script=ported_career_load_done}]}
+    }
+}
+script ported_career_load_done {
+    dialog_box_exit
     ported_career_menu_reopen
 }
 // (round CAREERSHOP) The career's front-end level (its entry's front_end - THPS4's skate shop) loaded for its menu: the
@@ -2461,13 +2619,13 @@ script ported_career_quit_to_menu {
     }
     menu_confirm_quit title="QUIT?" text=<text> text_dims=(400.0, 0.0) yes_script=ported_career_quit_to params={to=<to>}
 }
+// (round B19FIX) Every ported career's Quit leaves its level for the career's own front end, the career kept - THPS4's
+// Quit went to its skate shop's menus; THPS3's career menu is in THUG2's front end (ported_career_quit_to)
 script ported_career_quit_confirm {
     ported_career_active_index
     if GotParam index {
-        if StructureContains structure=(ported_careers [<index>]) front_end {
-            menu_confirm_quit yes_script=ported_career_quit_to params={to=menu}
-            return
-        }
+        menu_confirm_quit yes_script=ported_career_quit_to params={to=menu}
+        return
     }
     menu_confirm_quit
 }
@@ -2485,15 +2643,27 @@ script ported_career_quit_to {
         // (round CAREERSHOP: a career with its game's front-end level quits there - THPS4's quits went to its skate
         // shop (gamemenu.qb level_select_change_level_quit level=load_skateshop): its menu, skater select or shop opens
         // over it, the career kept going - ported_career_front_end_menu)
+        // (round B19FIX: by the career's own level change, as its menu's levels load - its game mode kept.
+        // level_select_change_level_quit makes the game THUG2's career mode (SetGameType career), which ends the ported
+        // career with the level, so its front-end level came up in THUG2's free skate with no menu. Its front-end level
+        // already loaded - THPS4's Quit Practice in the skate shop - is loaded again: the menu opens as it loads)
         if StructureContains structure=(ported_careers [<index>]) front_end {
-            level = (ported_careers [<index>].front_end)
             change ported_career_menu_career=(ported_careers [<index>].career)
             change ported_career_menu_back=newfe_career_menu
             change ported_career_menu_focus=none
             change ported_career_front_end_pending=1
+            dialog_box_exit
+            SpawnScript level_select_change_level params={level=(ported_careers [<index>].front_end) chose_same_level_script=ported_career_front_end_reload}
+            return
         }
     }
     level_select_change_level_quit level=<level>
+}
+script ported_career_front_end_reload {
+    ported_career_active_index
+    if GotParam index {
+        really_change_level level=(ported_careers [<index>].front_end)
+    }
 }
 script ported_career_quit_return {
     to = (ported_career_after_quit)
@@ -2844,7 +3014,9 @@ export function addToLevels(text: string, careers: readonly Career[]): string {
         careers.map((c) => careerTricks.get(c)?.ns ?? "").join("\n") +
         careerAnimsScripts(careers) +
         careers.map((c) => careerCas.get(c)?.ns ?? "").join("") + // (round CAREERCAS)
-        careers.map((c) => careerFrontEnd.get(c)?.ns ?? "").join(""); // (round CAREERSHOP2)
+        careers.map((c) => careerCheatsOf.get(c)?.ns ?? "").join("") + // (round T3CHEATS)
+        careers.map((c) => careerFrontEnd.get(c)?.ns ?? "").join("") + // (round CAREERSHOP2)
+        (careers.some((c) => careerCheatsOf.has(c)) ? CHEAT_SCRIPTS : "");
     return beforeRegister(
         text,
         careersGlobal(careers) + sets + LEVEL_SCRIPTS + shopGlobalScripts(careers) + careersHudScripts(careers),
@@ -3693,15 +3865,18 @@ function insertAfterOnce(text: string, anchor: string, insert: string, file: str
 // unlock_flag (THPS3's SKATER_UNLOCKED_MAUL...: its game's flag, by name - the career's flags keep its game's flags by
 // their names, as its save import does) is the career's flag of that name while a career runs (PortedCareer_GetFlag),
 // THUG2's global flag otherwise - the skater select's lock (select_skater_menu_add_hmenu_items) and an option's
-// (mainmenu_cas.qb cas_item_is_visible).
+// (mainmenu_cas.qb cas_item_is_visible). (round T3LOAD3) Neither is asked while THPS3's AllSkatersUnlocked global is set
+// (THPS3.exe 0x0041FE30, 0x004B6720 - PortedCareer_AllSkatersUnlocked; nothing in THPS3 sets it, so it never is).
 const SKATER_LOCK = "        if ! GetGlobalFlag flag=(<unlock_flag> + 0) {\n";
 const SKATER_LOCK_CAREER =
     "        <locked> = 0\n        if PortedCareer_Active {\n            if ! PortedCareer_GetFlag flag=<unlock_flag> {\n" +
-    "                <locked> = 1\n            }\n        } else {\n            if ! GetGlobalFlag flag=(<unlock_flag> + 0) {\n" +
+    "                if ! PortedCareer_AllSkatersUnlocked {\n                    <locked> = 1\n                }\n" +
+    "            }\n        } else {\n            if ! GetGlobalFlag flag=(<unlock_flag> + 0) {\n" +
     "                <locked> = 1\n            }\n        }\n        if (<locked> = 1) {\n";
 const OPTION_LOCK = "        if GetGlobalFlag flag=<unlock_flag> {\n";
 const OPTION_LOCK_CAREER =
     "        <unlocked> = 0\n        if PortedCareer_Active {\n            if PortedCareer_GetFlag flag=<unlock_flag> {\n" +
+    "                <unlocked> = 1\n            }\n            if PortedCareer_AllSkatersUnlocked {\n" +
     "                <unlocked> = 1\n            }\n        } else {\n            if GetGlobalFlag flag=<unlock_flag> {\n" +
     "                <unlocked> = 1\n            }\n        }\n        if (<unlocked> = 1) {\n";
 function replaceOnce(text: string, from: string, to: string, file: string): string {
@@ -3709,15 +3884,66 @@ function replaceOnce(text: string, from: string, to: string, file: string): stri
     if (at < 0 || text.indexOf(from, at + 1) >= 0) exitWith(`${file}: "${from.trim()}" not found once`);
     return text.slice(0, at) + to + text.slice(at + from.length);
 }
+// (round T3LOAD) The skater select's Load Skater (its pad_option: ss_overwrite_warning, THUG2's load of its own saved
+// skater) in a ported career is its game's Load Skater - THPS3's Load Skater, the career menu's (ported_career_load_menu)
+// - or nothing for a career without its game's saved skaters (the screen's hint not shown then - the engine's
+// new_frontend_widgets.cpp): THUG2's saved skaters never come into a ported career.
+const SS_LOAD_ANCHOR = "script ss_overwrite_warning {";
+const SS_LOAD_CAREER = "    if PortedCareer_Active {\n        ported_career_skater_load\n        return\n    }\n";
+function insertAfterLineOnce(text: string, anchor: string, insert: string, file: string): string {
+    const at = text.indexOf(anchor);
+    if (at < 0 || text.indexOf(anchor, at + 1) >= 0) exitWith(`${file}: "${anchor.trim()}" not found once`);
+    const end = text.indexOf("\n", at) + 1;
+    return text.slice(0, end) + insert + text.slice(end);
+}
+export function addSkaterSelectLoad(text: string): string {
+    return insertAfterLineOnce(text, SS_LOAD_ANCHOR, SS_LOAD_CAREER, "skateshop.qb");
+}
 export function addCareerMenuReturnSkateshop(text: string): string {
     text = addShopSkaterScripts(text);
     text = addShopPlaceHooks(text); // (round CAREERSHOP2: career_front_end.ts)
     text = insertAfterOnce(text, LAUNCH_SS_ANCHOR, LAUNCH_SS_RETURN, "skateshop.qb");
+    text = addSkaterSelectLoad(text);
     text = insertAfterOnce(text, SELECT_BACK_ANCHOR, SELECT_BACK_RETURN, "skateshop.qb");
     text = replaceOnce(text, SKATER_LOCK, SKATER_LOCK_CAREER, "skateshop.qb");
     const register = text.indexOf("\n__register_checksums__");
     const at = register >= 0 ? register + 1 : text.length;
     return text.slice(0, at) + MENU_GLOBALS + text.slice(at);
+}
+// (round B19FIX) A screen's way back to the front end: THUG2's screens decide where they go back to by
+// `if LevelIs Load_MainMenu` - in THUG2's front end its menu (launch_ss_menu), else the pause menu or YOUR OPTIONS. A
+// career's menu in its game's front-end level (THPS4's skate shop) is no Load_MainMenu, so a screen its row opened
+// (Edit Stats, Edit Tricks) went back to the level's pause menu. By rule: every such test whose front-end branch goes
+// back to the front end's menu gets, before it, the career's way back while the career's menu opened the screen
+// (ported_career_menu_open) outside THUG2's front end - its menu again. In THUG2's front end (THPS3's career menu)
+// the front-end branch runs as it did (launch_ss_menu returns to the career's menu: LAUNCH_SS_RETURN).
+const FRONT_END_TEST = /^( *)if LevelIs load_mainmenu ?\{ ?\n/gim;
+const careerMenuReturn = (i: string): string =>
+    `${i}if (ported_career_menu_open = 1) {\n${i}    if ! LevelIs Load_MainMenu {\n` +
+    `${i}        ported_career_menu_reopen\n${i}        return\n${i}    }\n${i}}\n`;
+// The text with the career's way back before each front-end test that goes back to the front end's menu (a statement
+// launch_ss_menu in its block), and how many.
+export function addCareerScreenReturns(text: string): { text: string; count: number } {
+    const at: { start: number; indent: string }[] = [];
+    for (const m of text.matchAll(FRONT_END_TEST)) {
+        const open = m.index + m[0].lastIndexOf("{");
+        let depth = 0;
+        let end = open;
+        for (; end < text.length; end++) {
+            if (text[end] === "{") depth++;
+            else if (text[end] === "}" && --depth === 0) break;
+        }
+        if (/^ *launch_ss_menu\b/m.test(text.slice(open, end))) at.push({ start: m.index, indent: m[1]! });
+    }
+    for (const { start, indent } of at.reverse())
+        text = text.slice(0, start) + careerMenuReturn(indent) + text.slice(start);
+    return { text, count: at.length };
+}
+// The same, where the file must have at least one (a screen a career's menu opens).
+export function addCareerScreenReturnsIn(text: string, file: string): string {
+    const out = addCareerScreenReturns(text);
+    if (out.count === 0) exitWith(`${file}: no LevelIs Load_MainMenu test going back to launch_ss_menu found`);
+    return out.text;
 }
 // (round T3CAS5) A career Create-a-Skater's Stats page (THPS3's - career_cas_thps3.ts STATS_SCRIPT) opens the career's
 // stats screen (create_classic_stats_menu, as its pause menu's EDIT STATS) with Create-a-Skater's screen put away
@@ -3778,11 +4004,43 @@ export function addShopSkaterScripts(text: string): string {
     const boardOff = `script ${FRONT_END_SKATER_BOARD_OFF} {\n    SwitchOffBoard\n}\n`;
     return text.replace(all, `${head}${indent}${SHOP_SKATER_IDLE} <...>\n${end}${own}${init}${boardOff}`);
 }
+// (round T3LOAD3, B19FIX) A deck its game's deck menu shows locked is listed as its game listed it (THPS3.exe
+// 0x004469B0: the row there and reachable, LockedDeckTexture in place of the deck's own picture - here "Locked" in place
+// of its name; choosing it refused - 0x00447970: the refusal sound, nothing put on - here THUG2's refusal,
+// generic_menu_buzzer_sound, which the career's skin voices with its game's sound, career_skin.ts "refuse"). The row
+// keeps the id its own name gives it (add_roundbar_menu_item's: the choose script mangled with the row's text), so
+// locked rows don't share one - two elements under one id left the tracker pointing at a freed one when the page went
+// (round B19FIX's crash). An option's deck_bit (career_cas_thps3.ts deckBitsOf) is tested by PortedCareer_DeckUnlocked -
+// the skater's DeckFlags, or the game's AllDecksUnlocked global (0x004474F0); true outside a career whose decks lock.
+const CAS_ITEM_ADD =
+    /(script edit_skater_possibly_add_cas_item \{\n(?:(?!\nscript )[\s\S])*?\n)( *)(GetUpperCaseString <frontend_desc> ?\n *add_roundbar_menu_item \{\n)/;
+export const DECK_LOCKED_TEXT = "Locked";
+export const DECK_REFUSED_SCRIPT = "generic_menu_buzzer_sound";
+export function addDeckLock(text: string): string {
+    const m = CAS_ITEM_ADD.exec(text);
+    if (m === null) exitWith("mainmenu_cas.qb: edit_skater_possibly_add_cas_item's add_roundbar_menu_item not found");
+    const [all, head, i, add] = m;
+    const j = `${i}        `;
+    const lock =
+        `${i}if GotParam deck_bit {\n${i}    if ! PortedCareer_DeckUnlocked bit=<deck_bit> {\n` +
+        `${j}GetUpperCaseString <frontend_desc>\n` +
+        `${j}FormatText checksumName=temp_id "%s" s=<UpperCaseString>\n` +
+        `${j}MangleChecksums a=cas_add_item b=<temp_id>\n` +
+        `${j}GetUpperCaseString "${DECK_LOCKED_TEXT}"\n` +
+        `${j}add_roundbar_menu_item {\n` +
+        `${j}    text=<UpperCaseString>\n${j}    id=<mangled_id>\n` +
+        `${j}    pad_choose_script=${DECK_REFUSED_SCRIPT}\n${j}    pad_choose_sound=nullscript\n` +
+        `${j}    rgba=<rgba>\n${j}    scale_highlight_text=0\n${j}    scale=0.85\n` +
+        `${j}}\n${j}return cas_item_was_added=1\n` +
+        `${i}    }\n${i}}\n`;
+    return text.replace(all, `${head}${lock}${i}${add}`);
+}
 export function addCareerMenuReturnCas(text: string): string {
     text = addCasSkaterIdle(text);
     text = addFrontEndInit(text, "CasAI", "mainmenu_cas.qb");
     text = addCasPlaceHook(text); // (round CAREERSHOP2: career_front_end.ts)
     text = replaceOnce(text, OPTION_LOCK, OPTION_LOCK_CAREER, "mainmenu_cas.qb");
+    text = addDeckLock(text);
     return insertAfterOnce(text, CAS_EXIT_ANCHOR, CAS_EXIT_RETURN, "mainmenu_cas.qb");
 }
 

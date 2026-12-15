@@ -17,10 +17,10 @@ test("THPS3's lists are its menu scripts' items in their order", () => {
     assert.equal(
         pauseEntryText("thps3"),
         " pause=[ported_pause_continue ported_pause_retry ported_pause_edit_tricks ported_pause_view_goals_list " +
-            "ported_pause_reset_level_goals ported_pause_sound_options ported_pause_your_options ported_pause_end_run " +
-            "ported_pause_end_competition] end_run_pause=[ported_pause_retry ported_pause_view_goal_movies " +
-            "ported_pause_change_level ported_pause_edit_stats ported_pause_edit_tricks ported_pause_your_options " +
-            "ported_pause_quit] tricks_mid_run=1",
+            "ported_pause_reset_level_goals ported_pause_sound_options ported_pause_cheats ported_pause_your_options " +
+            "ported_pause_end_run ported_pause_end_competition] end_run_pause=[ported_pause_retry " +
+            "ported_pause_view_goal_movies ported_pause_change_level ported_pause_edit_stats ported_pause_edit_tricks " +
+            "ported_pause_cheats ported_pause_your_options ported_pause_quit] tricks_mid_run=1",
     );
     // (THPS4 has one menu; a game without a list keeps THUG2's)
     assert.match(pauseEntryText("THPS4"), /^ pause=\[ported_pause_continue ported_pause_career_goal_items /);

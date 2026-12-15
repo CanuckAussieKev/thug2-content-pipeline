@@ -69,6 +69,8 @@ export const CATEGORY_KEYS: readonly string[] = [
 
 export const setGlobal = (id: string): string => `${id}_cas_set`;
 export const SKATER_ASSET_INFO = "skater_asset_info";
+// (round T3LOAD2) THUG2's structure every appearance is read over (THUG2.exe 0x00488F40) - a set's own while it's in use
+export const APPEARANCE_INIT = "appearance_init_structure";
 export const modelFolder = (id: string): string => `models/${id}_cas`;
 export const textureFolder = (id: string): string => `textures/${id}_cas`;
 
@@ -705,6 +707,12 @@ export function buildCasSet(
         });
         value = ownTextures(value);
         fields.push([g.name, value]);
+    }
+    // (round T3LOAD2) the structure every appearance is read over (THUG2.exe 0x00488F40 appearance_init_structure - THUG2's
+    // own adds its sleeves, shoe_laces, lower legs and bare_torso parts): the game's own, none - empty - when it has none
+    if (!fields.some(([n]) => n.toLowerCase() === APPEARANCE_INIT)) {
+        const init = source.text.get(qb.checksum(APPEARANCE_INIT));
+        fields.push([APPEARANCE_INIT, init?.value ?? "{\n    }"]);
     }
     // (round T4CAS3) the skater's own skeleton and what loads it: THUG2's skater_asset_info (scripts\game\skeleton.qb -
     // the skeleton the skater is built on) installed with the set; its load script (the skeleton and the clips) is run by

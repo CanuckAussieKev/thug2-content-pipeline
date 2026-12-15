@@ -7,10 +7,13 @@ import type { HudProfile } from "./ported_career_hud.ts";
 import {
     addCareerPauseExitMusic,
     addCareerPauseItems,
+    addCareerScreenReturns,
     addCasSkaterIdle,
     addCasStatsReturn,
+    addDeckLock,
     addHud,
     addShopSkaterScripts,
+    addSkaterSelectLoad,
     addToClassicMenu,
     addToCompetition,
     addToFrontEnd,
@@ -22,6 +25,9 @@ import {
     addToTimedScoreRun,
     type Career,
     careersGlobal,
+    casFilesText,
+    DECK_LOCKED_TEXT,
+    DECK_REFUSED_SCRIPT,
     foreignBindings,
     gapMenuChanged,
     mainMenuQuitReturn,
@@ -1143,6 +1149,77 @@ test("career UI (round CAREERUI): the shop row runs, the main menu gives way to 
     assert.equal(mainMenuQuitReturn(menu, []), menu);
 });
 
+// (round T3LOAD) THPS3's saved created skaters: the career entry's cas_files, and Load Skater's screen
+test("cas_files: the saved skaters' folder and format in the career's entry; Load Skater's scripts (T3LOAD)", () => {
+    const spec = {
+        path: "C:\\Games\\THPS3\\Data\\Settings\\Cas",
+        pattern: "*.cas",
+        skater: "custom",
+        version: 1,
+        goal_words: 32,
+        level_flag_words: 32,
+        global_words: 8,
+    };
+    assert.equal(
+        casFilesText(spec),
+        ' cas_files={path="C:/Games/THPS3/Data/Settings/Cas" pattern="*.cas" skater=custom version=1 goal_words=32 level_flag_words=32 global_words=8}',
+    );
+    assert.equal(casFilesText(undefined), "");
+    // (round T3LOAD2) THPS3's DeckFlags facts; the skater select's load only where the source's select had one
+    assert.match(
+        casFilesText({ ...spec, deck_flags: { start: 1, level_flag: 9 }, select_load: false }),
+        / global_words=8 deck_flags=\{start=1 level_flag=9\}\}$/,
+    );
+    assert.match(casFilesText({ ...spec, select_load: true }), / select_load\}$/);
+    // (no Create-a-Skater set of its game: no cas_files - the engine maps the files' looks through the set's source_looks)
+    assert.ok(!careersGlobal([{ ...CAREER, cas_files: spec }]).includes("cas_files"));
+    const levels = addToLevels(LEVELS, [CAREER]);
+    assert.match(
+        levels,
+        /if ChecksumEquals a=<action> b=load \{\n\s+ported_career_index career=<career>\n\s+if StructureContains structure=\(ported_careers \[<index>\]\) cas_files/,
+    );
+    assert.match(levels, /script ported_career_load_menu \{\n\s+if PortedCareer_CasFiles/);
+    assert.match(levels, /title="Info" text="No Create a Skater\\\\nfiles found\."/);
+    assert.match(
+        levels,
+        /if PortedCareer_LoadCas file=<file> \{\n\s+ported_career_load_message title="Successful !" text="Load successful !"/,
+    );
+});
+
+// (round T3LOAD) the skater select's Load Skater in a ported career: its game's (the career's cas_files), never THUG2's
+test("the skater select's Load Skater in a ported career is its game's Load Skater (T3LOAD)", () => {
+    const shop =
+        'script ss_overwrite_warning {title = "Load Skater" callback = cas_reset_skater_and_goto_menu\n    FireEvent Type=unfocus target=select_skater_hmenu\n}\n';
+    const text = addSkaterSelectLoad(shop);
+    assert.match(
+        text,
+        /script ss_overwrite_warning \{[^\n]*\n {4}if PortedCareer_Active \{\n {8}ported_career_skater_load\n {8}return\n {4}\}\n {4}FireEvent/,
+    );
+    const levels = addToLevels(LEVELS, [CAREER]);
+    assert.match(
+        levels,
+        /script ported_career_skater_load \{[\s\S]*?if StructureContains structure=\(ported_careers \[<c>\]\) cas_files \{\n\s+if ! StructureContains structure=\(ported_careers \[<c>\]\.cas_files\) select_load \{\n\s+return[\s\S]*?ported_career_load_menu/,
+    );
+});
+
+// (round T3LOAD3, B19FIX) THPS3's locked decks: an option with deck_bit is listed as THPS3 listed it - reachable, named
+// Locked, choosing it refused - under the id its own name gives it (no two rows share one)
+test("addDeckLock: a locked deck's row is reachable, refused, and keeps its own name's id (T3LOAD3, B19FIX)", () => {
+    const text =
+        "script edit_skater_possibly_add_cas_item {\n    cas_item_is_visible <...>\n" +
+        "            GetUpperCaseString <frontend_desc> \n            add_roundbar_menu_item {\n" +
+        "                text=<UpperCaseString> \n            }\n}\nscript other {\n}\n";
+    const out = addDeckLock(text);
+    assert.match(out, /if GotParam deck_bit \{\n {16}if ! PortedCareer_DeckUnlocked bit=<deck_bit> \{\n/);
+    assert.match(out, /MangleChecksums a=cas_add_item b=<temp_id>\n/);
+    assert.match(out, / {24}id=<mangled_id>\n/);
+    assert.match(out, new RegExp(`GetUpperCaseString "${DECK_LOCKED_TEXT}"`));
+    assert.match(out, new RegExp(`pad_choose_script=${DECK_REFUSED_SCRIPT}\\n`));
+    assert.doesNotMatch(out, /not_focusable/);
+    // the unlocked row's add is as it was, after the lock
+    assert.match(out, /return cas_item_was_added=1\n {16}\}\n {12}\}\n {12}GetUpperCaseString <frontend_desc>/);
+});
+
 test("a shop row opening its game's screen, and the shop's global (round CAREERPLAY)", () => {
     const career: Career = {
         ...CAREER,
@@ -1178,4 +1255,20 @@ test("front-end level loads the main menu's menu files", () => {
         /more_level_qbs=\[\n {8}"levels\\\\mainmenu\\\\mainmenu_cas\.qb" \n {8}"levels\\\\mainmenu\\\\edit_graphics_sprites\.qb" \n {4}\]/,
     );
     assert.equal(withFrontEndMenus(text, new Set()), text);
+});
+
+// (round B19FIX) A screen's way back: before each `if LevelIs Load_MainMenu` whose block goes back to launch_ss_menu,
+// the career's menu again when it opened the screen outside THUG2's front end; other tests left alone
+test("addCareerScreenReturns: front-end exits go back to the career's menu outside Load_MainMenu (B19FIX)", () => {
+    const text =
+        "script stats_menu_exit {\n    UpdateSkaterStats player=0\n    if LevelIs Load_MainMenu {\n" +
+        "        skater:add_skater_to_world\n        launch_ss_menu\n    } else {\n        create_your_options_menu\n    }\n}\n" +
+        "script other {\n    if LevelIs load_mainmenu {\n        foo new_menu_script=launch_ss_menu\n    }\n}\n";
+    const out = addCareerScreenReturns(text);
+    assert.equal(out.count, 1);
+    assert.match(
+        out.text,
+        /UpdateSkaterStats player=0\n {4}if \(ported_career_menu_open = 1\) \{\n {8}if ! LevelIs Load_MainMenu \{\n {12}ported_career_menu_reopen\n {12}return\n {8}\}\n {4}\}\n {4}if LevelIs Load_MainMenu \{/,
+    );
+    assert.doesNotMatch(out.text.slice(out.text.indexOf("script other")), /ported_career_menu_open/);
 });

@@ -104,6 +104,9 @@ test("YOUR OPTIONS: RESET LEVEL GOALS before VIEW GAPS, for a career with a rewa
     );
     assert.ok(item > out.indexOf('text="GAME PROGRESS"') && item < out.indexOf('text="VIEW GAPS"'));
     assert.match(out, /pad_choose_script=ported_career_reset_goals_confirm/);
+    // (round T3CHEATS2: a career's own Reset Level Goals - its entry's reset_goals_script - runs, the menu closed first)
+    const confirm = out.slice(out.indexOf("script ported_career_reset_goals_confirm {"));
+    assert.ok(confirm.indexOf("exit_pause_menu") < confirm.indexOf("<reset_goals_script>\n"));
     const apply = out.slice(out.indexOf("script ported_career_reset_goals_apply {"));
     assert.ok(apply.indexOf("GetCurrentLevel") < apply.indexOf("if PortedCareer_ResetLevelGoals {"));
     assert.ok(apply.indexOf("if PortedCareer_ResetLevelGoals {") < apply.indexOf("really_change_level level=<level>"));

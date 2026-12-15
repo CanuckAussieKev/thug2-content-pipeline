@@ -165,6 +165,10 @@ export function addCareerProgress(text: string): string {
 // PROGRESS and VIEW GAPS. After a confirmation the level's goals are reset (PortedCareer_ResetLevelGoals: unbeaten,
 // their saved states dropped - the career's reward record, points, opened levels and stat points kept) and the level
 // loads again, its goals as on a first visit; won again, a goal gives its success but not its rewards.
+// (round T3CHEATS2) A career whose game had its own Reset Level Goals runs that instead - its entry's
+// reset_goals_script (the converter's: THPS3's game.qb ResetLevelGoals, in each career level's copy): no question, the
+// pause menu closed (its line's kill_menu), the game's own writes (its goals unset, its stat points and deck taken back,
+// its message), no reload.
 const RESET_GOALS_ANCHOR = '    add_roundbar_menu_item text="VIEW GAPS" ';
 const RESET_GOALS_ITEM =
     "    if Career_Has item=reset_goals {\n" +
@@ -173,6 +177,19 @@ const RESET_GOALS_ITEM =
 export const RESET_GOALS_SCRIPTS = String.raw`script ported_career_reset_goals_confirm {
     if ObjectExists id=current_menu_anchor {
         DestroyScreenElement id=current_menu_anchor
+    }
+    ported_career_active_index
+    if GotParam index {
+        if StructureContains structure=(ported_careers [<index>]) reset_goals_script {
+            reset_goals_script = ((ported_careers [<index>]).reset_goals_script)
+            exit_pause_menu
+            if ScriptExists <reset_goals_script> {
+                <reset_goals_script>
+            } else {
+                printf "ported career: the game's Reset Level Goals isn't in this level's scripts"
+            }
+            return
+        }
     }
     create_snazzy_dialog_box {
         title="Reset Level Goals"

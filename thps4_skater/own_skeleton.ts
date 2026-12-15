@@ -472,6 +472,7 @@ export function buildOwnSkater(
     thps4: string,
     thug2: string,
     proportionRows: readonly { file: string }[],
+    careerAnims: readonly string[] = [],
 ): OwnSkater {
     const data = findCaseless(thps4, "data");
     if (data === null) throw new FormatError(`${thps4}: no data folder`);
@@ -501,6 +502,13 @@ export function buildOwnSkater(
     // THPS4's own clips, as they are
     const allanims = new QbFile(fs.readFileSync(need("scripts", "allanims.qb")), "allanims.qb");
     const thps4Rows = referenceRows(allanims, "animload_human", SKATER_SETS);
+    // (round T4MINI2) and the clips of THPS4's other sets under the skater's reference the career's skater scripts play
+    // (careers\thps4.json skater_anims - its minigame states: College's tennis plays animload_Ped_TP's
+    // Ped_TP_SkaterIdle... on the skater, minigame_pong.qb), THPS4's own as the others
+    const wanted = new Set(careerAnims.map((a) => checksum(a)));
+    const inSets = new Set(thps4Rows.map((r) => checksum(r.desc)));
+    for (const row of referenceRows(allanims, "animload_human"))
+        if (wanted.has(checksum(row.desc)) && !inSets.has(checksum(row.desc))) thps4Rows.push(row);
     const root = animRoot(id);
     const loads: string[] = [];
     const thps4Unread: string[] = [];
