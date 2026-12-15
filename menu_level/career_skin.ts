@@ -53,6 +53,8 @@ export interface CareerSkin {
     screenLines?: number;
     fontFiles: Map<string, Buffer>; // name -> THUG2 .fnt.xbx
     sounds: Partial<Record<Role, SkinSound>>;
+    // (round CASSETTE) the sounds its exe's level select of 3D models plays itself (LEVEL_SELECT_EXE_SOUNDS), by role
+    levelSelectSounds?: Partial<Record<LevelSelectRole, SkinSound>>;
     soundFiles: Map<string, Buffer>; // file (as `file`) -> .snd
     report: string[];
 }
@@ -226,6 +228,21 @@ interface RoleExeSound {
 const ROLE_EXE_SOUNDS: Readonly<Record<string, Partial<Record<Role, RoleExeSound>>>> = {
     THPS3: { refuse: { sound: "bodysmackA", vol: 100, pitch: 100, at: "THPS3.exe 0x00447970" } },
 };
+// (round CASSETTE) The sounds THPS3.exe's cassette menu (Front::CassetteMenu, 0x00444180) plays itself, each at 100 / 100,
+// pitch 100: a move of the selection video13 (0x989CA707, its last play stopped first), a locked level chosen GUI_buzzer01
+// (0x37DCE0FE), a level chosen OllieMetalFuture (0x1424F7F7), Back RevertWood (0x1CEDD146). Their files are the
+// LoadSound of any of the game's scripts whose last part is the name (skater_sfx.qb's first; the shop's own,
+// jku_scripts.qb SkateShop_Startup, for video13 and GUI_buzzer01), written as the roles' sounds are.
+export const LEVEL_SELECT_ROLES = ["move_sound", "refuse_sound", "choose_sound", "back_sound"] as const;
+export type LevelSelectRole = (typeof LEVEL_SELECT_ROLES)[number];
+const LEVEL_SELECT_EXE_SOUNDS: Readonly<Record<string, Partial<Record<LevelSelectRole, RoleExeSound>>>> = {
+    THPS3: {
+        move_sound: { sound: "video13", vol: 100, pitch: 100, at: "THPS3.exe 0x004446F4" },
+        refuse_sound: { sound: "GUI_buzzer01", vol: 100, pitch: 100, at: "THPS3.exe 0x00444C1A" },
+        choose_sound: { sound: "OllieMetalFuture", vol: 100, pitch: 100, at: "THPS3.exe 0x00444C3C" },
+        back_sound: { sound: "RevertWood", vol: 100, pitch: 100, at: "THPS3.exe 0x00444D3D" },
+    },
+};
 // Where a game's sound files are under its data folder.
 const SOUND_ROOT: Readonly<Record<string, readonly string[]>> = {
     THPS3: ["data", "sounds"],
@@ -330,46 +347,97 @@ export function careerSkin(game: string, install: string | undefined): CareerSki
         } else if (exe !== undefined) {
             play = { sound: exe.sound, vol: exe.vol, pitch: exe.pitch };
         } else continue;
-        const load = loads.get(play.sound.toLowerCase());
-        const wav =
-            load === undefined
-                ? null
-                : findCaseless(
-                      install,
-                      ...SOUND_ROOT[g]!,
-                      ...load.path
-                          .split(/[\\/]/)
-                          .filter(Boolean)
-                          .map((p: string, i: number, all: string[]) => (i === all.length - 1 ? `${p}.wav` : p)),
-                  );
-        if (load === undefined || wav === null) {
-            skin.report.push(
-                `${g} menu skin: ${role}'s sound ${play.sound} isn't loaded by skater_sfx.qb or has no file - the house's`,
-            );
-            continue;
-        }
-        const out = `${prefix}\\menu\\${prefix}_${play.sound.toLowerCase()}`;
-        if (!skin.soundFiles.has(out)) {
+        const sound = skinSoundFile(skin, install, g, prefix, loads, play, role);
+        if (sound !== undefined) skin.sounds[role] = sound;
+    }
+    // (round CASSETTE) its level select's own sounds: any script's LoadSound of the name, skater_sfx.qb's first
+    const exeSounds = LEVEL_SELECT_EXE_SOUNDS[g];
+    if (exeSounds !== undefined) {
+        const all = new Map(loads);
+        const missing = () => Object.values(exeSounds).some((e) => !all.has(e.sound.toLowerCase()));
+        const folder = findCaseless(install, "data", "scripts");
+        for (const f of folder === null ? [] : fs.readdirSync(folder).sort()) {
+            if (!missing()) break;
+            if (!f.toLowerCase().endsWith(".qb")) continue;
+            let parsed: qb.QbFile;
             try {
-                const decoded = readWav(fs.readFileSync(wav), wav);
-                skin.soundFiles.set(out, writeSnd(decoded.samples, decoded.rate, decoded.looping));
-            } catch (e) {
-                skin.report.push(
-                    `${g} menu skin: ${wav} unreadable (${(e as Error).message}) - the house's for ${role}`,
-                );
-                continue;
+                parsed = new qb.QbFile(fs.readFileSync(path.join(folder!, f)), f);
+            } catch {
+                continue; // (a file our reader can't read holds none of them: reported if one stays missing)
             }
+            for (const [k, v] of loadSounds(parsed)) if (!all.has(k)) all.set(k, v);
         }
-        skin.sounds[role] = {
-            file: out,
-            vol: play.vol,
-            pitch: play.pitch,
-            load_vol: load.vol,
-            load_pitch: load.pitch,
-            source: path.relative(install, wav),
-        };
+        const levelSelect: Partial<Record<LevelSelectRole, SkinSound>> = {};
+        for (const role of LEVEL_SELECT_ROLES) {
+            const exe = exeSounds[role];
+            if (exe === undefined) continue;
+            const sound = skinSoundFile(skin, install, g, prefix, all, exe, role);
+            if (sound !== undefined) levelSelect[role] = sound;
+        }
+        skin.levelSelectSounds = levelSelect;
     }
     return skin;
+}
+
+// A sound of the skin: its LoadSound's file (`loads`, by name) made a .snd of its own name - sounds\<game>\menu\
+// <game>_<name> -, undefined (reported) when it has no file or can't be read.
+function skinSoundFile(
+    skin: CareerSkin,
+    install: string,
+    g: string,
+    prefix: string,
+    loads: ReadonlyMap<string, { path: string; vol: number; pitch: number }>,
+    play: { sound: string; vol: number; pitch: number },
+    role: string,
+): SkinSound | undefined {
+    const load = loads.get(play.sound.toLowerCase());
+    const wav =
+        load === undefined
+            ? null
+            : findCaseless(
+                  install,
+                  ...SOUND_ROOT[g]!,
+                  ...load.path
+                      .split(/[\\/]/)
+                      .filter(Boolean)
+                      .map((p: string, i: number, all: string[]) => (i === all.length - 1 ? `${p}.wav` : p)),
+              );
+    if (load === undefined || wav === null) {
+        skin.report.push(
+            `${g} menu skin: ${role}'s sound ${play.sound} isn't loaded by its scripts or has no file - the house's`,
+        );
+        return undefined;
+    }
+    const out = `${prefix}\\menu\\${prefix}_${play.sound.toLowerCase()}`;
+    if (!skin.soundFiles.has(out)) {
+        try {
+            const decoded = readWav(fs.readFileSync(wav), wav);
+            skin.soundFiles.set(out, writeSnd(decoded.samples, decoded.rate, decoded.looping));
+        } catch (e) {
+            skin.report.push(`${g} menu skin: ${wav} unreadable (${(e as Error).message}) - the house's for ${role}`);
+            return undefined;
+        }
+    }
+    return {
+        file: out,
+        vol: play.vol,
+        pitch: play.pitch,
+        load_vol: load.vol,
+        load_pitch: load.pitch,
+        source: path.relative(install, wav),
+    };
+}
+
+// (round CASSETTE) The level select's sounds as the career entry's level_models takes them: ` <role>={file=... load_vol=
+// load_pitch=}` each.
+export function levelSelectSoundsEntry(skin: CareerSkin | undefined): string {
+    const sounds = skin?.levelSelectSounds ?? {};
+    return LEVEL_SELECT_ROLES.filter((r) => sounds[r] !== undefined)
+        .map((r) => {
+            const s = sounds[r]!;
+            return ` ${r}={file=${quoted(s.file)} load_vol=${num(s.load_vol)} load_pitch=${num(s.load_pitch)}}`;
+        })
+        .join("");
 }
 
 // The skin's files into the overlay; the number written.

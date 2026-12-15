@@ -44,7 +44,9 @@ import {
     careerFrontEndLevel,
     careerMenuRows,
     frontEndScreens,
+    type LevelSelectModels,
     type LevelSelectTv,
+    levelSelectModels,
     levelSelectTvs,
     RUNS as MENU_RUNS,
     type MenuRow,
@@ -68,7 +70,7 @@ import {
 import { type CareerMovies, careerMovies, MOVIES_SCRIPTS } from "./career_movies.ts";
 import { addCompetitionEnd, pauseEntryText } from "./career_pause.ts";
 import { careerPhysics, ENGINE_DIFFERENCES, type PhysicsProfile, statIndexOf } from "./career_physics.ts";
-import { type CareerSkin, skinEntry } from "./career_skin.ts";
+import { type CareerSkin, levelSelectSoundsEntry, skinEntry } from "./career_skin.ts";
 import {
     buildTrickSet,
     CAS_SKATER_IDLE,
@@ -841,8 +843,21 @@ const careerFrontEndOf = new WeakMap<Career, string>();
 // (career_front_end.ts)
 const careerFrontEnd = new WeakMap<Career, FrontEndLayer>();
 // (round CAREERFE2) A level's pictures on its career's front-end TV (its game's level select's): ` tv=<..> tv_locked=<..>`
-const levelTvText = (tv: LevelSelectTv | undefined): string =>
-    tv === undefined ? "" : ` tv=${tv.tv} tv_locked=${tv.tvLocked}`;
+// (round CASSETTE: and ` model=<..>` - its level select's 3D model, a career with level_models)
+const levelTvText = (tv: LevelSelectTv | undefined, models: boolean): string =>
+    tv === undefined
+        ? ""
+        : ` tv=${tv.tv} tv_locked=${tv.tvLocked}${models && tv.model !== undefined ? ` model=${tv.model}` : ""}`;
+// (round CASSETTE) each career's level select of 3D models (career_menu.ts levelSelectModels): the career entry's
+// ` level_models={...}` - its source menu's look, the front-end level's near plane, the sounds its exe played
+const careerLevelModels = new WeakMap<Career, LevelSelectModels>();
+function levelModelsText(career: Career): string {
+    const models = careerLevelModels.get(career);
+    if (models === undefined) return "";
+    const look = models.look.map(([k, v]) => ` ${k}=${typeof v === "number" ? String(v) : v}`).join("");
+    const near = models.near === undefined ? "" : ` near=${models.near}`;
+    return ` level_models={${look}${near}${levelSelectSoundsEntry(careerSkins.get(career))}}`;
+}
 // (round CAREERFE2) each career's levels' pictures on its front end's TV (career_menu.ts levelSelectTvs), by level
 const careerLevelTv = new WeakMap<Career, Map<string, LevelSelectTv>>();
 const sourceWeights = (game: string): boolean => qb.RANDOM_WEIGHTS[game.toLowerCase() as qb.QbGame] ?? false;
@@ -891,6 +906,9 @@ function frontEndExtras(
         if (level !== undefined) byLevel.set(level.level, tv);
     }
     if (byLevel.size) careerLevelTv.set(career, byLevel);
+    const models = levelSelectModels(career.game, scripts);
+    if (models !== undefined && [...byLevel.values()].some((t) => t.model !== undefined))
+        careerLevelModels.set(career, models);
     const anims = casAnimScripts(scripts, sourceWeights(career.game));
     const start = frontEndStart(source);
     return {
@@ -1496,7 +1514,7 @@ export function careersGlobal(careers: readonly Career[]): string {
                 level.start_goal !== undefined ? ` start_goal=${level.start_goal}` : "",
                 level.competition ? " competition=1" : "",
                 levelScreenText(level),
-                levelTvText(careerLevelTv.get(career)?.get(level.level)),
+                levelTvText(careerLevelTv.get(career)?.get(level.level), careerLevelModels.has(career)),
             ].join("");
             lines.push(
                 `        {level=${quoted(level.level)} load_script=${level.load_script} title=${quoted(level.title)} ` +
@@ -1509,7 +1527,9 @@ export function careersGlobal(careers: readonly Career[]): string {
                     `${unlockText(level.unlock)} goals=[${level.goals.join(" ")}]${extra}}`,
             );
         }
-        lines.push(`    ]${pauseLists}${resetGoals}${movies}${skin}${shopText(career.shop)}}`);
+        lines.push(
+            `    ]${pauseLists}${resetGoals}${movies}${skin}${levelModelsText(career)}${shopText(career.shop)}}`,
+        );
     }
     lines.push("]");
     // (the level's start goal while its level is up: activated again by classic's retry - ported_career_retry)
@@ -1606,9 +1626,10 @@ const MENU_RUN_TESTS = [...MENU_RUNS]
         // its game's saved skaters, cas_files)
         // (round T3CHEATS: cheats - a career with its game's cheats, career_cheats.ts)
         // (round T3CHEATS3: movies - a career with its game's movies screen, career_movies.ts)
-        a === "practice" || a === "load" || a === "cheats" || a === "movies"
+        // (round CASSETTE: levels - a career whose level select is its game's 3D models, level_models)
+        a === "practice" || a === "load" || a === "cheats" || a === "movies" || a === "levels"
             ? `            if ChecksumEquals a=<action> b=${a} {\n                ported_career_index career=<career>\n` +
-              `                if StructureContains structure=(ported_careers [<index>]) ${a === "load" ? "cas_files" : a === "movies" ? "movies_menu" : a} {\n` +
+              `                if StructureContains structure=(ported_careers [<index>]) ${a === "load" ? "cas_files" : a === "movies" ? "movies_menu" : a === "levels" ? "level_models" : a} {\n` +
               `                    runs = 1\n                }\n            }\n`
             : `            if ChecksumEquals a=<action> b=${a} {\n                runs = 1\n            }\n`,
     )
@@ -2058,15 +2079,25 @@ script newfe_ported_career_menu {
     title = (ported_careers [<index>].title)
     levels = (ported_careers [<index>].levels)
     make_new_roundbar_menu title=<title> pos=(130.0, 100.0) spacing=6 pad_back_script=generic_menu_pad_back pad_back_params={callback=<back>} vmenu_id=newfe_ported_career_vmenu
-    GetArraySize <levels>
-    num_levels = <array_size>
-    l = 0
-    while {
-        level_info = (<levels> [<l>])
-        ported_career_level_item career=<career> back=<back> levels=<levels> <level_info>
-        l = (<l> + 1)
-    } repeat <num_levels>
-    ported_career_cash_levels career=<career> back=<back> levels=<levels>
+    // (round CASSETTE: in its front end, a career whose level select is its game's 3D models - level_models, THPS3's
+    // cassettes - has its Play Level row open them instead: ported_career_models_menu)
+    list_levels = 1
+    if (<in_front_end> = 1) {
+        if StructureContains structure=(ported_careers [<index>]) level_models {
+            list_levels = 0
+        }
+    }
+    if (<list_levels> = 1) {
+        GetArraySize <levels>
+        num_levels = <array_size>
+        l = 0
+        while {
+            level_info = (<levels> [<l>])
+            ported_career_level_item career=<career> back=<back> levels=<levels> <level_info>
+            l = (<l> + 1)
+        } repeat <num_levels>
+        ported_career_cash_levels career=<career> back=<back> levels=<levels>
+    }
     if (<in_front_end> = 1) {
         if StructureContains structure=(ported_careers [<index>]) menu {
             ported_career_menu_rows career=<career> back=<back> rows=(ported_careers [<index>].menu)
@@ -2177,6 +2208,11 @@ script ported_career_menu_row {
             }
         }
         ported_career_play level=<practice>
+        return
+    }
+    // (round CASSETTE: Play Level - its game's level select of 3D models, the camera gone to its place first)
+    if ChecksumEquals a=<action> b=levels {
+        ported_career_models_menu career=<career>
         return
     }
     // (round T3LOAD: Load Skater - its game's saved skaters, as THPS3's CareerMenuLoadCAS listed them)
@@ -2598,6 +2634,101 @@ script ported_career_unlock {
         PortedCareer_SetFlag flag=<flag>
     }
     newfe_ported_career_menu career=<career> back=<back>
+}
+// (round CASSETTE) A career's level select of 3D models (its entry's level_models - THPS3's cassette menu): the models
+// made at their node (FrontEndModels_Open - the engine's game/skate/front_end_models.h), the screen's pad handlers on a
+// container of its own (the new front end draws the source screen's panel over it, reading the engine's models), the
+// models flown out once the camera holds at its place (THPS3's WaitThenEnableCassettes: SkaterCamAnimHeld, then
+// MAKECASSETTESFANOUT); Left / Right the selection, Choose the level (a locked one refused), Back flown in and the
+// career's menu again (LevelSelectBackOut - front_end_place screen=menu from=levels).
+script ported_career_models_menu {
+    if ! FrontEndModels_Open career=<career> {
+        ported_career_menu_reopen
+        return
+    }
+    if ObjectExists id=current_menu_anchor {
+        DestroyScreenElement id=current_menu_anchor
+    }
+    SetScreenElementLock id=root_window off
+    CreateScreenElement {
+        type=ContainerElement
+        parent=root_window
+        id=ported_career_models_screen
+        just=[top left]
+        event_handlers=[
+            {pad_left ported_career_models_step params={dir=-1}}
+            {pad_right ported_career_models_step params={dir=1}}
+            {pad_choose ported_career_models_choose}
+            {pad_back ported_career_models_back}
+        ]
+    }
+    AssignAlias id=ported_career_models_screen alias=current_menu_anchor
+    FireEvent type=focus target=ported_career_models_screen
+    ported_career_models_tv
+    KillSpawnedScript name=ported_career_models_fan_out
+    SpawnScript ported_career_models_fan_out
+}
+script ported_career_models_fan_out {
+    while {
+        if SkaterCamAnimHeld {
+            break
+        }
+        if SkaterCamAnimFinished {
+            break
+        }
+        wait 1 gameframe
+    } repeat
+    if ObjectExists id=ported_career_models_screen {
+        FrontEndModels_FanOut
+    }
+}
+script ported_career_models_tv {
+    if FrontEndModels_Selected {
+        front_end_level_tv <...>
+    }
+}
+script ported_career_models_step {
+    if FrontEndModels_Step dir=<dir> {
+        ported_career_models_tv
+    }
+}
+script ported_career_models_choose {
+    if ! FrontEndModels_Ready {
+        return
+    }
+    FrontEndModels_Selected
+    if (<open> = 1) {
+        FrontEndModels_Sound choose_sound
+        FrontEndModels_Close
+        if ObjectExists id=ported_career_models_screen {
+            DestroyScreenElement id=ported_career_models_screen
+        }
+        change ported_career_menu_open=0
+        ported_career_play level=<level>
+    } else {
+        FrontEndModels_Sound refuse_sound
+    }
+}
+script ported_career_models_back {
+    if ! FrontEndModels_Ready {
+        return
+    }
+    FrontEndModels_Sound back_sound
+    FrontEndModels_FanIn
+    if ObjectExists id=ported_career_models_screen {
+        DestroyScreenElement id=ported_career_models_screen
+    }
+    SpawnScript ported_career_models_gone
+}
+script ported_career_models_gone {
+    while {
+        if ! FrontEndModels_Moving {
+            break
+        }
+        wait 1 gameframe
+    } repeat
+    FrontEndModels_Close
+    ported_career_menu_reopen
 }
 script ported_career_play {
     SpawnScript level_select_change_level params={level=<level>}

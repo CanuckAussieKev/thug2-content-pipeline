@@ -59,6 +59,7 @@ export const RUNS: ReadonlySet<MenuAction> = new Set<MenuAction>([
     "load", // (round T3LOAD) THPS3's Load Skater: a career with its game's saved skaters (its cas_files)
     "cheats", // (round T3CHEATS) THPS3's Options > Cheats: a career with its game's cheats (its cheats, career_cheats.ts)
     "movies", // (round T3CHEATS3) THPS3's Options > movies: a career with its game's movies screen (career_movies.ts)
+    "levels", // (round CASSETTE) THPS3's Play Level: a career whose level select is its game's 3D models (level_models)
 ]);
 // What keeps a row the port doesn't run from running (the report and the record): its source screen not ported yet.
 export const NOT_RUN_WHY: Readonly<Partial<Record<MenuAction, string>>> = {
@@ -310,6 +311,9 @@ export interface LevelSelectTv {
     level: string; // its game's load script (Load_Foun)
     tv: string;
     tvLocked: string;
+    // (round CASSETTE) the cassette's model - its ModelName, a clump of the shop's (SkateShop.DFF; a sector of the
+    // converted shop of that name)
+    model?: string;
 }
 // The TV's idle picture the cassette menu hides while a cassette is shown (THPS3.exe 0x00443B20: the string at
 // 0x005BE77C, "ss_go_TV_THPScreen"; mainmenu.qb InitTVScreensVisibility shows it again).
@@ -328,9 +332,84 @@ export function levelSelectTvs(game: string, scripts: string): LevelSelectTv[] {
         const params = handler instanceof Struct ? handler.get("params") : undefined;
         const level = params instanceof Struct ? nameOf(params.get("level"), names) : undefined;
         if (tv === undefined || tvLocked === undefined || level === undefined) continue; // (the park editor's)
-        out.push({ level, tv, tvLocked });
+        const model = nameOf(s.get("ModelName"), names);
+        out.push({ level, tv, tvLocked, ...(model === undefined ? {} : { model }) });
     }
     return out;
+}
+
+// (round CASSETTE) THPS3's level select flies its cassettes (each element's ModelName) out of the shop's TV and back:
+// mainmenu.qb's `createmenu {type=cassettemenu id=cassette_menu ... AppearanceParams=CassetteMenuParams}`, the global
+// `CassetteMenuParams = {...}` of the same file holding what THPS3.exe's cassette menu reads (Front::CassetteMenu
+// 0x00444180 - the source node, the frames and pauses of the fan out / in and of a move sideways, the number shown, their
+// spacing and screen row, the depths past the near plane of the others and the selected one; NumFramesToFlip and Big*
+// it never reads). The depths are past the camera's near plane (THPS3.exe 0x00485910): the one the front-end level's
+// load script sets (levels.qb Load_SkateShop: `SetClippingDistances near=12`) - `near`.
+export interface LevelSelectModels {
+    look: [string, string | number][]; // (names as their text, numbers as they are)
+    near?: number;
+}
+export const THPS3_MODEL_MENU = "cassettemenu";
+export const THPS3_MODEL_LOOK_KEYS = [
+    "SourceNodeName",
+    "NumFramesToFanOut",
+    "FanOutPause",
+    "NumFramesToFanIn",
+    "FanInPause",
+    "NumVisible",
+    "XSeparation",
+    "NumFramesToMoveSideways",
+    "YCoord",
+    "UnselectedZ",
+    "SelectedZ",
+] as const;
+export const THPS3_LEVELS_QB = "levels.qb";
+export function levelSelectModels(game: string, scripts: string): LevelSelectModels | undefined {
+    if (game.toUpperCase() !== "THPS3" || !fs.existsSync(scripts)) return undefined;
+    const file = findCaseless(scripts, THPS3_MENU_QB);
+    if (file === null) return undefined;
+    const { toks, names } = fileTokens(fs.readFileSync(file), false);
+    const menu = structsWith(toks, "type", THPS3_MODEL_MENU)[0];
+    const global = nameOf(menu?.get("AppearanceParams"), names);
+    if (global === undefined) return undefined;
+    const key = qb.checksum(global);
+    const at = toks.findIndex(
+        (x, i) => x.t === 0x16 && u32(x.p) === key && toks[i + 1]?.t === 0x07 && toks[i + 2]?.t === 0x03,
+    );
+    if (at < 0) return undefined;
+    const [params] = readValue(toks, at + 2);
+    if (!(params instanceof Struct)) return undefined;
+    const look: [string, string | number][] = [];
+    for (const k of THPS3_MODEL_LOOK_KEYS) {
+        const v = params.get(k);
+        if (typeof v === "number") look.push([k, v]);
+        else if (v instanceof Name) look.push([k, nameOf(v, names)!]);
+    }
+    const near = frontEndNearPlane(game, scripts);
+    return { look, ...(near === undefined ? {} : { near }) };
+}
+// The near plane the front-end level's load script sets: its first `SetClippingDistances near=<n>` (either branch of
+// THPS3's `if ClipPlaneEnabled`: both 12).
+function frontEndNearPlane(game: string, scripts: string): number | undefined {
+    const level = careerFrontEndLevel(game, scripts);
+    const file = level === undefined ? null : findCaseless(scripts, THPS3_LEVELS_QB);
+    if (level === undefined || file === null) return undefined;
+    const { toks } = fileTokens(fs.readFileSync(file), false);
+    const script = qb.checksum(level);
+    const at = toks.findIndex((x, i) => x.t === 0x23 && toks[i + 1]?.t === 0x16 && u32(toks[i + 1]!.p) === script);
+    if (at < 0) return undefined;
+    const command = qb.checksum("SetClippingDistances");
+    const near = qb.checksum("near");
+    for (let i = at + 2; i + 3 < toks.length && toks[i]!.t !== 0x24; i++) {
+        if (toks[i]!.t !== 0x16 || u32(toks[i]!.p) !== command) continue;
+        for (let j = i + 1; j + 2 < toks.length && j < i + 12; j++) {
+            if (toks[j]!.t !== 0x16 || u32(toks[j]!.p) !== near || toks[j + 1]!.t !== 0x07) continue;
+            const v = toks[j + 2]!;
+            if (v.t === 0x17) return v.p.readInt32LE(0);
+            if (v.t === 0x1a) return v.p.readFloatLE(0);
+        }
+    }
+    return undefined;
 }
 
 // --- THPS4 ---------------------------------------------------------------------------------------------------------
@@ -411,7 +490,12 @@ export function careerMenuRows(game: string, scripts: string): MenuRow[] | undef
     if (reader === undefined || !fs.existsSync(scripts)) return undefined;
     const file = findCaseless(scripts, reader.file);
     if (file === null) return undefined;
-    const rows = reader.read(fs.readFileSync(file)).filter((r) => r.action !== "levels" && r.action !== "back");
+    // (round CASSETTE: but a career whose level select is its game's 3D models keeps its Play Level row - the models'
+    // screen, levelSelectModels)
+    const models = levelSelectModels(game, scripts) !== undefined;
+    const rows = reader
+        .read(fs.readFileSync(file))
+        .filter((r) => (models || r.action !== "levels") && r.action !== "back");
     // (round T3CHEATS) THPS3's Options rows that are the career's (THPS3_OPTION_LINKS)
     const options = game.toUpperCase() === "THPS3" ? findCaseless(scripts, THPS3_OPTIONS_QB) : null;
     if (options !== null)
