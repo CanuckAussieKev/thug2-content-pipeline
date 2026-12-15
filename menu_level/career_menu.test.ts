@@ -91,8 +91,15 @@ test("CAREERUI2: the skater select's Back goes to the career's while a career sc
         "script select_skater_menu_add_hmenu_items {\n        if ! GetGlobalFlag flag=(<unlock_flag> + 0) {\n        }\n}\n",
         // (round T3LOAD: the select's Load Skater, which addSkaterSelectLoad requires once)
         "script ss_overwrite_warning {\n    x\n}\n",
+        // (round CAREERFE: the select's choice - in a level, the choice applied, then back to the game)
+        "script select_skater_hmenu_choose {\n    if LevelIs Load_MainMenu {\n        launch_ss_menu\n    } else {\n" +
+            "        load_pro_skater\n        exit_pause_menu\n    }\n}\n",
     ].join("");
     const out = addCareerMenuReturnSkateshop(shop);
+    assert.match(
+        out,
+        /load_pro_skater\n {8}if \(ported_career_menu_open = 1\) \{\n {12}ported_career_menu_reopen\n {8}\} else \{\n {12}exit_pause_menu\n {8}\}\n/,
+    );
     assert.match(
         out,
         /script select_skater_menu_back \{\n {4}if \(ported_career_menu_open = 1\) \{\n {8}callback = ported_career_select_back\n/,

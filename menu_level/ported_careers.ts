@@ -3048,6 +3048,12 @@ script ported_career_level_allowed {
                 return allowed=1
             }
         }
+        // (round CAREERFE: its front-end level - THPS3's skate shop, which no Practice names)
+        if StructureContains structure=(ported_careers [<index>]) front_end {
+            if ((ported_careers [<index>].front_end) = <level>) {
+                return allowed=1
+            }
+        }
     }
     ported_career_level load_script=<level>
     if GotParam level_info {
@@ -3100,7 +3106,8 @@ export function addToLevels(text: string, careers: readonly Career[]): string {
     if (qbAt.length !== 1) exitWith("Levels.qb: load_level's `preselect_random_parts` not found once");
     text = text.slice(0, qbAt[0]!.index) + QB_DISPATCH + text.slice(qbAt[0]!.index);
     text = replaceFirst(text, GOALS_ANCHOR, GOALS_DISPATCH + GOALS_ANCHOR);
-    text = withFrontEndMenus(text, new Set(careers.flatMap((c) => careerPractice.get(c) ?? [])));
+    // (round CAREERFE: every career's front-end level - THPS3's skate shop too, which is no practice level)
+    text = withFrontEndMenus(text, new Set(careers.flatMap((c) => careerFrontEndOf.get(c) ?? [])));
     // (round CAREERMOVES: each career's trick set and its scripts)
     const sets =
         careers.map((c) => careerTricks.get(c)?.ns ?? "").join("\n") +
@@ -4016,6 +4023,10 @@ export function addCareerMenuReturnSkateshop(text: string): string {
     text = insertAfterOnce(text, LAUNCH_SS_ANCHOR, LAUNCH_SS_RETURN, "skateshop.qb");
     text = addSkaterSelectLoad(text);
     text = insertAfterOnce(text, SELECT_BACK_ANCHOR, SELECT_BACK_RETURN, "skateshop.qb");
+    // (round CAREERFE: the skater select's choice in a career's front-end level back to its menu - addCareerScreenExits)
+    const exits = addCareerScreenExits(text);
+    if (exits.count === 0) exitWith("skateshop.qb: no exit_pause_menu after a LevelIs Load_MainMenu test found");
+    text = exits.text;
     text = replaceOnce(text, SKATER_LOCK, SKATER_LOCK_CAREER, "skateshop.qb");
     const register = text.indexOf("\n__register_checksums__");
     const at = register >= 0 ? register + 1 : text.length;
@@ -4049,6 +4060,43 @@ export function addCareerScreenReturns(text: string): { text: string; count: num
     for (const { start, indent } of at.reverse())
         text = text.slice(0, start) + careerMenuReturn(indent) + text.slice(start);
     return { text, count: at.length };
+}
+// (round CAREERFE) A screen whose way out of THUG2's front end applies the choice first - the skater select's (skateshop.qb
+// select_skater_hmenu_choose: outside Load_MainMenu the pause menu's skater select, its else branch loads the skater
+// chosen, then exit_pause_menu) - goes back to the game at its end. A career's menu in its game's front-end level (no
+// Load_MainMenu) opened it: the choice applied, then the career's menu again, as THPS4's skater select in its skate shop
+// went back to its menu. By rule: in each front-end test going back to the front end's menu (launch_ss_menu), its else
+// branch's exit_pause_menu goes back to the career's menu while a career's menu opened the screen.
+const careerMenuExit = (i: string): string =>
+    `${i}if (ported_career_menu_open = 1) {\n${i}    ported_career_menu_reopen\n${i}} else {\n` +
+    `${i}    exit_pause_menu\n${i}}\n`;
+export function addCareerScreenExits(text: string): { text: string; count: number } {
+    const edits: { start: number; end: number; indent: string }[] = [];
+    const closeOf = (open: number): number => {
+        let depth = 0;
+        let end = open;
+        for (; end < text.length; end++) {
+            if (text[end] === "{") depth++;
+            else if (text[end] === "}" && --depth === 0) break;
+        }
+        return end;
+    };
+    for (const m of text.matchAll(FRONT_END_TEST)) {
+        const open = m.index + m[0].lastIndexOf("{");
+        const end = closeOf(open);
+        if (!/^ *launch_ss_menu\b/m.test(text.slice(open, end))) continue;
+        const after = /^\} else \{ ?\n/.exec(text.slice(end));
+        if (after === null) continue;
+        const elseOpen = end + after[0].lastIndexOf("{");
+        const elseEnd = closeOf(elseOpen);
+        const exitLine = /^( *)exit_pause_menu ?\n/gm;
+        const body = text.slice(elseOpen, elseEnd);
+        for (const x of body.matchAll(exitLine))
+            edits.push({ start: elseOpen + x.index, end: elseOpen + x.index + x[0].length, indent: x[1]! });
+    }
+    for (const { start, end, indent } of edits.reverse())
+        text = text.slice(0, start) + careerMenuExit(indent) + text.slice(end);
+    return { text, count: edits.length };
 }
 // The same, where the file must have at least one (a screen a career's menu opens).
 export function addCareerScreenReturnsIn(text: string, file: string): string {
