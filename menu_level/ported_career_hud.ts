@@ -465,14 +465,14 @@ export function commandStructs(data: Buffer, script: string, command: string): q
 }
 
 // A text drawer of THPS3's frontend.qb by name: its font file, scale, colour, spacing and shadow offset.
-interface Drawer {
+export interface Drawer {
     font: string;
     scale: number;
     rgba: number[];
     spacing: number;
     shadow: [number, number]; // shadow_off: across, down (0 0: none)
 }
-function drawersOf(frontend: Buffer): Map<number, Drawer> {
+export function drawersOf(frontend: Buffer): Map<number, Drawer> {
     const out = new Map<number, Drawer>();
     for (const s of commandStructs(frontend, "Create_Front_End_Props", "setproperty")) {
         const name = s.get("name");

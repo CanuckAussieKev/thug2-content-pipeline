@@ -45,7 +45,17 @@ export const FRONT_END_HOOKS = {
     casPlace: "front_end_cas_place",
     // the career's screens' place (ported_careers.ts: the menu, each row's screen) - THUG2's none
     place: "front_end_place",
+    // (round CAREERFE2) the level selected in the career's level list shown on the front end's TV (ported_careers.ts) -
+    // THUG2's none
+    levelTv: "front_end_level_tv",
+    // (round CAREERFE2) mainmenu_cas.qb edit_skater_exit_sub_menu: a part's menu left (its camera back) - THUG2's none
+    casExit: "front_end_cas_exit",
+    // (round COMBINEDFE, port decision D-97) skateshop.qb create_select_skater_menu: THUG2's own logo sprite on its skater
+    // select (texture=thug_2) - a career's screens show only its game's pictures: the career's none
+    selectLogo: "front_end_select_logo",
 } as const;
+// (port decision D-97) THUG2's logo picture its skater select draws
+export const THUG2_SELECT_LOGO = "thug_2";
 // THUG2's scripts the career's lends in whole: its Create-a-Skater camera and its spinning main menu's geometry.
 export const CAS_CAMERA = "cas_setup_rotating_camera";
 export const SPIN_MENU_VISIBLE = "spin_menu_visible";
@@ -71,10 +81,12 @@ export function selectHandler(source: SourceScripts): string | undefined {
 }
 // THUG2's names for its screens' cameras (cas_setup_rotating_camera's cam_anim): skateshop.qb create_ss_menu
 // `cas_setup_rotating_camera cam_anim=careerCam` (its career menu), create_select_skater_menu `cam_anim = selectSkater`
-// (its skater select).
-export const THUG2_SCREEN_CAMERAS: Readonly<Record<string, "menu" | "skater">> = {
+// (its skater select). (round CAREERFE2) And `cam_anim=Deck`, its Deck page's - the board screen's (a career's Change
+// Board is its Create-a-Skater's Deck page: ported_careers.ts ported_career_board_open).
+export const THUG2_SCREEN_CAMERAS: Readonly<Record<string, "menu" | "skater" | "board">> = {
     careerCam: "menu",
     selectSkater: "skater",
+    Deck: "board",
 };
 
 // A screen's place in its game: the node its skater is put at and the camera clip played (undefined: none).
@@ -83,6 +95,8 @@ export interface ScreenPlace {
     nodeFlags: string[];
     clip?: string;
     clipFlags: string[];
+    goto?: string; // (round CAREERFE2) the script the screen sends the skater to (MakeSkaterGoto)
+    shows?: string[]; // (round CAREERFE2) its Visible / Invisible statements, NeverScript text
 }
 
 type Tok = [number, Buffer];
@@ -150,34 +164,154 @@ export function readSourceScripts(folder: string, weights: boolean): SourceScrip
 
 // A screen script's place: its first statement putting the skater at a named node (`[skater:]Obj_MoveToNode
 // name=<node> <flags>`) and its first playing a named camera clip (`PlaySkaterCamAnim name=<clip> <flags>`).
+// (round CAREERFE2) And its first sending the skater to a script (`MakeSkaterGoto <script>` - the first player's skater:
+// skater=0 or none named; THPS3's Player1ToBoardshop `MakeSkaterGoto MoveToCounter skater=0`) and every statement
+// showing or hiding objects of the level (`Visible` / `Invisible name= | prefix=` - THPS3's InitTVScreensVisibility),
+// in order. A statement in a branch of `if CurrentSkaterProfileIs <n>` counts only in the branch the first player's
+// profile takes (n = 0: the if, else the else) - the port's career has one skater, its game's player 1 (THPS3's
+// screens played Cam_..._02 clips for player 2's profile).
 export function screenPlace(lines: readonly Tok[][] | undefined, names: ReadonlyMap<number, string>): ScreenPlace {
     const out: ScreenPlace = { nodeFlags: [], clipFlags: [] };
-    const move = qb.checksum("Obj_MoveToNode");
-    const play = qb.checksum("PlaySkaterCamAnim");
-    const nameKey = qb.checksum("name");
+    walkPlace(lines, names, out, () => undefined);
+    return out;
+}
+
+const MOVE_TO = qb.checksum("Obj_MoveToNode");
+const PLAY = qb.checksum("PlaySkaterCamAnim");
+const GOTO = qb.checksum("MakeSkaterGoto");
+// (round CAREERFE2) its statements showing or hiding the level's objects; (round COMBINEDFE, port decision D-96) and
+// THPS3's skater rotation switches - its career menu's camera script turns it on (MainMenuToPlayer1CamAnim), its level
+// select's and board shop's off (the engine's front_end_rotation.cpp) - kept in order with them
+const SHOW = new Map(
+    ["Visible", "Invisible", "EnableSkaterRotation", "DisableSkaterRotation", "ResetSkaterRotation"].map(
+        (n) => [qb.checksum(n), n] as const,
+    ),
+);
+const PROFILE_IS = qb.checksum("CurrentSkaterProfileIs");
+const NAME_KEY = qb.checksum("name");
+const SKATER_KEY = qb.checksum("skater");
+// (the first player's profile - the port's one skater)
+const FIRST_PROFILE = 0;
+
+// A value token as NeverScript text (a name, a string, a number); undefined for anything else.
+function valueText(tok: Tok | undefined, names: ReadonlyMap<number, string>): string | undefined {
+    if (tok === undefined) return undefined;
+    const [t, p] = tok;
+    if (t === 0x16) return names.get(u32(p)) ?? `#"0x${u32(p).toString(16)}"`;
+    if (t === 0x1b || t === 0x1c) return JSON.stringify(qb.rstripNul(p).toString("latin1"));
+    if (t === 0x17) return String(p.readInt32LE(0));
+    return undefined;
+}
+
+// The place of a script's statements, in order, into `out` (its first node, clip and goto; every show); `call` is
+// given each statement that is a call of a script by its name (round CAREERFE2: the called script's place, merged).
+function walkPlace(
+    lines: readonly Tok[][] | undefined,
+    names: ReadonlyMap<number, string>,
+    out: ScreenPlace,
+    call: (script: number) => void,
+): void {
     const text = (k: number): string => names.get(k) ?? `#"0x${k.toString(16)}"`;
+    // the open ifs: whether each skips its if branch / its else branch (the first player's profile)
+    const ifs: { skipIf: boolean; skipElse: boolean; inElse: boolean }[] = [];
+    const skipped = (): boolean => ifs.some((f) => (f.inElse ? f.skipElse : f.skipIf));
     for (const line of lines ?? []) {
-        const at = line.findIndex(([t, p]) => t === 0x16 && (u32(p) === move || u32(p) === play));
-        if (at < 0) continue;
+        const head = line[0]?.[0];
+        if (head === 0x25) {
+            // if [CurrentSkaterProfileIs <n>]
+            const profile =
+                line[1]?.[0] === 0x16 && u32(line[1][1]) === PROFILE_IS && line[2]?.[0] === 0x17
+                    ? line[2][1].readInt32LE(0)
+                    : undefined;
+            ifs.push({
+                skipIf: profile !== undefined && profile !== FIRST_PROFILE,
+                skipElse: profile !== undefined && profile === FIRST_PROFILE,
+                inElse: false,
+            });
+            continue;
+        }
+        if (head === 0x26) {
+            const f = ifs.at(-1);
+            if (f !== undefined) f.inElse = true;
+            continue;
+        }
+        if (head === 0x28) {
+            ifs.pop();
+            continue;
+        }
+        if (skipped()) continue;
+        const at = line.findIndex(([t, p]) => t === 0x16 && (u32(p) === MOVE_TO || u32(p) === PLAY || u32(p) === GOTO));
+        const showAt = line.findIndex(([t, p]) => t === 0x16 && SHOW.has(u32(p)));
+        if (showAt === 0) {
+            const args: string[] = [];
+            for (let i = 1; i < line.length; i++) {
+                const [t, p] = line[i]!;
+                if (t === 0x16 && line[i + 1]?.[0] === 0x07) {
+                    const v = valueText(line[i + 2], names);
+                    if (v !== undefined) args.push(`${text(u32(p))}=${v}`);
+                    i += 2;
+                } else if (t === 0x16) args.push(text(u32(p)));
+            }
+            out.shows = [...(out.shows ?? []), `${SHOW.get(u32(line[0]![1]))} ${args.join(" ")}`.trim()];
+            continue;
+        }
+        if (at < 0) {
+            // a call of a script by its name (not an assignment, not an object's command)
+            const [t, p] = line[0] ?? [0, Buffer.alloc(0)];
+            if (t === 0x16 && line[1]?.[0] !== 0x07 && line[1]?.[0] !== 0x42) call(u32(p));
+            continue;
+        }
         const command = u32(line[at]![1]);
         let target: string | undefined;
+        let bare: string | undefined;
+        let skater = FIRST_PROFILE;
         const flags: string[] = [];
         for (let i = at + 1; i < line.length; i++) {
             const [t, p] = line[i]!;
             if (t === 0x16 && line[i + 1]?.[0] === 0x07) {
-                if (u32(p) === nameKey && line[i + 2]?.[0] === 0x16) target = text(u32(line[i + 2]![1]));
+                const value = line[i + 2];
+                if (u32(p) === NAME_KEY && value?.[0] === 0x16) target = text(u32(value[1]));
+                // (round CAREERFE: a clip named by a string - THPS3's `PlaySkaterCamAnim skater=0 name="Cam_MainMenu01"`)
+                else if (u32(p) === NAME_KEY && (value?.[0] === 0x1b || value?.[0] === 0x1c))
+                    target = qb.rstripNul(value[1]).toString("latin1");
+                else if (u32(p) === SKATER_KEY && value?.[0] === 0x17) skater = value[1].readInt32LE(0);
                 i += 2;
-            } else if (t === 0x16) flags.push(text(u32(p)));
+            } else if (t === 0x16) {
+                flags.push(text(u32(p)));
+                bare ??= text(u32(p));
+            }
+        }
+        if (command === GOTO) {
+            // MakeSkaterGoto <script> [skater=<n>] - the first player's skater's
+            if (skater === FIRST_PROFILE && bare !== undefined && out.goto === undefined) out.goto = bare;
+            continue;
         }
         if (target === undefined) continue; // (a name from a parameter: no place of its own)
-        if (command === move && out.node === undefined) {
+        if (command === MOVE_TO && out.node === undefined) {
             out.node = target;
             out.nodeFlags = flags;
-        } else if (command === play && out.clip === undefined) {
+        } else if (command === PLAY && out.clip === undefined) {
             out.clip = target;
             out.clipFlags = flags;
         }
     }
+}
+
+// (round CAREERFE) A screen script's place, or - when it has none of its own - the first place of the scripts it calls, in
+// order (THPS3's screens run a script of their game's that plays the camera: SetCareerMode > MainMenuToPlayer1CamAnim >
+// `PlaySkaterCamAnim skater=0 name="Cam_MainMenu01_Anim" play_hold`; Player1ToBoardshop > Player1ToBoardShopCamAnim).
+// (round CAREERFE2) The statements of the script and of the scripts it calls, in the order they run: the first node,
+// clip and goto of them all, every show (THPS3's LevelSelectBackOut: LevelSelectToPlayer1CamAnim's clip, then
+// InitTVScreensVisibility's shows).
+export function calledPlace(source: SourceScripts, script: number, seen: Set<number>): ScreenPlace {
+    const out: ScreenPlace = { nodeFlags: [], clipFlags: [] };
+    const walk = (s: number): void => {
+        seen.add(s);
+        walkPlace(source.lines.get(s), source.names, out, (callee) => {
+            if (!seen.has(callee) && source.lines.has(callee)) walk(callee);
+        });
+    };
+    walk(script);
     return out;
 }
 
@@ -188,6 +322,28 @@ export interface FrontEndLayer {
     report: string[];
 }
 
+// (round CAREERFE2) What else of its game's front end the layer takes:
+//   backs: per screen, its game's way back from it (THPS3: the screen's menu's back event handler - BoardshopBackOut,
+//     LevelSelectBackOut): the career's menu, opened again from that screen (`front_end_place screen=menu from=<it>`),
+//     takes that script's place instead of its own (THPS3's camera flew back - Cam_BoardSelect01_BackAnim -, its skater
+//     walked back from the counter - Player1MoveBack);
+//   start: the scripts its game ran as its front-end level started (THPS3 gameflow.qb: after LoadRequestedLevel,
+//     `if InFrontEnd {... InitTVScreensVisibility ...}`), their place the screen `start`'s;
+//   brought: the scripts of its game the career brings (career_tricks.ts) - a screen's MakeSkaterGoto is kept only for
+//     those (its skater script run as its game ran it); any other is reported and left to THUG2's skater script;
+//   tvs: its level select's TV pictures (career_menu.ts levelSelectTvs): the one of the level selected shown, every other
+//     and the TV's idle picture hidden (front_end_level_tv - THPS3.exe 0x00443B20);
+//   casAnims: its Create-a-Skater part menus' camera scripts (THPS3 casmenu.qb cas_heads_anims...: show_anim /
+//     back_anim) - a part's row names its show script (cam_anim_sub), the camera plays its clip and, as the part's menu
+//     is left (front_end_cas_exit), its back script's clip.
+export interface FrontEndExtras {
+    backs?: ReadonlyMap<string, string>;
+    start?: readonly string[];
+    brought?: ReadonlySet<string>;
+    tvs?: { shown: readonly string[]; idle: string };
+    casAnims?: readonly { show: string; back: string; reload?: string }[];
+}
+
 // `screens`: the career's screens (the menu's - `menu` - and each row's action) with its game's script for each; `casMain`
 // its game's Create-a-Skater main page's script.
 export function frontEndLayer(
@@ -195,10 +351,12 @@ export function frontEndLayer(
     source: SourceScripts,
     screens: ReadonlyMap<string, string>,
     casMain: string,
+    extras: FrontEndExtras = {},
 ): FrontEndLayer {
-    const placeOf = (script: string): ScreenPlace => screenPlace(source.lines.get(qb.checksum(script)), source.names);
+    const placeOf = (script: string): ScreenPlace => calledPlace(source, qb.checksum(script), new Set());
     const places = new Map([...screens].map(([screen, script]) => [screen, placeOf(script)] as const));
     const report: string[] = [];
+    const notBrought = new Set<string>();
     const moveLine = (p: ScreenPlace, on: string): string =>
         p.node === undefined
             ? ""
@@ -207,17 +365,58 @@ export function frontEndLayer(
         p.clip === undefined
             ? ""
             : `    KillSkaterCamAnim all\n    PlaySkaterCamAnim name=${p.clip}${p.clipFlags.map((f) => ` ${f}`).join("")}\n`;
+    const gotoLine = (p: ScreenPlace): string => {
+        if (p.goto === undefined) return "";
+        if (!extras.brought?.has(p.goto.toLowerCase())) {
+            notBrought.add(p.goto);
+            return "";
+        }
+        return `    MakeSkaterGoto ${p.goto}\n`;
+    };
+    const showLines = (p: ScreenPlace): string => (p.shows ?? []).map((l) => `    ${l}\n`).join("");
+    const placeLines = (p: ScreenPlace): string => clipLines(p) + moveLine(p, "skater:") + gotoLine(p) + showLines(p);
+    const indent = (lines: string, by: number): string =>
+        lines.replaceAll(/^/gm, " ".repeat(by)).replaceAll(/ +$/gm, "");
     const name = (what: string): string => `${id}_front_end_${what}`;
+    const describe = (p: ScreenPlace): string =>
+        `skater at ${p.node ?? "- (its game's put it nowhere)"}, camera ${p.clip ?? "- (none of its own)"}` +
+        (p.goto === undefined ? "" : `, skater script ${p.goto}`) +
+        (p.shows?.length ? `, ${p.shows.length} shows / hides` : "");
     let ns = "";
     // the screens' places
     let body = "";
     for (const [screen, p] of places) {
-        const lines = clipLines(p) + moveLine(p, "skater:");
-        report.push(
-            `career ${id}: its ${screen} screen (${screens.get(screen)}): skater at ${p.node ?? "- (its game's put it nowhere)"}, camera ${p.clip ?? "- (none of its own)"}`,
-        );
-        if (lines)
-            body += `    if ChecksumEquals a=<screen> b=${screen} {\n${lines.replaceAll(/^ {4}/gm, "        ")}    }\n`;
+        const own = placeLines(p);
+        report.push(`career ${id}: its ${screen} screen (${screens.get(screen)}): ${describe(p)}`);
+        // (round CAREERFE2) the menu opened again from a screen with a way back of its game's: that way back's place
+        let backs = "";
+        if (screen === "menu")
+            for (const [from, script] of extras.backs ?? []) {
+                const back = placeOf(script);
+                const lines = placeLines(back);
+                report.push(`career ${id}: back from its ${from} screen (${script}): ${describe(back)}`);
+                if (lines)
+                    backs += `    if ChecksumEquals a=<from> b=${from} {\n${indent(lines, 4)}        placed = 1\n    }\n`;
+            }
+        if (backs) {
+            body +=
+                `    if ChecksumEquals a=<screen> b=${screen} {\n        placed = 0\n        if GotParam from {\n` +
+                `${indent(backs, 8)}        }\n` +
+                (own ? `        if (<placed> = 0) {\n${indent(own, 8)}        }\n` : "") +
+                "    }\n";
+        } else if (own) body += `    if ChecksumEquals a=<screen> b=${screen} {\n${indent(own, 4)}    }\n`;
+    }
+    // (round CAREERFE2) its front-end level's start
+    if (extras.start?.length) {
+        const start: ScreenPlace = { nodeFlags: [], clipFlags: [] };
+        const seen = new Set<number>();
+        for (const s of extras.start) {
+            const p = calledPlace(source, qb.checksum(s), seen);
+            start.shows = [...(start.shows ?? []), ...(p.shows ?? [])];
+        }
+        const lines = showLines(start);
+        report.push(`career ${id}: its front-end level's start (${extras.start.join(" ")}): ${describe(start)}`);
+        if (lines) body += `    if ChecksumEquals a=<screen> b=start {\n${indent(lines, 4)}    }\n`;
     }
     ns += `script ${name("place")} {\n${body}}\n`;
     const menu = places.get("menu") ?? { nodeFlags: [], clipFlags: [] };
@@ -225,6 +424,16 @@ export function frontEndLayer(
     ns += `script ${name("menu_skater")} {\n${moveLine(menu, "")}}\n`;
     ns += `script ${name("cas_skater")} {\n${moveLine(appearance, "")}}\n`;
     ns += `script ${name("none")} {\n}\n`;
+    // (round CAREERFE2) its level select's TV
+    if (extras.tvs !== undefined) {
+        const hide = [extras.tvs.idle, ...extras.tvs.shown].map((n) => `    Invisible name=${n}\n`).join("");
+        ns +=
+            `script ${name("level_tv")} {\n${hide}    if GotParam tv {\n        if (<open> = 1) {\n` +
+            "            Visible name=<tv>\n        } else {\n            Visible name=<tv_locked>\n        }\n    }\n}\n";
+        report.push(
+            `career ${id}: its level select's TV - ${extras.tvs.shown.length} pictures, idle ${extras.tvs.idle}`,
+        );
+    }
     // its Create-a-Skater camera
     const main = placeOf(casMain);
     const ownClips = [...source.clips].sort((a, b) => a.localeCompare(b));
@@ -236,12 +445,43 @@ export function frontEndLayer(
         if (clip !== undefined)
             camera += `        if ChecksumEquals a=<cam_anim> b=${thug2} {\n            clip = ${clip}\n        }\n`;
     }
+    // (round CAREERFE2) a part's show script: its clip - or, its part's camera already there, its reload script's
+    // (THPS3 casmenu.qb reload_anim: the camera held where the show clip ended - THUG2's statements before each camera
+    // kill the clip playing) -, its back script's clip kept for the part's leaving (front_end_cas_exit)
+    const casShow = name("cas_show");
+    const casBack = name("cas_back");
+    let anims = 0;
+    for (const a of extras.casAnims ?? []) {
+        const show = placeOf(a.show).clip;
+        if (show === undefined) continue;
+        const back = placeOf(a.back).clip;
+        const reload = a.reload === undefined ? undefined : placeOf(a.reload).clip;
+        anims++;
+        camera +=
+            `        if ChecksumEquals a=<cam_anim> b=${a.show} {\n            clip = ${show}\n` +
+            (reload === undefined
+                ? ""
+                : `            if ChecksumEquals a=(${casShow}) b=${a.show} {\n                clip = ${reload}\n            }\n`) +
+            `            change ${casShow}=${a.show}\n            change ${casBack}=${back ?? "none"}\n        }\n`;
+    }
     camera += "    }\n";
-    camera += main.clip === undefined ? "" : "    KillSkaterCamAnim all\n    PlaySkaterCamAnim name=<clip> play_hold\n";
+    camera +=
+        "    if ! ChecksumEquals a=<clip> b=none {\n        KillSkaterCamAnim all\n        PlaySkaterCamAnim name=<clip> play_hold\n    }\n";
     ns += `script ${name("camera")} {\n${camera}}\n`;
+    if (extras.casAnims !== undefined) {
+        ns += `${casShow} = none\n${casBack} = none\n`;
+        ns +=
+            `script ${name("cas_exit")} {\n    clip = (${casBack})\n    change ${casBack}=none\n    change ${casShow}=none\n` +
+            "    if ! ChecksumEquals a=<clip> b=none {\n        KillSkaterCamAnim all\n        PlaySkaterCamAnim name=<clip> play_hold\n    }\n}\n";
+    }
     report.push(
-        `career ${id}: its Create-a-Skater camera - its main page's (${casMain}) ${main.clip ?? "none"}, its ${ownClips.length} clips as named, THUG2's ${Object.keys(THUG2_SCREEN_CAMERAS).join(" / ")} its screens'`,
+        `career ${id}: its Create-a-Skater camera - its main page's (${casMain}) ${main.clip ?? "none"}, its ${ownClips.length} clips as named, ` +
+            `${anims} part camera scripts (show / back), THUG2's ${Object.keys(THUG2_SCREEN_CAMERAS).join(" / ")} its screens'`,
     );
+    if (notBrought.size)
+        report.push(
+            `career ${id}: its screens' skater scripts not brought - THUG2's script of the name, or its own skater script, runs: ${[...notBrought].join(" ")}`,
+        );
     const global = `${id}_front_end_layer`;
     const lend: [string, string][] = [
         [FRONT_END_HOOKS.place, name("place")],
@@ -252,10 +492,94 @@ export function frontEndLayer(
         [SPIN_MENU_VISIBLE, name("none")],
         [CAS_CAMERA, name("camera")],
         [SELECT_SHORTCUT, selectHandler(source) ?? name("none")],
+        [FRONT_END_HOOKS.levelTv, extras.tvs === undefined ? name("none") : name("level_tv")],
+        [FRONT_END_HOOKS.casExit, extras.casAnims === undefined ? name("none") : name("cas_exit")],
+        [FRONT_END_HOOKS.selectLogo, name("none")], // (port decision D-97)
     ];
     report.push(`career ${id}: its Select shortcut - ${selectHandler(source) ?? "none (its game had none)"}`);
     ns += `${global} = {\n${lend.map(([k, v]) => `    ${k}=${v}\n`).join("")}}\n`;
     return { global, ns, report };
+}
+
+// (round CAREERFE2) The scripts its game's screens (and their ways back) send the skater to (MakeSkaterGoto: THPS3's
+// MoveToCounter, Player1MoveBack) - brought with the career's skater scripts (career_tricks.ts modeStarts) so the layer
+// can run them.
+export function frontEndGotos(source: SourceScripts, scripts: Iterable<string>): string[] {
+    const out = new Set<string>();
+    for (const s of scripts) {
+        const g = calledPlace(source, qb.checksum(s), new Set()).goto;
+        if (g !== undefined) out.add(g);
+    }
+    return [...out];
+}
+
+// (round CAREERFE2) The scripts a game ran as its front-end level started: in its game flow, the calls of scripts of its
+// game in the first `if InFrontEnd {...}` after the statement loading the level (THPS3 gameflow.qb: LoadRequestedLevel,
+// then InitializeFrontEndSprites - a command -, InitTVScreensVisibility...).
+export const FRONT_END_LOADED = "LoadRequestedLevel";
+export function frontEndStart(source: SourceScripts): string[] {
+    const load = qb.checksum(FRONT_END_LOADED);
+    const inFrontEnd = qb.checksum("InFrontEnd");
+    for (const lines of source.lines.values()) {
+        const at = lines.findIndex((l) => l.length === 1 && l[0]![0] === 0x16 && u32(l[0]![1]) === load);
+        if (at < 0) continue;
+        const out: string[] = [];
+        for (let i = at + 1; i < lines.length; i++) {
+            const l = lines[i]!;
+            if (l[0]?.[0] !== 0x25 || l[1]?.[0] !== 0x16 || u32(l[1][1]) !== inFrontEnd || l.length !== 2) continue;
+            let depth = 0;
+            for (let j = i + 1; j < lines.length; j++) {
+                const h = lines[j]![0]?.[0];
+                if (h === 0x25) depth++;
+                else if (h === 0x28 || (h === 0x26 && depth === 0)) {
+                    if (depth === 0) return out;
+                    depth--;
+                } else if (depth === 0 && h === 0x16 && lines[j]!.length === 1) {
+                    const callee = u32(lines[j]![0]![1]);
+                    if (source.lines.has(callee)) out.push(source.names.get(callee) ?? `0x${callee.toString(16)}`);
+                }
+            }
+            return out;
+        }
+    }
+    return [];
+}
+
+// (round CAREERFE2) Its Create-a-Skater part menus' camera scripts: every structure of its files naming a show_anim and a
+// back_anim script (THPS3 casmenu.qb cas_heads_anims = {show_anim="CASHeadCamAnim" back_anim="CASHeadCamBackAnim" ...}).
+export function casAnimScripts(folder: string, weights: boolean): { show: string; back: string; reload?: string }[] {
+    const out: { show: string; back: string; reload?: string }[] = [];
+    const show = qb.checksum("show_anim");
+    const back = qb.checksum("back_anim");
+    const reloadKey = qb.checksum("reload_anim");
+    for (const file of fs.readdirSync(folder).sort()) {
+        if (!file.toLowerCase().endsWith(".qb")) continue;
+        const toks = [...qb.tokens(fs.readFileSync(path.join(folder, file)), weights)].filter(
+            ([, t]) => t !== 0x01 && t !== 0x02,
+        );
+        const str = (i: number): string | undefined =>
+            toks[i]?.[1] === 0x16 &&
+            toks[i + 1]?.[1] === 0x07 &&
+            (toks[i + 2]?.[1] === 0x1b || toks[i + 2]?.[1] === 0x1c)
+                ? qb.rstripNul(toks[i + 2]![2]).toString("latin1")
+                : undefined;
+        for (let i = 0; i < toks.length; i++) {
+            if (toks[i]![1] !== 0x16 || u32(toks[i]![2]) !== show) continue;
+            const s = str(i);
+            if (s === undefined) continue;
+            // (its back_anim and reload_anim in the same structure: before its closing brace)
+            let b: string | undefined;
+            let reload: string | undefined;
+            for (let j = i + 3; j < toks.length && toks[j]![1] !== 0x04; j++) {
+                if (toks[j]![1] !== 0x16) continue;
+                if (u32(toks[j]![2]) === back) b = str(j);
+                else if (u32(toks[j]![2]) === reloadKey) reload = str(j);
+            }
+            if (b !== undefined && !out.some((x) => x.show === s))
+                out.push({ show: s, back: b, ...(reload === undefined ? {} : { reload }) });
+        }
+    }
+    return out;
 }
 
 // --- THUG2's front-end statements made scripts of their own (make_menu_level's copies of its files) ----------------------
@@ -291,6 +615,23 @@ function inScript(
 const MOVE_ON_SKATER = /^( *)skater:Obj_MoveToNode (name=[^\n]*?) ?\n/m;
 const TURN_ON_SKATER = /^( *)skater:Rotate (y=[^\n]*?) ?\n/m;
 const FAKE_LIGHTS = /^( *)FakeLights percent=(\S+) prefix=(\w+) ?\n/gm;
+
+// (round COMBINEDFE, port decision D-97) skateshop.qb create_select_skater_menu: its sprite of THUG2's logo a statement
+// of its own (FRONT_END_HOOKS.selectLogo, THUG2's statement as it was; a career's front-end layer lends none).
+export function addSelectLogoHook(text: string): string {
+    const file = "skateshop.qb";
+    const logo = new RegExp(
+        `^( *)CreateScreenElement \\{\\n((?:\\1 +[^\\n]*\\n)*?\\1 +texture=${THUG2_SELECT_LOGO} ?\\n(?:\\1 +[^\\n]*\\n)*?)\\1\\} ?\\n`,
+        "m",
+    );
+    const hook = FRONT_END_HOOKS.selectLogo;
+    const edit = inScript(text, "create_select_skater_menu", file, logo, (m) => `${m[1]}${hook}\n`);
+    const body = edit.m[2]!.replaceAll(new RegExp(`^${edit.m[1]}`, "gm"), "    ");
+    const def = `script ${hook} {\n    CreateScreenElement {\n${body}    }\n}\n`;
+    const register = edit.text.indexOf("\n__register_checksums__");
+    const at = register >= 0 ? register + 1 : edit.text.length;
+    return edit.text.slice(0, at) + def + edit.text.slice(at);
+}
 
 // skateshop.qb: SkateshopAI's placement of the shop skater (its node, then its turn), the skater select's Back putting it
 // there again (select_skater_menu_back), and every FakeLights of THUG2's main-menu lights - each a call of a script of its
@@ -340,4 +681,18 @@ export function addCasPlaceHook(text: string): string {
     const register = turn.text.indexOf("\n__register_checksums__");
     const at = register >= 0 ? register + 1 : turn.text.length;
     return turn.text.slice(0, at) + def + turn.text.slice(at);
+}
+
+// (round CAREERFE2) mainmenu_cas.qb edit_skater_exit_sub_menu: a part's menu left runs front_end_cas_exit
+// (FRONT_END_HOOKS.casExit; THUG2's: none) - a career's plays its part camera's way back, if one is held (the back's
+// params carry no cam_anim_sub when the row's sub-list was opened through its options array).
+const SUB_EXIT = /^( *)if GotParam use_cam_anim_for_back \{ ?\n/m;
+export function addCasExitHook(text: string): string {
+    const file = "mainmenu_cas.qb";
+    const hook = FRONT_END_HOOKS.casExit;
+    const exit = inScript(text, "edit_skater_exit_sub_menu", file, SUB_EXIT, (m) => `${m[1]}${hook}\n${m[0]}`);
+    const def = `script ${hook} {\n}\n`;
+    const register = exit.text.indexOf("\n__register_checksums__");
+    const at = register >= 0 ? register + 1 : exit.text.length;
+    return exit.text.slice(0, at) + def + exit.text.slice(at);
 }

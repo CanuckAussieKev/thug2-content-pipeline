@@ -486,3 +486,11 @@ test("source_looks: Reset / Randomize facts and the exception table as data (T3L
             '{condition={part=thps3_m_head desc="Tony Hawk"} disqualify=[{flag=is_bald}]}]',
     );
 });
+
+test("pageRow: a part's camera - its game's show script as the row's cam_anim_sub (round CAREERFE2)", () => {
+    assert.match(
+        pageRow("thps3", "Hair", "thps3_hair_menu", false, undefined, "CASHeadCamAnim"),
+        /\n {12}cam_anim_sub=CASHeadCamAnim\n/,
+    );
+    assert.doesNotMatch(pageRow("thps3", "Hair", "thps3_hair_menu", false, undefined), /cam_anim_sub/);
+});

@@ -124,9 +124,10 @@ const ITEMS: Readonly<Record<string, string>> = {
     quit: `    add_roundbar_menu_item text="QUIT" id=menu_skateshop pad_choose_script=generic_menu_pad_choose pad_choose_params={callback=ported_career_quit_confirm}
 `,
     // (round CAREERSHOP4, D-93) THPS3's Quit (game.qb quitgame_yesno_menu "Quit?" Yes: chosen_leave_server - the game
-    // left, no level named, back to its front end's main menu; no career screen opened): THUG2's question and its Yes
-    // (menu_confirm_quit: level_select_change_level_quit to the main menu), the career ended there like any way out of it
-    leave_game: `    add_roundbar_menu_item text="QUIT" id=menu_skateshop pad_choose_script=generic_menu_pad_choose pad_choose_params={callback=menu_confirm_quit}
+    // left, no level named, back to its front end's main menu). (round CASSETTE2, D-93 note) Its front end is its own
+    // level, the career's front_end (the shop, its main menu there): the same way out as a career's Quit to its front end
+    // (ported_career_quit_confirm - THPS4's Quit to its skate shop), THUG2's main menu only for a career without one
+    leave_game: `    add_roundbar_menu_item text="QUIT" id=menu_skateshop pad_choose_script=generic_menu_pad_choose pad_choose_params={callback=ported_career_quit_confirm}
 `,
     // THPS4's goal items (End Current Run in a competition, Retry Last Goal, End Current Goal): the career's own script
     // (the THPS4 converter's thps4_pause.ts), which brings the ones its goal scripts allow
@@ -166,7 +167,7 @@ export interface PauseLists {
 // THPS3 (game.qb): RefreshGameMenu - Continue, Retry, Edit Tricks, View Goals List and Reset Level Goals (a career level
 // that is not a competition), Sound Options, Cheats (once unlocked), End Run, End Competition (a competition level);
 // Refresh_EndofRunMenu - Retry (Restart Comp in a competition level), View Goal Movies, Change Level, Edit Stats, Edit
-// Tricks, Save Game, Cheats, Quit (leave_game: chosen_leave_server, the game left for its main menu - D-93). (The
+// Tricks, Save Game, Cheats, Quit (leave_game: chosen_leave_server, the game left for its main menu, its front end - D-93). (The
 // replay item and the split-screen Game options are never there for the career.)
 // THPS4 (gamemenu.qb create_pause_menu, career mode): Continue, End Current Run / Retry Last Goal / End Current Goal,
 // View Goals, Change Level, Save Game, Instant Replay, Options, View Gaps, Quit (quit: level_select_change_level_quit

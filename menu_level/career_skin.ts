@@ -29,7 +29,9 @@ import * as path from "node:path";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { readWav, writeSnd } from "thug2-level-converter-core/level_port/snd.ts";
 import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
-import { drawerFontScale, drawerFonts, nativeFont } from "./ported_career_hud.ts";
+import { writeImg32 } from "../thaw_bmx/meter.ts";
+import { levelSelectPanel } from "./career_menu.ts";
+import { drawerFontScale, drawerFonts, drawersOf, nativeFont, readPngBgra } from "./ported_career_hud.ts";
 
 // The moments a menu makes a sound (the engine's style::Role): the highlight moving up / down, a choice, Back, a
 // value changed sideways, a screen coming up, a choice refused.
@@ -53,8 +55,29 @@ export interface CareerSkin {
     screenLines?: number;
     fontFiles: Map<string, Buffer>; // name -> THUG2 .fnt.xbx
     sounds: Partial<Record<Role, SkinSound>>;
+    // (round CASSETTE) the sounds its exe's level select of 3D models plays itself (LEVEL_SELECT_EXE_SOUNDS), by role
+    levelSelectSounds?: Partial<Record<LevelSelectRole, SkinSound>>;
     soundFiles: Map<string, Buffer>; // file (as `file`) -> .snd
+    // (round CASSETTE2, port decision D-95b) its level select of 3D models' panel in its game's look (career_menu.ts
+    // levelSelectPanel): the heading's and lines' fonts (fonts\ names), scales, colours and shadows; the best medal's
+    // pictures (images\ names) and colours; the stat points' pip picture and spacing - the pictures in pictureFiles
+    levelSelectPanel?: {
+        heading: SkinText;
+        line: SkinText;
+        medals: { picture: string; rgba: number[] }[];
+        pip: string;
+        pipSpacing: number;
+        pipLit: number[]; // (round CASSETTE3) r g b a of a point got / not got (career_menu.ts pipColours)
+        pipUnlit: number[];
+    };
+    pictureFiles: Map<string, Buffer>; // images\<name>.img.xbx
     report: string[];
+}
+export interface SkinText {
+    font: string;
+    scale: number;
+    rgba: number[];
+    shadow: [number, number];
 }
 
 // --- reading scripts ------------------------------------------------------------------------------------------------
@@ -226,6 +249,21 @@ interface RoleExeSound {
 const ROLE_EXE_SOUNDS: Readonly<Record<string, Partial<Record<Role, RoleExeSound>>>> = {
     THPS3: { refuse: { sound: "bodysmackA", vol: 100, pitch: 100, at: "THPS3.exe 0x00447970" } },
 };
+// (round CASSETTE) The sounds THPS3.exe's cassette menu (Front::CassetteMenu, 0x00444180) plays itself, each at 100 / 100,
+// pitch 100: a move of the selection video13 (0x989CA707, its last play stopped first), a locked level chosen GUI_buzzer01
+// (0x37DCE0FE), a level chosen OllieMetalFuture (0x1424F7F7), Back RevertWood (0x1CEDD146). Their files are the
+// LoadSound of any of the game's scripts whose last part is the name (skater_sfx.qb's first; the shop's own,
+// jku_scripts.qb SkateShop_Startup, for video13 and GUI_buzzer01), written as the roles' sounds are.
+export const LEVEL_SELECT_ROLES = ["move_sound", "refuse_sound", "choose_sound", "back_sound"] as const;
+export type LevelSelectRole = (typeof LEVEL_SELECT_ROLES)[number];
+const LEVEL_SELECT_EXE_SOUNDS: Readonly<Record<string, Partial<Record<LevelSelectRole, RoleExeSound>>>> = {
+    THPS3: {
+        move_sound: { sound: "video13", vol: 100, pitch: 100, at: "THPS3.exe 0x004446F4" },
+        refuse_sound: { sound: "GUI_buzzer01", vol: 100, pitch: 100, at: "THPS3.exe 0x00444C1A" },
+        choose_sound: { sound: "OllieMetalFuture", vol: 100, pitch: 100, at: "THPS3.exe 0x00444C3C" },
+        back_sound: { sound: "RevertWood", vol: 100, pitch: 100, at: "THPS3.exe 0x00444D3D" },
+    },
+};
 // Where a game's sound files are under its data folder.
 const SOUND_ROOT: Readonly<Record<string, readonly string[]>> = {
     THPS3: ["data", "sounds"],
@@ -245,6 +283,7 @@ export function careerSkin(game: string, install: string | undefined): CareerSki
         fontFiles: new Map(),
         sounds: {},
         soundFiles: new Map(),
+        pictureFiles: new Map(),
         report: [],
     };
     const scripts = new Map<string, qb.QbFile | null>();
@@ -330,46 +369,166 @@ export function careerSkin(game: string, install: string | undefined): CareerSki
         } else if (exe !== undefined) {
             play = { sound: exe.sound, vol: exe.vol, pitch: exe.pitch };
         } else continue;
-        const load = loads.get(play.sound.toLowerCase());
-        const wav =
-            load === undefined
-                ? null
-                : findCaseless(
-                      install,
-                      ...SOUND_ROOT[g]!,
-                      ...load.path
-                          .split(/[\\/]/)
-                          .filter(Boolean)
-                          .map((p: string, i: number, all: string[]) => (i === all.length - 1 ? `${p}.wav` : p)),
-                  );
-        if (load === undefined || wav === null) {
-            skin.report.push(
-                `${g} menu skin: ${role}'s sound ${play.sound} isn't loaded by skater_sfx.qb or has no file - the house's`,
-            );
-            continue;
-        }
-        const out = `${prefix}\\menu\\${prefix}_${play.sound.toLowerCase()}`;
-        if (!skin.soundFiles.has(out)) {
-            try {
-                const decoded = readWav(fs.readFileSync(wav), wav);
-                skin.soundFiles.set(out, writeSnd(decoded.samples, decoded.rate, decoded.looping));
-            } catch (e) {
-                skin.report.push(
-                    `${g} menu skin: ${wav} unreadable (${(e as Error).message}) - the house's for ${role}`,
-                );
-                continue;
-            }
-        }
-        skin.sounds[role] = {
-            file: out,
-            vol: play.vol,
-            pitch: play.pitch,
-            load_vol: load.vol,
-            load_pitch: load.pitch,
-            source: path.relative(install, wav),
-        };
+        const sound = skinSoundFile(skin, install, g, prefix, loads, play, role);
+        if (sound !== undefined) skin.sounds[role] = sound;
     }
+    // (round CASSETTE) its level select's own sounds: any script's LoadSound of the name, skater_sfx.qb's first
+    const exeSounds = LEVEL_SELECT_EXE_SOUNDS[g];
+    if (exeSounds !== undefined) {
+        const all = new Map(loads);
+        const missing = () => Object.values(exeSounds).some((e) => !all.has(e.sound.toLowerCase()));
+        const folder = findCaseless(install, "data", "scripts");
+        for (const f of folder === null ? [] : fs.readdirSync(folder).sort()) {
+            if (!missing()) break;
+            if (!f.toLowerCase().endsWith(".qb")) continue;
+            let parsed: qb.QbFile;
+            try {
+                parsed = new qb.QbFile(fs.readFileSync(path.join(folder!, f)), f);
+            } catch {
+                continue; // (a file our reader can't read holds none of them: reported if one stays missing)
+            }
+            for (const [k, v] of loadSounds(parsed)) if (!all.has(k)) all.set(k, v);
+        }
+        const levelSelect: Partial<Record<LevelSelectRole, SkinSound>> = {};
+        for (const role of LEVEL_SELECT_ROLES) {
+            const exe = exeSounds[role];
+            if (exe === undefined) continue;
+            const sound = skinSoundFile(skin, install, g, prefix, all, exe, role);
+            if (sound !== undefined) levelSelect[role] = sound;
+        }
+        skin.levelSelectSounds = levelSelect;
+    }
+    levelSelectPanelOf(skin, install, prefix);
     return skin;
+}
+
+// (round CASSETTE2) The skin's level select panel (CareerSkin levelSelectPanel): its drawers' fonts written as the skin's
+// are (fonts\<game>_font_<name>), its pictures - data\images\PanelSprites\<name>.png - as images\PanelSprites\
+// <game>_<name>. Left out (reported) when a part can't be read.
+function levelSelectPanelOf(skin: CareerSkin, install: string, prefix: string): void {
+    const scripts = findCaseless(install, "data", "scripts");
+    const panel = scripts === null ? undefined : levelSelectPanel(skin.game, scripts);
+    if (panel === undefined) return;
+    const frontend = findCaseless(install, "data", "scripts", "frontend.qb");
+    const drawers = frontend === null ? new Map() : drawersOf(fs.readFileSync(frontend));
+    const text = (drawer: string): SkinText | undefined => {
+        const d = drawers.get(qb.checksum(drawer));
+        const base = d?.font.replace(/\.fnt$/i, "").toLowerCase();
+        const file = base === undefined ? null : findCaseless(install, "data", "fonts", `${base}.fnt`);
+        if (d === undefined || file === null) {
+            skin.report.push(
+                `${skin.game} level select panel: its drawer ${drawer}'s font isn't there - the skin's faces`,
+            );
+            return undefined;
+        }
+        const name = `${prefix}_font_${base}`;
+        if (!skin.fontFiles.has(name)) skin.fontFiles.set(name, nativeFont(fs.readFileSync(file)));
+        return { font: `fonts\\${name}.fnt.xbx`, scale: d.scale, rgba: d.rgba, shadow: d.shadow };
+    };
+    const picture = (name: string): string | undefined => {
+        const file = findCaseless(install, "data", "images", "PanelSprites", `${name}.png`);
+        if (file === null) {
+            skin.report.push(`${skin.game} level select panel: no PanelSprites\\${name}.png`);
+            return undefined;
+        }
+        const out = `PanelSprites\\${prefix}_${name.toLowerCase()}`;
+        skin.pictureFiles.set(out, writeImg32(readPngBgra(fs.readFileSync(file))));
+        return out;
+    };
+    const heading = text(panel.heading);
+    const line = text(panel.drawer);
+    if (heading === undefined || line === undefined) return;
+    const medals = panel.medals.flatMap((m) => {
+        const p = picture(m.picture);
+        return p === undefined ? [] : [{ picture: p, rgba: m.rgba }];
+    });
+    skin.levelSelectPanel = {
+        heading,
+        line,
+        medals,
+        pip: picture(panel.pip) ?? "",
+        pipSpacing: panel.pipSpacing,
+        pipLit: panel.pipLit,
+        pipUnlit: panel.pipUnlit,
+    };
+}
+
+// A sound of the skin: its LoadSound's file (`loads`, by name) made a .snd of its own name - sounds\<game>\menu\
+// <game>_<name> -, undefined (reported) when it has no file or can't be read.
+function skinSoundFile(
+    skin: CareerSkin,
+    install: string,
+    g: string,
+    prefix: string,
+    loads: ReadonlyMap<string, { path: string; vol: number; pitch: number }>,
+    play: { sound: string; vol: number; pitch: number },
+    role: string,
+): SkinSound | undefined {
+    const load = loads.get(play.sound.toLowerCase());
+    const wav =
+        load === undefined
+            ? null
+            : findCaseless(
+                  install,
+                  ...SOUND_ROOT[g]!,
+                  ...load.path
+                      .split(/[\\/]/)
+                      .filter(Boolean)
+                      .map((p: string, i: number, all: string[]) => (i === all.length - 1 ? `${p}.wav` : p)),
+              );
+    if (load === undefined || wav === null) {
+        skin.report.push(
+            `${g} menu skin: ${role}'s sound ${play.sound} isn't loaded by its scripts or has no file - the house's`,
+        );
+        return undefined;
+    }
+    const out = `${prefix}\\menu\\${prefix}_${play.sound.toLowerCase()}`;
+    if (!skin.soundFiles.has(out)) {
+        try {
+            const decoded = readWav(fs.readFileSync(wav), wav);
+            skin.soundFiles.set(out, writeSnd(decoded.samples, decoded.rate, decoded.looping));
+        } catch (e) {
+            skin.report.push(`${g} menu skin: ${wav} unreadable (${(e as Error).message}) - the house's for ${role}`);
+            return undefined;
+        }
+    }
+    return {
+        file: out,
+        vol: play.vol,
+        pitch: play.pitch,
+        load_vol: load.vol,
+        load_pitch: load.pitch,
+        source: path.relative(install, wav),
+    };
+}
+
+// (round CASSETTE2) The level select's panel as the career entry's level_models takes it: ` panel={heading={font= scale=
+// rgba=[] shadow=[]} line={...} medals=[{picture= rgba=[]}...] pip= pip_spacing= pip_lit=[] pip_unlit=[]}` ("" without
+// one).
+export function levelSelectPanelEntry(skin: CareerSkin | undefined): string {
+    const panel = skin?.levelSelectPanel;
+    if (panel === undefined) return "";
+    const list = (ns: readonly number[]): string => `[${ns.map(num).join(" ")}]`;
+    const text = (t: SkinText): string =>
+        `{font=${quoted(t.font)} scale=${num(t.scale)} rgba=${list(t.rgba)} shadow=${list(t.shadow)}}`;
+    const medals = panel.medals.map((m) => `{picture=${quoted(m.picture)} rgba=${list(m.rgba)}}`).join(" ");
+    return (
+        ` panel={heading=${text(panel.heading)} line=${text(panel.line)} medals=[${medals}]` +
+        ` pip=${quoted(panel.pip)} pip_spacing=${num(panel.pipSpacing)}` +
+        ` pip_lit=${list(panel.pipLit)} pip_unlit=${list(panel.pipUnlit)}}`
+    );
+}
+
+// (round CASSETTE) The level select's sounds as the career entry's level_models takes them: ` <role>={file=... load_vol=
+// load_pitch=}` each.
+export function levelSelectSoundsEntry(skin: CareerSkin | undefined): string {
+    const sounds = skin?.levelSelectSounds ?? {};
+    return LEVEL_SELECT_ROLES.filter((r) => sounds[r] !== undefined)
+        .map((r) => {
+            const s = sounds[r]!;
+            return ` ${r}={file=${quoted(s.file)} load_vol=${num(s.load_vol)} load_pitch=${num(s.load_pitch)}}`;
+        })
+        .join("");
 }
 
 // The skin's files into the overlay; the number written.
@@ -382,7 +541,12 @@ export function writeSkin(overlay: string, skin: CareerSkin): number {
         fs.mkdirSync(path.dirname(out), { recursive: true });
         fs.writeFileSync(out, data);
     }
-    return skin.fontFiles.size + skin.soundFiles.size;
+    for (const [name, data] of skin.pictureFiles) {
+        const out = path.join(overlay, "images", ...name.split("\\")) + ".img.xbx";
+        fs.mkdirSync(path.dirname(out), { recursive: true });
+        fs.writeFileSync(out, data);
+    }
+    return skin.fontFiles.size + skin.soundFiles.size + skin.pictureFiles.size;
 }
 
 const quoted = (s: string): string => `"${s.replace(/\\/g, "\\\\")}"`;
