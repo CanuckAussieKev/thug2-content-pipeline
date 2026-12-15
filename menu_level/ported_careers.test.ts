@@ -822,7 +822,12 @@ test("cash unlock: a level bought with the career's cash (round C4CASHLVL)", () 
     assert.match(levels, /script ported_career_cash_levels \{[\s\S]*?pad_choose_script=ported_career_cash_buy/);
     // (round CAREERLAYOUT: items carry the level's name alone - the totals, goals, locks and costs are drawn from the data)
     assert.doesNotMatch(levels, /PRO PTS TO SPEND|UNLOCK WITH CASH|LOCKED - /);
-    assert.match(levels, /Are you sure you want to buy this level for \$%p\?/);
+    // (round CAREERSHOP2: THPS4's buy dialog, secrets_menu.qb secret_buy_item - Yes above No)
+    assert.match(levels, /title="Buy this item\?"\n[\s\S]*?Are you sure you want to spend \$%p\?/);
+    assert.match(
+        levels,
+        /script ported_career_cash_buy \{[\s\S]*?buttons=\[\{font=small text="Yes" pad_choose_script=ported_career_cash_confirm[^\n]*\n {16}\{font=small text="No"/,
+    );
     assert.match(levels, /if PortedCareer_SpendCash <price> flag=<flag> \{/);
     // a cash level's row stays out of the main list while it is locked (the section shows it)
     assert.match(levels, /if \(<unlock> = cash\) \{\n {8}return\n {4}\}\n {4}ported_career_price <\.\.\.>/);

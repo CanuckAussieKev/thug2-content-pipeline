@@ -389,6 +389,17 @@ export function menuScreenScripts(game: string): Map<string, string> {
     for (const [script, to] of Object.entries(thps4 ? THPS4_PAGES : {})) out.set(script, to);
     return out;
 }
+// (round CAREERSHOP2) Its game's screen scripts (career_front_end.ts): its career menu's (`menu`), each action's
+// (THPS4_SCRIPTS) and its Create-a-Skater main page's (THPS4_PAGES' page for create_edit_skater_menu); undefined for a
+// game without a menu reader.
+export function frontEndScreens(game: string): { screens: Map<string, string>; casMain: string } | undefined {
+    if (game.toUpperCase() !== "THPS4") return undefined;
+    const screens = new Map<string, string>([["menu", THPS4_MENU_SCRIPT]]);
+    for (const [script, action] of Object.entries(THPS4_SCRIPTS)) if (!screens.has(action)) screens.set(action, script);
+    const casMain = Object.entries(THPS4_PAGES).find(([, to]) => to === "create_edit_skater_menu")?.[0];
+    if (casMain === undefined) return undefined;
+    return { screens, casMain };
+}
 // (round CAREERPLAY2) Its game's script for the appearance action (THPS4's skateshop_create_cas_menu), undefined none.
 export function appearanceScript(game: string): string | undefined {
     const scripts = game.toUpperCase() === "THPS4" ? THPS4_SCRIPTS : {};

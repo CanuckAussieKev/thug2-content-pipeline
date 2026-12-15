@@ -1,0 +1,150 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as qb from "thug2-level-converter-core/level_port/qb.ts";
+import {
+    addCasPlaceHook,
+    addShopPlaceHooks,
+    FRONT_END_HOOKS,
+    frontEndLayer,
+    type SourceScripts,
+    screenPlace,
+} from "./career_front_end.ts";
+
+// A statement's tokens: names (0x16), `=` (0x07) between a key and its value.
+type Tok = [number, Buffer];
+const word = (n: number): Buffer => {
+    const b = Buffer.alloc(4);
+    b.writeUInt32LE(n >>> 0);
+    return b;
+};
+function statement(text: string, names: Map<number, string>): Tok[] {
+    const out: Tok[] = [];
+    for (const part of text.split(" ")) {
+        const [k, v] = part.split("=");
+        for (const [i, w] of [k!, v].entries()) {
+            if (w === undefined) continue;
+            if (i === 1) out.push([0x07, Buffer.alloc(0)]);
+            const [obj, cmd] = w.includes(":") ? w.split(":") : [undefined, w];
+            if (obj !== undefined) {
+                names.set(qb.checksum(obj), obj);
+                out.push([0x16, word(qb.checksum(obj))], [0x42, Buffer.alloc(0)]);
+            }
+            names.set(qb.checksum(cmd!), cmd!);
+            out.push([0x16, word(qb.checksum(cmd!))]);
+        }
+    }
+    return out;
+}
+function source(scripts: Record<string, string[]>, clips: string[]): SourceScripts {
+    const names = new Map<number, string>();
+    const lines = new Map<number, Tok[][]>();
+    for (const [name, body] of Object.entries(scripts))
+        lines.set(
+            qb.checksum(name),
+            body.map((s) => statement(s, names)),
+        );
+    return { names, lines, clips: new Set(clips) };
+}
+
+// THPS4's (skateshop.qb): its menu's skater and camera, its CAS page's node, its main CAS page's camera.
+const THPS4 = source(
+    {
+        create_ss_menu: [
+            "PlaySkaterCamAnim name=SS_SkaterChoosing play_hold",
+            "skater:Obj_MoveToNode name=TRG_SS_SkaterChoosing orient",
+        ],
+        skateshop_create_cas_menu: ["skater:Obj_MoveToNode name=TRG_SS_Appearance orient"],
+        edit_skater_create_main_menu: ["PlaySkaterCamAnim name=SS_Appearance play_hold"],
+        create_stats_menu: ["make_new_menu menu_id=stats_menu"],
+    },
+    ["SS_Appearance", "SS_Appearance_Face"],
+);
+
+test("screenPlace: a screen script's node and camera clip, their flags", () => {
+    const p = screenPlace(THPS4.lines.get(qb.checksum("create_ss_menu")), THPS4.names);
+    assert.deepEqual(p, {
+        node: "TRG_SS_SkaterChoosing",
+        nodeFlags: ["orient"],
+        clip: "SS_SkaterChoosing",
+        clipFlags: ["play_hold"],
+    });
+    assert.deepEqual(screenPlace(THPS4.lines.get(qb.checksum("create_stats_menu")), THPS4.names), {
+        nodeFlags: [],
+        clipFlags: [],
+    });
+});
+
+test("frontEndLayer: its game's nodes and clips in THUG2's front-end names, THUG2's main menu's none", () => {
+    const screens = new Map([
+        ["menu", "create_ss_menu"],
+        ["appearance", "skateshop_create_cas_menu"],
+        ["stats", "create_stats_menu"],
+    ]);
+    const layer = frontEndLayer("thps4", THPS4, screens, "edit_skater_create_main_menu");
+    assert.equal(layer.global, "thps4_front_end_layer");
+    // the menu's place: its clip then its node; the stats screen none
+    assert.match(
+        layer.ns,
+        /if ChecksumEquals a=<screen> b=menu \{\n {8}KillSkaterCamAnim all\n {8}PlaySkaterCamAnim name=SS_SkaterChoosing play_hold\n {8}skater:Obj_MoveToNode name=TRG_SS_SkaterChoosing orient\n {4}\}/,
+    );
+    assert.doesNotMatch(layer.ns, /b=stats/);
+    assert.match(
+        layer.ns,
+        /script thps4_front_end_cas_skater \{\n {4}Obj_MoveToNode name=TRG_SS_Appearance orient\n\}/,
+    );
+    // the CAS camera: the main page's clip, its own clips as named, THUG2's careerCam its menu's
+    assert.match(layer.ns, /script thps4_front_end_camera \{\n {4}clip = SS_Appearance\n/);
+    assert.match(layer.ns, /b=SS_Appearance_Face \{\n {12}clip = SS_Appearance_Face/);
+    assert.match(layer.ns, /b=careerCam \{\n {12}clip = SS_SkaterChoosing/);
+    for (const hook of Object.values(FRONT_END_HOOKS))
+        assert.match(layer.ns, new RegExp(`\\n {4}${hook}=thps4_front_end_`));
+    assert.match(layer.ns, /\n {4}spin_menu_visible=thps4_front_end_none\n/);
+    assert.match(layer.ns, /\n {4}cas_setup_rotating_camera=thps4_front_end_camera\n/);
+    // nothing of THUG2's main menu
+    assert.doesNotMatch(layer.ns, /trg_playerrestart|TRG_TR_Level_Light|virtual_cam/i);
+});
+
+const SKATESHOP = `script SkateshopAI {
+    skater:Obj_MoveToNode name=trg_playerrestart orient
+    skater:Rotate y=190
+    FakeLights percent=100 prefix=TRG_TR_Level_Light
+}
+script select_skater_menu_back {
+    skater:Obj_MoveToNode name=trg_playerrestart orient
+    FakeLights percent=50 prefix=TRG_TR_Level_Light
+}
+__register_checksums__ x
+`;
+
+test("addShopPlaceHooks: THUG2's main-menu placements and lights made scripts of their own, as they were", () => {
+    const out = addShopPlaceHooks(SKATESHOP);
+    assert.match(
+        out,
+        /script SkateshopAI \{\n {4}skater:front_end_shop_place\n {4}front_end_level_lights percent=100\n\}/,
+    );
+    assert.match(
+        out,
+        /script select_skater_menu_back \{\n {4}skater:front_end_select_back_place\n {4}front_end_level_lights percent=50\n\}/,
+    );
+    assert.match(
+        out,
+        /script front_end_shop_place \{\n {4}Obj_MoveToNode name=trg_playerrestart orient\n {4}Rotate y=190\n\}/,
+    );
+    assert.match(out, /script front_end_select_back_place \{\n {4}Obj_MoveToNode name=trg_playerrestart orient\n\}/);
+    assert.match(
+        out,
+        /script front_end_level_lights \{\n {4}FakeLights percent=<percent> prefix=TRG_TR_Level_Light\n\}\n__register_checksums__/,
+    );
+    assert.throws(() => addShopPlaceHooks(SKATESHOP.replace("    skater:Rotate y=190\n", "")), /not found once/);
+});
+
+test("addCasPlaceHook: CasAI's placement a script of its own, THUG2's statements as they were", () => {
+    const cas =
+        "script CasAI {\n    Obj_MoveToNode name=trg_playerrestart orient\n    FakeLights percent=1\n    Rotate y=190\n}\n";
+    const out = addCasPlaceHook(cas);
+    assert.match(out, /script CasAI \{\n {4}front_end_cas_place\n {4}FakeLights percent=1\n\}/);
+    assert.match(
+        out,
+        /script front_end_cas_place \{\n {4}Obj_MoveToNode name=trg_playerrestart orient\n {4}Rotate y=190\n\}/,
+    );
+});
