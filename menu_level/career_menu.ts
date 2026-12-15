@@ -51,11 +51,12 @@ export const RUNS: ReadonlySet<MenuAction> = new Set<MenuAction>([
     "divider",
     "practice", // (round T3CAS8) a career that has its game's practice level (careerPracticeLevel)
     "board", // (round T3CAS8) THPS3's Change Board: Create-a-Skater's Deck page on its set's boardshop rows
+    "load", // (round T3LOAD) THPS3's Load Skater: a career with its game's saved skaters (its cas_files)
 ]);
 // What keeps a row the port doesn't run from running (the report and the record): its source screen not ported yet.
 export const NOT_RUN_WHY: Readonly<Partial<Record<MenuAction, string>>> = {
-    load: "THPS3's Load Skater loads a saved THPS3 custom skater (its own file format) - no reader for it",
     practice: "its game's practice level (THPS4's front-end level, the skate shop) is not among the converted levels",
+    load: "the career has no saved skaters' files (its cas_files) - its converter gave none",
 };
 
 // THPS3's career_menu: a row's link (a menu it opens) or target (a script it runs) - mainmenu.qb's menus of those ids.

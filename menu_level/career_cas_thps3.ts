@@ -62,6 +62,7 @@ import {
     BODY_SHAPE,
     bodyShape,
     bodyShapeNs,
+    bodyShapeScript,
     bodyShapeScriptNs,
     DEFAULT_MODE,
     evalScalingMode,
@@ -70,6 +71,7 @@ import {
     type ScalingMode,
     WEIGHT_TABLE,
 } from "./career_cas_thps3_body.ts";
+import { DONE_ROWS, doneNs, doneRows, doneScript } from "./career_cas_thps3_done.ts";
 import {
     GENERAL_ROWS,
     type GeneralBody,
@@ -841,6 +843,8 @@ export function buildThps3CasSet(
                 const lines: string[] = [
                     `desc_id=${nsName(desc)}`,
                     `frontend_desc=${nsLocal(desc)}`,
+                    // (round T3LOAD) its desc in THPS3, for a saved skater file (career_cas_file.h source_desc)
+                    `source_desc=${nsString(desc)}`,
                     ...madeLines(base),
                 ];
                 if (base.hsv !== undefined) {
@@ -884,6 +888,7 @@ export function buildThps3CasSet(
                             const vlines = [
                                 `desc_id=${nsName(vdesc)}`,
                                 `frontend_desc=${nsLocal(desc)}`,
+                                `source_desc=${nsString(desc)}`,
                                 "hidden",
                                 ...madeLines(g2.made),
                                 ...tail.filter((t) => !t.startsWith("unlock_flag=")),
@@ -1056,6 +1061,20 @@ export function buildThps3CasSet(
         fields.push(["master_skater_list", rosterText(roster, appearanceBody, named)]);
         pros = roster.length;
     }
+    // (round T3LOAD) how THPS3's looks map onto the set's parts - a saved skater file (Data\Settings\Cas\*.cas) read
+    // or written by the engine (src/game/skate/career_cas_file.h): as appearanceText maps the roster's
+    fields.push([
+        "source_looks",
+        sourceLooksText(
+            bodies,
+            categories.map((c) => c.name),
+            partName,
+            bodyPart,
+            Array.isArray(roster) ? roster : [],
+            src.names,
+            bodyShapeScript(id),
+        ),
+    ]);
     // (round T3CAS8) the skater's own skeleton and what loads it - THUG2's skater_asset_info, as career_cas.ts writes it
     // for THPS4's (src/game/rider/skater_rig.h)
     fields.push([
@@ -1085,15 +1104,33 @@ export function buildThps3CasSet(
         .filter((b) => b.defaultProfile !== undefined)
         .map((b) => ({ type: b.type, desc: b.desc, appearance: b.defaultProfile! }));
 
+    // (round T3LOAD) the Done page: THPS3's rows, Save changes writing its saved skater file (career_cas_thps3_done.ts)
+    const done = doneRows(g(DONE_ROWS), src.names);
+    for (const r of done)
+        if (r.runs === undefined)
+            leftOut.push(`Done page: ${r.text} (${r.target}) - no command for it, shown not focusable`);
+    if (done.some((r) => r.runs === "save"))
+        leftOut.push(
+            "Done page: Save changes - THPS3's save files menu before the name (SetUpFilesMenu Save) not made",
+        );
+    const doneCategory = done.length
+        ? [`{\n            text=${nsLocal("Done")}\n            pad_choose_script=${doneScript(id)}\n        }`]
+        : [];
     // Edit Skater: THPS3's pages
-    const pages = editPages(id, src, general.length > 0, (menu) => {
-        // (a row's link: a part's options menu or its colour menu)
-        for (const c of categories) {
-            if (c.menu === menu) return { submenu: submenu(menu), colour: false, category: c.name };
-            if (c.colorMenu === menu && c.hsv) return { submenu: submenu(menu), colour: true, category: c.name };
-        }
-        return undefined;
-    });
+    const pages = editPages(
+        id,
+        src,
+        general.length > 0,
+        (menu) => {
+            // (a row's link: a part's options menu or its colour menu)
+            for (const c of categories) {
+                if (c.menu === menu) return { submenu: submenu(menu), colour: false, category: c.name };
+                if (c.colorMenu === menu && c.hsv) return { submenu: submenu(menu), colour: true, category: c.name };
+            }
+            return undefined;
+        },
+        doneCategory,
+    );
     for (const [name, value] of pages.lists) fields.push([name, value]);
     fields.push([CATEGORIES, pages.categories]);
     // (round T3CAS8) Change Board: THUG2's Deck page's rows, THPS3's boardshop's
@@ -1114,6 +1151,7 @@ export function buildThps3CasSet(
     const ns =
         `${global} = {\n${fields.map(([n, v]) => `    ${nsName(n)}=${v}`).join("\n")}\n}\n${editScriptsNs(id)}` +
         bodyShapeScriptNs(id, modes, weights) +
+        (done.length ? doneNs(id, done, "Done") : "") +
         (general.length
             ? generalNs(id, general, bodyPart, generalBodies, LOCKED_ROWS, rowEnabledScript(id), {
                   locked: TITLE_LOCKED,
@@ -1368,6 +1406,39 @@ function appearanceText(
     lines.push(`${BODY_SHAPE}=${shape}`);
     return { text: `{\n        ${lines.join("\n        ")}\n    }`, body };
 }
+// (round T3LOAD) The set's source_looks: each body type's parts by THPS3's category (appearanceText's mapping), the
+// fields kept as they are, THPS3's info fields (every key its roster's entries have - a saved skater's info holds the
+// same, THPS3.exe 0x004BC950) and its special slots (the most its roster's skaters have).
+export function sourceLooksText(
+    bodies: readonly Pick<Body, "type" | "set">[],
+    categories: readonly string[],
+    partName: (set: string, category: string) => string,
+    bodyPart: string,
+    roster: readonly qb.QbValue[],
+    names: ReadonlyMap<number, string>,
+    shapeScript: string,
+): string {
+    const info = new Set<string>();
+    let slots = 0;
+    for (const e of roster) {
+        if (!(e instanceof qb.Struct)) continue;
+        for (const [k] of e.entries) if (k !== null) info.add(qb.nameText(k.value, names));
+        const specials = e.get("specials");
+        const list = specials instanceof qb.Struct ? specials.entries.find(([k]) => k === null)?.[1] : undefined;
+        if (Array.isArray(list)) slots = Math.max(slots, list.length);
+    }
+    const bodyRows = bodies.map(
+        (b) =>
+            `{type=${nsName(b.type)} parts={${categories.map((c) => `${nsName(c)}=${partName(b.set, c)}`).join(" ")}}}`,
+    );
+    return (
+        `{\n        body_part=${bodyPart} board_part=board shape_part=${BODY_SHAPE} shape_script=${shapeScript}` +
+        `\n        kept=[${["body_type", ...SCALING_FIELDS].join(" ")}]` +
+        `\n        bodies=[\n            ${bodyRows.join("\n            ")}\n        ]` +
+        `\n        info_fields=[${[...info].map(nsName).join(" ")}]` +
+        `\n        special_slots=${slots}\n    }`
+    );
+}
 // THPS3's appearance fields of the body's size (kept as they are)
 const SCALING_FIELDS: readonly string[] = ["height_scale", "weight_scale", "scaling_mode"];
 
@@ -1505,6 +1576,7 @@ function editPages(
     src: Source,
     general: boolean,
     linkOf: (menu: string) => { submenu: string; colour: boolean; category: string } | undefined,
+    last: readonly string[] = [],
 ): { lists: [string, string][]; categories: string; count: number; leftOut: string[]; locked: number } {
     const lists: [string, string][] = [];
     const cats: string[] = [];
@@ -1568,6 +1640,7 @@ function editPages(
                 `            pad_choose_params={category=${cats.length + 1} options_array=${list}}\n        }`,
         );
     }
+    cats.push(...last);
     return { lists, categories: `[\n        ${cats.join("\n        ")}\n    ]`, count: cats.length, leftOut, locked };
 }
 

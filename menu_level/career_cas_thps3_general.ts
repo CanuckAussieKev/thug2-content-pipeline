@@ -407,7 +407,7 @@ export function generalNs(
 
 // A page's screen up to its rows (NeverScript lines): the menu put away, THUG2's information screen's container and
 // menu, `title` (lines setting <page_title>, or a title expression), `back` the menu's pad_back.
-function pageHead(titleLines: string, back: string, title = "<page_title>"): string {
+export function pageHead(titleLines: string, back: string, title = "<page_title>"): string {
     return (
         "    dialog_box_exit\n" +
         "    if ScreenElementExists id=cas_category_menu {\n        FireEvent type=unfocus target=cas_category_menu\n    }\n" +
@@ -429,5 +429,5 @@ function pageHead(titleLines: string, back: string, title = "<page_title>"): str
     );
 }
 // The Create-a-Skater page tabs focused again after a page is made (as the General page was).
-const PAGE_FOCUS =
+export const PAGE_FOCUS =
     "    if ScreenElementExists id=cas_category_menu {\n        wait 2 gameframes\n        FireEvent type=focus target=cas_category_menu\n        update_cas_category_menu\n    }\n";

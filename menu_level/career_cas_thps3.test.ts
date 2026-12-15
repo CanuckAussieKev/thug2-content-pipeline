@@ -15,8 +15,10 @@ import {
     LOCKED_ROWS,
     pageRow,
     scriptBodies,
+    sourceLooksText,
     statementParams,
 } from "./career_cas_thps3.ts";
+import { doneNs, doneRows } from "./career_cas_thps3_done.ts";
 import { readPngBgra } from "./ported_career_hud.ts";
 
 const SCRIPTS = scriptBodies(
@@ -283,4 +285,71 @@ test("a deck set's users: every skater an entry of its deck pictures names (T3CA
     assert.deepEqual(users.get("junnosuke"), ["Hawk", "Junnosuke"]);
     assert.deepEqual(users.get("custom"), ["Custom"]);
     assert.equal(deckUsers(undefined, names).size, 0);
+});
+
+// (round T3LOAD) a saved skater file's looks: each body's parts by THPS3's category, THPS3's info fields and special slots
+test("source_looks: THPS3's categories as the set's parts per body, its roster's info fields (T3LOAD)", () => {
+    const k = (n: string): qb.Name => new qb.Name(qb.checksum(n));
+    const slots = [new qb.Struct([]), new qb.Struct([])];
+    const roster = [
+        new qb.Struct([
+            [k("name"), k("custom")],
+            [k("age"), 16],
+            [k("specials"), new qb.Struct([[null, slots]])],
+        ]),
+    ];
+    const names = new Map([
+        [qb.checksum("name"), "name"],
+        [qb.checksum("age"), "age"],
+        [qb.checksum("specials"), "specials"],
+    ]);
+    const text = sourceLooksText(
+        [
+            { type: "male", set: "m" },
+            { type: "female", set: "f" },
+        ],
+        ["Head", "Torso"],
+        (set, c) => `thps3_${set}_${c}`.toLowerCase(),
+        "thps3_body",
+        roster,
+        names,
+        "thps3_cas_body_shape",
+    );
+    assert.match(text, /body_part=thps3_body board_part=board shape_part=body_shape shape_script=thps3_cas_body_shape/);
+    assert.match(text, /\{type=male parts=\{Head=thps3_m_head Torso=thps3_m_torso\}\}/);
+    assert.match(text, /\{type=female parts=\{Head=thps3_f_head Torso=thps3_f_torso\}\}/);
+    assert.match(text, /kept=\[body_type height_scale weight_scale scaling_mode\]/);
+    assert.match(text, /info_fields=\[name age specials\]/);
+    assert.match(text, /special_slots=2/);
+});
+
+// (round T3LOAD) the Done page: THPS3's rows, Save changes and Done run, the others shown not focusable
+test("the Done page: cas_done_children's rows, Save changes writing the file, Done leaving (T3LOAD)", () => {
+    const row = (text: string, target: string): qb.Struct =>
+        new qb.Struct([
+            [new qb.Name(qb.checksum("text")), text],
+            [new qb.Name(qb.checksum("target")), target],
+        ]);
+    const rows = doneRows(
+        [
+            row("Save changes", "_EditCurrentSaveCAS"),
+            row("Reset Appearance", "reset_to_defaults"),
+            row("Randomize appearance", "randomize_appearance"),
+            row("Done", "go_back"),
+        ],
+        new Map(),
+    );
+    assert.deepEqual(
+        rows.map((r) => r.runs),
+        ["save", undefined, undefined, "back"],
+    );
+    const ns = doneNs("thps3", rows, "Done");
+    assert.match(ns, /text="Save changes" [^\n]* pad_choose_script=thps3_cas_save\}/);
+    assert.match(ns, /text="Reset Appearance" [^\n]* not_focusable=not_focusable\}/);
+    assert.match(ns, /text="Done" [^\n]* pad_choose_script=thps3_cas_done_back\}/);
+    assert.match(ns, /keyboard_title="Enter name:"\n\s+min_length=1\n\s+max_length=16/);
+    assert.match(ns, /if PortedCareer_CasFileExists name=<string> \{/);
+    assert.match(ns, /title="Overwrite" text="Overwrite previous save\?"/);
+    assert.match(ns, /if PortedCareer_SaveCas name=<name> \{/);
+    assert.match(ns, /title="Error !" text="Save failed !"/);
 });

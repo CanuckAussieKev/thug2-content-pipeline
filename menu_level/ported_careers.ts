@@ -218,6 +218,11 @@ export interface Career {
     // src/game/skate/career_import.h, the format in the decomp's docs/careers/save-import.md). A career without it has
     // no import.
     save_import?: CareerSaveImport;
+    // (round T3LOAD) the source game's saved created skaters (THPS3's Load Skater and Create-a-Skater's Save changes):
+    // their folder in its install (read only), the skater a file holds, its version and its Career's word counts (the
+    // converter's - thps3_save.ts casFiles; read by the engine's src/game/skate/career_cas_file.h). Needs save_import (its
+    // short names) and the career's Create-a-Skater set (its source_looks).
+    cas_files?: CareerCasFiles;
     // (round CAREERUI) the source game's shop where its cash is spent (THPS4's secrets shop)
     shop?: CareerShop;
     levels: CareerLevel[];
@@ -237,6 +242,17 @@ export interface CareerSkaterProfile {
     specials?: CareerSpecialSlot[];
     // one skater's own (a template's name -> its key map / specials), over the two above: the source game's pros' own
     skaters?: Record<string, { trick_mapping?: Record<string, string>; specials?: CareerSpecialSlot[] }>;
+    source?: string;
+}
+
+export interface CareerCasFiles {
+    path: string;
+    pattern: string;
+    skater: string;
+    version: number;
+    goal_words: number;
+    level_flag_words: number;
+    global_words: number;
     source?: string;
 }
 
@@ -453,6 +469,25 @@ export function saveImportText(spec: CareerSaveImport | undefined): string {
     return ` save_import={${parts.join("")}} import_game=${quoted(spec.game)}`;
 }
 
+// (round T3LOAD) a cas_files the engine can read, and its text in the career's entry.
+function checkCasFiles(spec: CareerCasFiles, career: Career, bad: (why: string) => never): void {
+    const whole = (v: unknown): boolean => Number.isInteger(v) && (v as number) > 0;
+    if (career.save_import === undefined) bad("cas_files needs save_import (the save's short names)");
+    if (!spec.path || /["\r\n]/.test(spec.path)) bad(`cas_files.path "${spec.path}" isn't a path`);
+    if (!/^[A-Za-z0-9_*.?]+$/.test(spec.pattern)) bad(`cas_files.pattern "${spec.pattern}" isn't a file pattern`);
+    if (!NAME.test(spec.skater)) bad(`cas_files.skater "${spec.skater}" isn't a name`);
+    for (const n of [spec.version, spec.goal_words, spec.level_flag_words, spec.global_words])
+        if (!whole(n)) bad(`cas_files: ${String(n)} isn't a whole number`);
+}
+export function casFilesText(spec: CareerCasFiles | undefined): string {
+    if (spec === undefined) return "";
+    return (
+        ` cas_files={path=${quoted(spec.path.replaceAll("\\", "/"))} pattern=${quoted(spec.pattern)} skater=${spec.skater}` +
+        ` version=${spec.version} goal_words=${spec.goal_words} level_flag_words=${spec.level_flag_words}` +
+        ` global_words=${spec.global_words}}`
+    );
+}
+
 function checkCareer(career: Career, file: string): void {
     const bad = (why: string): never => exitWith(`${file}: ${why}`);
     if (career.format !== 1) bad(`format ${String(career.format)}, not 1`);
@@ -503,6 +538,7 @@ function checkCareer(career: Career, file: string): void {
     }
     if (career.skater_profile !== undefined) checkSkaterProfile(career.skater_profile, bad);
     if (career.save_import !== undefined) checkSaveImport(career.save_import, bad);
+    if (career.cas_files !== undefined) checkCasFiles(career.cas_files, career, bad);
     for (const tier of career.goal_tiers ?? []) {
         if (!NAME.test(tier.flag)) bad(`goal_tiers: "${tier.flag}" isn't a goal flag`);
         if (typeof tier.title !== "string" || !tier.title) bad(`goal_tiers: ${tier.flag} has no title`);
@@ -1191,6 +1227,7 @@ export function careersGlobal(careers: readonly Career[]): string {
         const practice = practiceLevel === undefined ? "" : ` practice=${practiceLevel}`;
         const skaterProfile = skaterProfileText(career.skater_profile);
         const saveImport = saveImportText(career.save_import); // (round SAVEIMPORT)
+        const casFiles = casSet === undefined ? "" : casFilesText(career.cas_files); // (round T3LOAD)
         // (round THPS3PAUSE: the pause menu's lists - the source game's items, career_pause.ts)
         const pauseLists = pauseEntryText(career.game);
         const pauseMusic = pauseResumesMusic(career) ? " pause_resumes_music=1" : "";
@@ -1218,7 +1255,7 @@ export function careersGlobal(careers: readonly Career[]): string {
         );
         const rules = ruleText ? ` ${ruleText}` : "";
         lines.push(
-            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${unlockScript}${music}${tiers}${perSkater}${moves}${pauseMusic}${pictures}${tricks}${cas}${menu}${practice}${skaterProfile}${saveImport}${hud}${rules} levels=[`,
+            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${unlockScript}${music}${tiers}${perSkater}${moves}${pauseMusic}${pictures}${tricks}${cas}${menu}${practice}${skaterProfile}${saveImport}${casFiles}${hud}${rules} levels=[`,
         );
         for (const level of career.levels) {
             const extra = [
@@ -1327,10 +1364,11 @@ export function careersGlobal(careers: readonly Career[]): string {
 const MENU_RUN_TESTS = [...MENU_RUNS]
     .filter((a) => a !== "divider")
     .map((a) =>
-        a === "practice"
-            ? // (round T3CAS8: a career with a practice level - careerPractice)
-              `            if ChecksumEquals a=<action> b=${a} {\n                ported_career_index career=<career>\n` +
-              `                if StructureContains structure=(ported_careers [<index>]) practice {\n` +
+        // (round T3CAS8: practice - a career with a practice level, careerPractice; round T3LOAD: load - a career with
+        // its game's saved skaters, cas_files)
+        a === "practice" || a === "load"
+            ? `            if ChecksumEquals a=<action> b=${a} {\n                ported_career_index career=<career>\n` +
+              `                if StructureContains structure=(ported_careers [<index>]) ${a === "load" ? "cas_files" : a} {\n` +
               `                    runs = 1\n                }\n            }\n`
             : `            if ChecksumEquals a=<action> b=${a} {\n                runs = 1\n            }\n`,
     )
@@ -1817,6 +1855,78 @@ script ported_career_menu_row {
         ported_career_play level=(ported_careers [<index>].practice)
         return
     }
+    // (round T3LOAD: Load Skater - its game's saved skaters, as THPS3's CareerMenuLoadCAS listed them)
+    if ChecksumEquals a=<action> b=load {
+        ported_career_load_menu
+        return
+    }
+    ported_career_menu_reopen
+}
+// (round T3LOAD) THPS3's Load Skater (memcard.qb CareerMenuLoadCAS -> LoadCAS): its game's saved created skaters listed by
+// the name each was saved under (the engine's PortedCareer_CasFiles - src/game/skate/career_cas_file.h), none: THPS3's
+// Message_NoCASFiles; one chosen: Message_LoadingData, PortedCareer_LoadCas (the custom skater given the file's looks,
+// info and career, and chosen), Message_LoadSuccessful / Message_LoadFailed, back to the career's list.
+script ported_career_load_menu {
+    if PortedCareer_CasFiles {
+        make_new_roundbar_menu title="Load Skater" pos=(130.0, 100.0) spacing=6 pad_back_script=generic_menu_pad_back pad_back_params={callback=ported_career_menu_reopen} vmenu_id=newfe_ported_career_vmenu
+        GetArraySize <files>
+        num_files = <array_size>
+        i = 0
+        while {
+            file_row = (<files> [<i>])
+            add_roundbar_menu_item text=(<file_row>.title) pad_choose_script=ported_career_load_file pad_choose_params={file=(<file_row>.file)}
+            i = (<i> + 1)
+        } repeat <num_files>
+        roundbar_menu_finish build_pause_parts=0
+    } else {
+        ported_career_load_message title="Info" text="No Create a Skater\\\\nfiles found."
+    }
+}
+// (the skater select's Load Skater in a ported career - SS_LOAD_CAREER: the career in play's, none without its game's
+// saved skaters)
+script ported_career_skater_load {
+    GetArraySize ported_careers
+    num_careers = <array_size>
+    c = 0
+    while {
+        if PortedCareer_Active career=(ported_careers [<c>].career) {
+            if StructureContains structure=(ported_careers [<c>]) cas_files {
+                FireEvent type=unfocus target=select_skater_hmenu
+                if ObjectExists id=current_menu_anchor {
+                    DestroyScreenElement id=current_menu_anchor
+                }
+                ported_career_load_menu
+            }
+            return
+        }
+        c = (<c> + 1)
+    } repeat <num_careers>
+}
+script ported_career_load_file {
+    if ObjectExists id=current_menu_anchor {
+        DestroyScreenElement id=current_menu_anchor
+    }
+    ported_career_load_message title="Loading..." text="Loading data.\\\\nPlease wait." busy
+    wait 2 gameframes
+    if PortedCareer_LoadCas file=<file> {
+        ported_career_load_message title="Successful !" text="Load successful !"
+    } else {
+        ported_career_load_message title="Error !" text="Load failed !"
+    }
+}
+script ported_career_load_message {
+    dialog_box_exit
+    if ObjectExists id=current_menu_anchor {
+        DestroyScreenElement id=current_menu_anchor
+    }
+    if GotParam busy {
+        create_snazzy_dialog_box {title=<title> text=<text> text_dims=(400.0, 0.0) no_bg}
+    } else {
+        create_snazzy_dialog_box {title=<title> text=<text> text_dims=(400.0, 0.0) no_bg pad_back_script=ported_career_load_done buttons=[{font=small text="OK" pad_choose_script=ported_career_load_done}]}
+    }
+}
+script ported_career_load_done {
+    dialog_box_exit
     ported_career_menu_reopen
 }
 script ported_career_menu_reopen {
@@ -3321,9 +3431,25 @@ function replaceOnce(text: string, from: string, to: string, file: string): stri
     if (at < 0 || text.indexOf(from, at + 1) >= 0) exitWith(`${file}: "${from.trim()}" not found once`);
     return text.slice(0, at) + to + text.slice(at + from.length);
 }
+// (round T3LOAD) The skater select's Load Skater (its pad_option: ss_overwrite_warning, THUG2's load of its own saved
+// skater) in a ported career is its game's Load Skater - THPS3's Load Skater, the career menu's (ported_career_load_menu)
+// - or nothing for a career without its game's saved skaters (the screen's hint not shown then - the engine's
+// new_frontend_widgets.cpp): THUG2's saved skaters never come into a ported career.
+const SS_LOAD_ANCHOR = "script ss_overwrite_warning {";
+const SS_LOAD_CAREER = "    if PortedCareer_Active {\n        ported_career_skater_load\n        return\n    }\n";
+function insertAfterLineOnce(text: string, anchor: string, insert: string, file: string): string {
+    const at = text.indexOf(anchor);
+    if (at < 0 || text.indexOf(anchor, at + 1) >= 0) exitWith(`${file}: "${anchor.trim()}" not found once`);
+    const end = text.indexOf("\n", at) + 1;
+    return text.slice(0, end) + insert + text.slice(end);
+}
+export function addSkaterSelectLoad(text: string): string {
+    return insertAfterLineOnce(text, SS_LOAD_ANCHOR, SS_LOAD_CAREER, "skateshop.qb");
+}
 export function addCareerMenuReturnSkateshop(text: string): string {
     text = addShopSkaterScripts(text);
     text = insertAfterOnce(text, LAUNCH_SS_ANCHOR, LAUNCH_SS_RETURN, "skateshop.qb");
+    text = addSkaterSelectLoad(text);
     text = replaceOnce(text, SKATER_LOCK, SKATER_LOCK_CAREER, "skateshop.qb");
     const register = text.indexOf("\n__register_checksums__");
     const at = register >= 0 ? register + 1 : text.length;

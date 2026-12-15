@@ -11,6 +11,7 @@ import {
     addCasStatsReturn,
     addHud,
     addShopSkaterScripts,
+    addSkaterSelectLoad,
     addToClassicMenu,
     addToCompetition,
     addToFrontEnd,
@@ -22,6 +23,7 @@ import {
     addToTimedScoreRun,
     type Career,
     careersGlobal,
+    casFilesText,
     foreignBindings,
     gapMenuChanged,
     mainMenuQuitReturn,
@@ -1119,4 +1121,51 @@ test("career UI (round CAREERUI): the shop row runs, the main menu gives way to 
     const out = mainMenuQuitReturn(menu, [CAREER]);
     assert.match(out, /make_it\n {4}ported_career_quit_return\n\}\nscript other/);
     assert.equal(mainMenuQuitReturn(menu, []), menu);
+});
+
+// (round T3LOAD) THPS3's saved created skaters: the career entry's cas_files, and Load Skater's screen
+test("cas_files: the saved skaters' folder and format in the career's entry; Load Skater's scripts (T3LOAD)", () => {
+    const spec = {
+        path: "C:\\Games\\THPS3\\Data\\Settings\\Cas",
+        pattern: "*.cas",
+        skater: "custom",
+        version: 1,
+        goal_words: 32,
+        level_flag_words: 32,
+        global_words: 8,
+    };
+    assert.equal(
+        casFilesText(spec),
+        ' cas_files={path="C:/Games/THPS3/Data/Settings/Cas" pattern="*.cas" skater=custom version=1 goal_words=32 level_flag_words=32 global_words=8}',
+    );
+    assert.equal(casFilesText(undefined), "");
+    // (no Create-a-Skater set of its game: no cas_files - the engine maps the files' looks through the set's source_looks)
+    assert.ok(!careersGlobal([{ ...CAREER, cas_files: spec }]).includes("cas_files"));
+    const levels = addToLevels(LEVELS, [CAREER]);
+    assert.match(
+        levels,
+        /if ChecksumEquals a=<action> b=load \{\n\s+ported_career_index career=<career>\n\s+if StructureContains structure=\(ported_careers \[<index>\]\) cas_files/,
+    );
+    assert.match(levels, /script ported_career_load_menu \{\n\s+if PortedCareer_CasFiles/);
+    assert.match(levels, /title="Info" text="No Create a Skater\\\\nfiles found\."/);
+    assert.match(
+        levels,
+        /if PortedCareer_LoadCas file=<file> \{\n\s+ported_career_load_message title="Successful !" text="Load successful !"/,
+    );
+});
+
+// (round T3LOAD) the skater select's Load Skater in a ported career: its game's (the career's cas_files), never THUG2's
+test("the skater select's Load Skater in a ported career is its game's Load Skater (T3LOAD)", () => {
+    const shop =
+        'script ss_overwrite_warning {title = "Load Skater" callback = cas_reset_skater_and_goto_menu\n    FireEvent Type=unfocus target=select_skater_hmenu\n}\n';
+    const text = addSkaterSelectLoad(shop);
+    assert.match(
+        text,
+        /script ss_overwrite_warning \{[^\n]*\n {4}if PortedCareer_Active \{\n {8}ported_career_skater_load\n {8}return\n {4}\}\n {4}FireEvent/,
+    );
+    const levels = addToLevels(LEVELS, [CAREER]);
+    assert.match(
+        levels,
+        /script ported_career_skater_load \{[\s\S]*?if StructureContains structure=\(ported_careers \[<c>\]\) cas_files \{[\s\S]*?ported_career_load_menu/,
+    );
 });
