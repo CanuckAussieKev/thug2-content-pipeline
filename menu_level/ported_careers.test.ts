@@ -1098,10 +1098,15 @@ test("CasAI's idle loop made cas_skater_idle (round T3CAS6): THUG2's loop as it 
 });
 
 test("SkateshopAI's init and idle made scripts of their own (round T3CAS7): THUG2's as they were", () => {
+    // (round T3LOOK: and the skater select's board-off after its goto)
+    const focus =
+        "script select_skater_hmenu_focus {\n    if LevelIs Load_MainMenu {\n        StopStream \n" +
+        "        MakeSkaterGoto SkateshopAI Params={} \n        skater:SwitchOffBoard \n        get_name \n    } \n} \n";
     const shopAi =
         "script SkateshopAI {stopskateshopstreams = 1 \n    no_board = no_board \n" +
         "    SkaterInit NoEndRun ReturnControl NoAnims no_board=<no_board> \n    skater:unhide \n" +
         '    printf "skater" \n    stream_freq = 0 \n    PlayAnim Anim=FrontEnd_1 \n    while {\n        wait 1 frame \n    } \n} \n' +
+        focus +
         "script start_internet_game {\n}\n";
     assert.equal(
         addShopSkaterScripts(shopAi),
@@ -1110,8 +1115,12 @@ test("SkateshopAI's init and idle made scripts of their own (round T3CAS7): THUG
             '    printf "skater" \n    shop_skater_idle <...>\n} \n' +
             "script shop_skater_idle {\n    stream_freq = 0 \n    PlayAnim Anim=FrontEnd_1 \n    while {\n        wait 1 frame \n    } \n} \n" +
             "script front_end_skater_init {\n    SkaterInit <...>\n}\n" +
+            "script front_end_skater_board_off {\n    SwitchOffBoard\n}\n" +
+            focus.replace("skater:SwitchOffBoard \n", "skater:front_end_skater_board_off\n") +
             "script start_internet_game {\n}\n",
     );
+    // (the statement not there once: refused)
+    assert.throws(() => addShopSkaterScripts(shopAi.replace(focus, "")));
 });
 
 test("career UI (round CAREERUI): the shop row runs, the main menu gives way to a quit's skater select / shop", () => {

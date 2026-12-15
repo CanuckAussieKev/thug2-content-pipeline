@@ -50,6 +50,7 @@ import {
     buildTrickSet,
     CAS_SKATER_IDLE,
     type CareerRig,
+    FRONT_END_SKATER_BOARD_OFF,
     FRONT_END_SKATER_INIT,
     type LayerMessages,
     SHOP_SKATER_IDLE,
@@ -3414,14 +3415,26 @@ function addFrontEndInit(text: string, script: string, file: string): string {
     return text.replace(all, `${head}${indent}${FRONT_END_SKATER_INIT} ${args}\n`);
 }
 const SHOP_AI_IDLE = /(script SkateshopAI \{[\s\S]*?\n)( *)(stream_freq = 0 ?\n[\s\S]*?\n)(\} ?\n)/;
+// (round T3LOOK) the skater select's board-off after its goto (select_skater_hmenu_focus) - a call of
+// front_end_skater_board_off (THUG2's statement as it was), none while a career whose game had a skate-shop skater
+// script runs (career_tricks.ts FRONT_END_SKATER_BOARD_OFF)
+const SELECT_BOARD_OFF = /(\n( *)MakeSkaterGoto SkateshopAI Params=\{\} ?\n\2)skater:SwitchOffBoard ?\n/g;
 export function addShopSkaterScripts(text: string): string {
     text = addFrontEndInit(text, "SkateshopAI", "skateshop.qb");
+    const boardOffs = countOf(text, "skater:SwitchOffBoard");
+    const replaced = text.replace(SELECT_BOARD_OFF, `$1skater:${FRONT_END_SKATER_BOARD_OFF}\n`);
+    if (boardOffs !== 1 || countOf(replaced, "skater:SwitchOffBoard") !== 0)
+        exitWith(
+            "skateshop.qb: the skater select's skater:SwitchOffBoard after MakeSkaterGoto SkateshopAI not found once",
+        );
+    text = replaced;
     const m = SHOP_AI_IDLE.exec(text);
     if (m === null) exitWith("skateshop.qb: SkateshopAI's idle (from stream_freq = 0) not found");
     const [all, head, indent, idle, end] = m;
     const own = `script ${SHOP_SKATER_IDLE} {\n${indent}${idle}${end}`;
     const init = `script ${FRONT_END_SKATER_INIT} {\n    SkaterInit <...>\n}\n`;
-    return text.replace(all, `${head}${indent}${SHOP_SKATER_IDLE} <...>\n${end}${own}${init}`);
+    const boardOff = `script ${FRONT_END_SKATER_BOARD_OFF} {\n    SwitchOffBoard\n}\n`;
+    return text.replace(all, `${head}${indent}${SHOP_SKATER_IDLE} <...>\n${end}${own}${init}${boardOff}`);
 }
 export function addCareerMenuReturnCas(text: string): string {
     text = addCasSkaterIdle(text);

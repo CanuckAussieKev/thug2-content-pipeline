@@ -153,6 +153,13 @@ export const CAS_SKATER_IDLE = "cas_skater_idle";
 // Goto OnGroundAI - the skater select's skater pushed along on the floor)
 export const SHOP_SKATER_IDLE = "shop_skater_idle";
 export const FRONT_END_SKATER_INIT = "front_end_skater_init";
+// (round T3LOOK) and THUG2's skater select's board taken away - skateshop.qb select_skater_hmenu_focus:
+// `MakeSkaterGoto SkateshopAI params={}` then `skater:SwitchOffBoard`, a script of its own (ported_careers.ts
+// addShopSkaterScripts): the goto runs the skater's new script at once up to its first wait (Rider::switch_to_script,
+// 0x00582510), so the board-off came after the shop script's start. THUG2's own shop skater has no board anyway
+// (SkaterInit no_board); THPS3's SkateShopDummyAI begins with SwitchOnBoard and every pro's idle holds it
+// (mainmenu.qb), so while such a career runs, none - the source game's shop skater keeps the board its script shows
+export const FRONT_END_SKATER_BOARD_OFF = "front_end_skater_board_off";
 // (round T3CAS8) and THUG2's skater select's reaction on choosing a skater - skateshop.qb select_skater_hmenu_choose:
 // `skater:Obj_SpawnScript SkateshopGO`, the pro's "go" voice line (PlaySkaterStream type="SSGo"): while such a career
 // runs, the source game's own script of the name if its game had one (THPS4's skateshop.qb has), else none - THPS3's
@@ -951,6 +958,7 @@ export function buildTrickSet(
             layer.set(qb.checksum(n), defined.get(shopIdle) ?? shopIdle);
         }
         names.set(qb.checksum(FRONT_END_SKATER_INIT), FRONT_END_SKATER_INIT);
+        names.set(qb.checksum(FRONT_END_SKATER_BOARD_OFF), FRONT_END_SKATER_BOARD_OFF);
         names.set(qb.checksum(noInit), noInit);
         names.set(shopGo, SHOP_SKATER_GO);
     }
@@ -1133,7 +1141,10 @@ export function buildTrickSet(
     const struct = new Struct([...fields].map(([k, v]) => [new Name(k), v]));
     // (round CAREERSKATER) the layer's install: each of THUG2's names its translated script
     const installs = [...layer].filter(([, to]) => translatedOut.has(to));
-    if (shopRuns) installs.push([qb.checksum(FRONT_END_SKATER_INIT), qb.checksum(noInit)]);
+    if (shopRuns) {
+        installs.push([qb.checksum(FRONT_END_SKATER_INIT), qb.checksum(noInit)]);
+        installs.push([qb.checksum(FRONT_END_SKATER_BOARD_OFF), qb.checksum(noInit)]);
+    }
     if (shopGoNone) installs.push([shopGo, qb.checksum(noInit)]);
     const notBrought = [...layerScripts]
         .filter((s) => !translatedOut.has(layer.get(s) ?? s))
