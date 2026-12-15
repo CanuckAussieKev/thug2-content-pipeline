@@ -307,9 +307,9 @@ function triggerKinds(v: QbValue, out: Set<number>): void {
 // and splash systems, made by InitSkaterParticles - THUG2's engine runs that script by name at the skater's reset -
 // and driven by its skater scripts): their commands are THPS4's particle commands, which the engine answers for the
 // careers (CAREER_ENGINE_COMMANDS; src/game/skate/career_particles.h). Not (yet) its special items (specialitems.qb:
-// prop morphs - DoMorph - and the props' use of those systems; D-44).
-export const SKATER_LAYER_FILES =
-    /^(tricks|airtricks|groundtricks|manualtricks|liptricks|walltricks|looptricks|grindscripts|grindlist|alltricks|protricks|skater_misc|skater_procanim|bails|skater_m_bails|skater_particlesys)\.qb$/i;
+// prop morphs - DoMorph - and the props' use of those systems; D-44). (round PUSHPED: the list is core's SKATER_FILES -
+// the converters keep a career's MakeSkaterGoto to a state of them by name, as the layer's)
+export const SKATER_LAYER_FILES = scriptPort.SKATER_FILES;
 // The level designers' shared script files (every level may call them): their skater kills are the skater layer's
 // too (killScripts).
 export const SHARED_LEVEL_FILES =
