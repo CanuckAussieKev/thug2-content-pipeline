@@ -19,7 +19,9 @@ import {
     categoriesValue,
     categoryBar,
     menuRowScripts,
+    NONLOCAL_BONES,
     namesInText,
+    nonlocalBonesField,
     renameBoneList,
     renameShape,
     screenAsTheSets,
@@ -406,4 +408,9 @@ test("menuRowScripts: a script named as a value - a row's pad_choose_script, a p
     ]);
     const names = new Map([[checksum("pad_choose"), "pad_choose"]]);
     assert.deepEqual(menuRowScripts(code, names), [checksum("a"), checksum("b"), checksum("c")]);
+});
+
+test("nonlocalBonesField: the source game's list, none (empty) when it has none - its body shapes scale every bone locally (round SKATERUI)", () => {
+    assert.deepEqual(nonlocalBonesField(undefined), [NONLOCAL_BONES, "[\n    ]"]);
+    assert.deepEqual(nonlocalBonesField("[\n    left_collar\n]"), [NONLOCAL_BONES, "[\n    left_collar\n]"]);
 });

@@ -71,6 +71,16 @@ export const setGlobal = (id: string): string => `${id}_cas_set`;
 export const SKATER_ASSET_INFO = "skater_asset_info";
 // (round T3LOAD2) THUG2's structure every appearance is read over (THUG2.exe 0x00488F40) - a set's own while it's in use
 export const APPEARANCE_INIT = "appearance_init_structure";
+// (round SKATERUI) THUG2's list of the bones a body shape scales non-locally from (scripts\game\scaling.qb
+// nonlocal_bones: Bone_Collar_L / _R - src/engine/gfx/rig.cpp apply_bone_scales: every bone after the first of them, in
+// the skeleton's order, scales its children too). Neither source game has one: THPS4's body shape scales every bone
+// locally - about itself, its children untouched - unless the shape says scaleFromOrigin (THPS4.exe 0x004786C0, the
+// 0x20000000 bit, applied after the hierarchy at 0x00479390), THPS3 scales each vertex about its bone (THPS3.exe
+// 0x005027D0 - career_cas_thps3_body.ts). On the career's own skeleton (its collars named as THUG2's) THUG2's list made
+// the arms, hands and legs of every shape scale through their children: the hands grew by the arm's scales, stretched
+// along the bones' axes. The set's own list - the source game's, none (empty) when it has none - is in place while it runs.
+export const NONLOCAL_BONES = "nonlocal_bones";
+export const nonlocalBonesField = (own: string | undefined): [string, string] => [NONLOCAL_BONES, own ?? "[\n    ]"];
 export const modelFolder = (id: string): string => `models/${id}_cas`;
 export const textureFolder = (id: string): string => `textures/${id}_cas`;
 
@@ -717,6 +727,8 @@ export function buildCasSet(
         const init = source.text.get(qb.checksum(APPEARANCE_INIT));
         fields.push([APPEARANCE_INIT, init?.value ?? "{\n    }"]);
     }
+    if (!fields.some(([n]) => n.toLowerCase() === NONLOCAL_BONES))
+        fields.push(nonlocalBonesField(source.text.get(qb.checksum(NONLOCAL_BONES))?.value));
     // (round T4CAS3) the skater's own skeleton and what loads it: THUG2's skater_asset_info (scripts\game\skeleton.qb -
     // the skeleton the skater is built on) installed with the set; its load script (the skeleton and the clips) is run by
     // the engine before the skater takes the skeleton (src/game/rider/skater_rig.h)
