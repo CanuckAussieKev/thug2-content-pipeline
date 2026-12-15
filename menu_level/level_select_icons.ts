@@ -14,13 +14,13 @@
 // signs, then ours section by section (THUG2's two added levels, THUG1, THPS4, THPS3, THAW), tinted yellow.
 
 import * as fs from "node:fs";
-import * as path from "node:path";
 import * as zlib from "node:zlib";
 import { unswizzleOrder } from "thug2-level-converter-core/level_port/tex.ts";
 import { isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { hypotOf, minBy } from "thug2-level-converter-core/lib/numbers.ts";
 import { pack, unpackNumbers } from "thug2-level-converter-core/lib/struct.ts";
+import { installPath } from "../install_path.ts";
 
 const USAGE = "usage: level_select_icons.ts out [names ...] [--game GAME] [--scale N] [--sheet]";
 
@@ -2322,7 +2322,7 @@ async function main(): Promise<number> {
     }
     // (the install root or the game folder itself: C:\Games\THUG2 -> C:\Games\THUG2\Game - thug2-level-converter-core/lib/install.ts)
     const game = resolveInstall(values.game, "thug2");
-    const prx = path.join(game, "Data", "pre", "Levelselect.prx");
+    const prx = installPath(game, "Data", "pre", "Levelselect.prx");
     const frame = prxFile(prx, FRAME_SOURCE);
     const scale = Number(values.scale);
     // rows of signs: [a row's images (as read), its names]

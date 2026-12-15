@@ -85,6 +85,7 @@ import * as sounds from "./sounds.ts";
 
 export { STAGING } from "./install.ts";
 
+import { installPath } from "../install_path.ts";
 import { STAGING } from "./install.ts";
 export const SKELETON = "THAW_SI_BMX"; // (THAW's own name is si_bmx; THUG2 has no skeleton of that name, ours can't collide)
 export const MODEL = "specialitems/thaw_bmx/si_bmx.skin";
@@ -232,7 +233,7 @@ function pak(c: Context, ...parts: string[]): [thaw.PakEntry, Buffer][] {
 }
 
 export function keyTables(c: Context): ska.KeyTables {
-    const dir = path.join(c.thaw, "data", "anims");
+    const dir = installPath(c.thaw, "data", "anims");
     return {
         q: fs.readFileSync(findPath(c.thaw, "data", "anims", "standardkeyQ.bin") ?? path.join(dir, "standardkeyQ.bin")),
         t: fs.readFileSync(findPath(c.thaw, "data", "anims", "standardkeyT.bin") ?? path.join(dir, "standardkeyT.bin")),
@@ -385,7 +386,7 @@ function write(out: string, rel: string, data: Buffer | string, files: string[])
 }
 
 export function thug2Human(c: Context): Bone[] {
-    const file = path.join(c.thug2, "Data", "pre", "skeletons.prx");
+    const file = installPath(c.thug2, "Data", "pre", "skeletons.prx");
     const d = prx.find(file, "skeletons\\THPS6_Human.ske.xbx");
     if (d === null) throw new FormatError(`${file}: no THPS6_Human.ske.xbx`);
     const n = d.readUInt32LE(8);
@@ -518,7 +519,7 @@ export function convert(c: Context, out: string, ns: string | null): Result {
         files.push("scripts\\thaw_bmx\\thaw_bmx.qb");
         compiled = true;
         // (phase 4) every command the scripts run is THUG2's or ours (check.ts) - with the game's scripts to hand
-        if (fs.existsSync(path.join(c.thug2, "Data", "pre", "qb_scripts.prx"))) {
+        if (fs.existsSync(installPath(c.thug2, "Data", "pre", "qb_scripts.prx"))) {
             const thug2 = new Thug2(c.thug2);
             const unknown = check.unknownCommands(fs.readFileSync(target), thug2, c.names);
             if (unknown.length)
@@ -770,7 +771,7 @@ export function selfcheck(c: Context, ns: string | null): string[] {
     report.push(`shoulder keys: half the bicep's swing from rest to within ${worstShoulder.toExponential(1)} rad`);
     if (worstPose > 0.05) fail("pose positions differ");
     // the rider's animation names (under THPS6_human) against THUG2's own: a name both have would be loaded twice
-    const loose = path.join(c.thug2, "Data", "scripts", "allanims.ns");
+    const loose = installPath(c.thug2, "Data", "scripts", "allanims.ns");
     if (fs.existsSync(loose)) {
         const text = fs.readFileSync(loose, "latin1");
         const theirs = new Set([...text.matchAll(/descChecksum=(\S+)/g)].map((m) => m[1]!.toLowerCase()));

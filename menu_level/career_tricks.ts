@@ -21,6 +21,7 @@ import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Local, Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import { Float } from "thug2-level-converter-core/lib/numbers.ts";
+import { installPath } from "../install_path.ts";
 import {
     type AnimRow,
     animationKeys,
@@ -118,6 +119,8 @@ export interface TrickSet {
         // (round BATCH9) and the clips of THUG2's skater states the career's scripts send the skater into, which THUG2's
         // skater hasn't (career_anims.ts stateAnims): loaded under their own names
         anims: { own: number; thug2Had: number; missing: string[]; unreadable: string[]; states: string[] } | undefined;
+        // (round CAREERPLAY) its menu's mode starts: brought (installed under their names), and not brought
+        modeStarts: { brought: string[]; notBrought: string[] };
     };
     // (round CAREERANIMS) the source game's clips the set names, loaded as `<id>_<name>` (career_anims.ts)
     anims: { rows: AnimRow[]; rig: SkaterRig } | undefined;
@@ -153,6 +156,13 @@ export const CAS_SKATER_IDLE = "cas_skater_idle";
 // Goto OnGroundAI - the skater select's skater pushed along on the floor)
 export const SHOP_SKATER_IDLE = "shop_skater_idle";
 export const FRONT_END_SKATER_INIT = "front_end_skater_init";
+// (round T3LOOK) and THUG2's skater select's board taken away - skateshop.qb select_skater_hmenu_focus:
+// `MakeSkaterGoto SkateshopAI params={}` then `skater:SwitchOffBoard`, a script of its own (ported_careers.ts
+// addShopSkaterScripts): the goto runs the skater's new script at once up to its first wait (Rider::switch_to_script,
+// 0x00582510), so the board-off came after the shop script's start. THUG2's own shop skater has no board anyway
+// (SkaterInit no_board); THPS3's SkateShopDummyAI begins with SwitchOnBoard and every pro's idle holds it
+// (mainmenu.qb), so while such a career runs, none - the source game's shop skater keeps the board its script shows
+export const FRONT_END_SKATER_BOARD_OFF = "front_end_skater_board_off";
 // (round T3CAS8) and THUG2's skater select's reaction on choosing a skater - skateshop.qb select_skater_hmenu_choose:
 // `skater:Obj_SpawnScript SkateshopGO`, the pro's "go" voice line (PlaySkaterStream type="SSGo"): while such a career
 // runs, the source game's own script of the name if its game had one (THPS4's skateshop.qb has), else none - THPS3's
@@ -274,6 +284,20 @@ export function layerBlood(prefix: string): {
         `script ${prefix}_blood_on {\n    if ! GetGlobalFlag flag=BLOOD_OFF {\n        BloodOn <...>\n    }\n}\n` +
         `script ${prefix}_blood_off {\n    BloodParticlesOff\n}\n`;
     return { rewrites, scripts, ns };
+}
+// (round CAREERPLAY) The pause key: a source script's binding of the root window's pad_start (THPS4's start_practice_run:
+// `SetScreenElementProps id=root_window event_handlers=[{pad_start skateshop_practice_start_pressed}]`, the handler that
+// opens its practice pause menu) binds THUG2's pause key handler, handle_start_pressed - the port's pause, which shows the
+// career's own pause list for the mode (career_pause.ts: THPS4's practice list in its practice level, the items of
+// skateshop_practice_pause_menu). The source's handler is its game's pause screen, which the new front end draws.
+export const PAUSE_KEY_HANDLER = "handle_start_pressed";
+export function pauseKeyRewrite(toks: scriptPort.Tok[]): scriptPort.Tok[] {
+    const [rootWindow, padStart] = [qb.checksum("root_window"), qb.checksum("pad_start")];
+    if (!toks.some((t) => t.name() === rootWindow)) return toks;
+    const to = qb.checksum(PAUSE_KEY_HANDLER);
+    return toks.map((t, k) =>
+        k > 0 && toks[k - 1]!.name() === padStart && t.name() !== null ? scriptPort.nameTok(to, t.i) : t,
+    );
 }
 // The engine's skater kill (THUG2's member, as the source games': the skater put back at a restart).
 const KILL_COMMAND = qb.checksum("Killskater");
@@ -405,7 +429,7 @@ function thug2Globals(game: string): {
     const globals = new Map<number, QbValue>();
     const names = new Map<number, string>();
     const files: qb.QbFile[] = [];
-    for (const [n, data] of prx.entries(path.join(game, "Data", "pre", "qb_scripts.prx"), (n) =>
+    for (const [n, data] of prx.entries(installPath(game, "Data", "pre", "qb_scripts.prx"), (n) =>
         n.toLowerCase().endsWith(".qb"),
     )) {
         const file = parsed(data, n, true); // (THUG2's random jumps carry weights)
@@ -756,6 +780,7 @@ export function buildTrickSet(
     careerCode: Iterable<qb.QbFile> = [],
     levelScripts: ReadonlySet<number> = new Set(),
     messages?: LayerMessages,
+    modeStarts: readonly string[] = [],
 ): TrickSet {
     unread.length = 0;
     const { files, sources } = readSources(folder);
@@ -927,6 +952,11 @@ export function buildTrickSet(
             layer.set(shopGo, qb.checksum(name));
         }
     }
+    // (round CAREERPLAY) the scripts its career menu's mode rows run to start their mode in a level (career_menu.ts
+    // modeStarts: THPS4's Practice, start_practice_run) - run by no object (the menu ran them), installed as the layer's
+    // are; the port runs each once its level has loaded (ported_careers.ts ported_career_mode_start)
+    const modeRoots = new Set(modeStarts.map(qb.checksum).filter((s) => scripts.has(s)));
+    for (const s of modeRoots) roots.add(s);
     // (and the scripts the roots' GotoRandomScript lists go to - randomGotoScripts)
     const randomGotos = randomGotoScripts(files, roots, scripts);
     for (const s of randomGotos) roots.add(s);
@@ -951,6 +981,7 @@ export function buildTrickSet(
             layer.set(qb.checksum(n), defined.get(shopIdle) ?? shopIdle);
         }
         names.set(qb.checksum(FRONT_END_SKATER_INIT), FRONT_END_SKATER_INIT);
+        names.set(qb.checksum(FRONT_END_SKATER_BOARD_OFF), FRONT_END_SKATER_BOARD_OFF);
         names.set(qb.checksum(noInit), noInit);
         names.set(shopGo, SHOP_SKATER_GO);
     }
@@ -971,6 +1002,16 @@ export function buildTrickSet(
     // (round BATCH13: the blood commands - THUG2's blood, by THUG2's setting: layerBlood)
     const blood = layerBlood(`${id}_layer`);
     for (const [k, rewrite] of blood.rewrites) rewrites.set(k, rewrite);
+    // (round CAREERPLAY: the pause key's binding - pauseKeyRewrite - after any other rewrite of the command)
+    {
+        const command = qb.checksum("SetScreenElementProps");
+        const before = rewrites.get(command);
+        rewrites.set(command, (toks) => {
+            const out = before === undefined ? toks : before(toks);
+            return out === null ? null : pauseKeyRewrite(out);
+        });
+        names.set(qb.checksum(PAUSE_KEY_HANDLER), PAUSE_KEY_HANDLER);
+    }
     for (const n of blood.scripts) names.set(qb.checksum(n), n);
     const messageScripts = [...(written?.scripts ?? []), ...blood.scripts].map(qb.checksum);
     let translatedOut = new Map<number, Buffer>();
@@ -996,7 +1037,10 @@ export function buildTrickSet(
                 tr.run(
                     missing
                         .filter((s) => tr.canBring(s))
-                        .map((s) => [s, model.has(s) ? MODEL_BUILDER : scriptPort.SKATER]),
+                        .map((s) => [
+                            s,
+                            modeRoots.has(s) ? scriptPort.NONE : model.has(s) ? MODEL_BUILDER : scriptPort.SKATER,
+                        ]),
                 ),
             ];
         };
@@ -1133,7 +1177,10 @@ export function buildTrickSet(
     const struct = new Struct([...fields].map(([k, v]) => [new Name(k), v]));
     // (round CAREERSKATER) the layer's install: each of THUG2's names its translated script
     const installs = [...layer].filter(([, to]) => translatedOut.has(to));
-    if (shopRuns) installs.push([qb.checksum(FRONT_END_SKATER_INIT), qb.checksum(noInit)]);
+    if (shopRuns) {
+        installs.push([qb.checksum(FRONT_END_SKATER_INIT), qb.checksum(noInit)]);
+        installs.push([qb.checksum(FRONT_END_SKATER_BOARD_OFF), qb.checksum(noInit)]);
+    }
     if (shopGoNone) installs.push([shopGo, qb.checksum(noInit)]);
     const notBrought = [...layerScripts]
         .filter((s) => !translatedOut.has(layer.get(s) ?? s))
@@ -1182,6 +1229,10 @@ export function buildTrickSet(
                 notBrought,
             },
             anims: animCounts,
+            modeStarts: {
+                brought: modeStarts.filter((n) => translatedOut.has(layer.get(qb.checksum(n)) ?? qb.checksum(n))),
+                notBrought: modeStarts.filter((n) => !translatedOut.has(layer.get(qb.checksum(n)) ?? qb.checksum(n))),
+            },
         },
         anims,
     };

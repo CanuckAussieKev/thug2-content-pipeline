@@ -19,6 +19,7 @@ import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { decodeLatin1 } from "thug2-level-converter-core/lib/text.ts";
 import * as thaw from "thug2-thaw-level-converter/thaw/thaw.ts";
 import { scriptToks } from "thug2-thaw-level-converter/thaw/thaw_scripts.ts";
+import { installPath } from "../install_path.ts";
 
 const SIMPLE: Readonly<Record<number, string>> = {
     3: "{",
@@ -141,7 +142,7 @@ export function main(argv: string[]): number {
     const text: string[] = [];
     const paks = values.pak?.length
         ? values.pak
-        : ["qb.pak.wpc", "dbgq.pak.wpc"].map((p) => path.join(game, "data", "pak", p));
+        : ["qb.pak.wpc", "dbgq.pak.wpc"].map((p) => installPath(game, "data", "pak", p));
     for (const file of paks) {
         const pak = path.basename(file);
         if (!fs.existsSync(file)) continue;

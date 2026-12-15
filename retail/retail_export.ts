@@ -77,6 +77,7 @@ import { exitWith, isMain, parseCli, print, runMain } from "thug2-level-converte
 import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { requireNs } from "thug2-level-converter-core/lib/neverscript.ts";
 import { decodeLatin1, encodeLatin1 } from "thug2-level-converter-core/lib/text.ts";
+import { installPath } from "../install_path.ts";
 import * as loadingArtGames from "../menu_level/loading_art_games.ts";
 import * as retailProps from "../prop_packs/retail_props.ts";
 import * as retailRails from "../prop_packs/retail_rails.ts";
@@ -1077,7 +1078,7 @@ function applyWith(options: Options, mode: "install" | "uninstall", ns: Scripts)
             continue;
         }
         fs.rmSync(target);
-        removeEmptyFolders(path.dirname(target), path.join(game, "Data"));
+        removeEmptyFolders(path.dirname(target), installPath(game, "Data"));
     }
     // the limits DLL
     for (const line of dllPlan?.lines ?? []) print(line);
