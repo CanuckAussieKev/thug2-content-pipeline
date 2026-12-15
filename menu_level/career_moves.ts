@@ -27,10 +27,10 @@
 // point), "switch" - THUG2's own off switch for it (a global flag constant, `switchFlag`), read as on while the career
 // runs, "none" - every source game has it; careerMoves fails if one lacks it (a move with no refusal can't go unrefused).
 
-import * as path from "node:path";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
+import { installPath } from "../install_path.ts";
 
 export interface MoveClass {
     move: string; // the name the engine reads (career_moves.cpp kMoveNames, for refusal "engine")
@@ -392,7 +392,7 @@ export function auditStarts(files: Iterable<readonly [string, Uint8Array]>): Sta
 
 // THUG2's script files, [name, data] (Data\pre\qb_scripts.prx).
 export function thug2ScriptFiles(game: string): (readonly [string, Uint8Array])[] {
-    return [...prx.entries(path.join(game, "Data", "pre", "qb_scripts.prx"), (n) => n.toLowerCase().endsWith(".qb"))];
+    return [...prx.entries(installPath(game, "Data", "pre", "qb_scripts.prx"), (n) => n.toLowerCase().endsWith(".qb"))];
 }
 
 // Every name a .qb defines or sets: its globals and every structure key in them (physics.qb's per-rule structures).

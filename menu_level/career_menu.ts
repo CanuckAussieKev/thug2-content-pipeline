@@ -82,6 +82,18 @@ export const THPS4_SCRIPTS: Readonly<Record<string, MenuAction>> = {
     start_practice_run: "practice",
     launch_select_skater_menu: "skater",
 };
+// (round CAREERUI2) The careers that ask for a skater every time one is played (the career entry's choose_skater: its
+// skater select first, its choice opens the career's list - ported_careers.ts newfe_ported_career_begin), and why:
+export const ASKS_SKATER: Readonly<Record<string, string>> = {
+    // (a fact of its scripts: skateshop.qb create_career_options_menu - Continue Career opens launch_select_skater_menu,
+    // New Career new_career_launch_select_skater_menu, which opens it after GoalManager_ResetCareer)
+    THPS4: "skateshop.qb create_career_options_menu: Continue Career and New Career both open its skater select",
+    // (THPS3's career menu kept the skater chosen - its Choose Skater row changed it: the user's decision, 2026-12-15 -
+    // docs/careers/differences.md - that THPS3's career asks every time too, as THPS4's)
+    THPS3: "the user's decision (2026-12-15): asked every time, as THPS4 - THPS3 kept the skater chosen",
+};
+export const asksSkater = (game: string): boolean => ASKS_SKATER[game.toUpperCase()] !== undefined;
+
 // The conditions create_ss_menu tests, as a single-player career game has them.
 export const CONDITIONS: Readonly<Record<string, boolean>> = {
     gamemodeequals_is_net: false,
@@ -335,6 +347,53 @@ export function careerPracticeLevel(game: string, scripts: string): string | und
                 return nameOf(new Name(u32(toks[j + 2]!.p)), names);
     }
     return undefined;
+}
+
+// (round CAREERPLAY) The actions that start a mode of their game in a level (Practice: THPS4's skater skating its skate
+// shop): the row's script (`source`) is the game's own start of that mode - in THPS4 it ran in the level already loaded
+// (start_practice_run: the skater camera back from the menu's camera anim, the skater dropped in, Start its pause). The
+// port loads the level, then runs the game's script (career_tricks.ts brings it; ported_careers.ts
+// ported_career_mode_start) - a mode started by loading its level alone keeps whatever the level sets up for its game's
+// front end (the skate shop's restart plays its menu camera, held, and a held camera refuses the pause).
+export const MODE_ACTIONS: ReadonlySet<MenuAction> = new Set<MenuAction>(["practice"]);
+export function modeStarts(rows: readonly MenuRow[]): string[] {
+    return [...new Set(rows.filter((r) => r.action !== undefined && MODE_ACTIONS.has(r.action)).map((r) => r.source))];
+}
+
+// (round CAREERPLAY) The port's screen of each action the career's menu opens (ported_careers.ts ported_career_menu_row)
+// where it is a script of its own; a brought script's call of its game's screen for the action (the deck page's way back
+// calls create_secrets_menu - THPS4's shop) runs the port's (career_cas.ts `screens`). (round CAREERPLAY2) The
+// appearance action - THPS4's skateshop_create_cas_menu, its Create-a-Skater screen - is the career's own entry to its
+// Create-a-Skater with its game's screen built (career_cas.ts casEnter), named by the set: not listed here.
+export const ACTION_SCREENS: Readonly<Partial<Record<MenuAction, string>>> = {
+    cash: "ported_career_shop",
+    progress: "ported_career_progress_menu_create",
+};
+// And the pages inside those screens the port has pages of: THPS4's Create-a-Skater main page (skateshop.qb
+// edit_skater_create_main_menu - its pages' way back) is the port's CAS main page, THUG2's create_edit_skater_menu with the
+// career's categories (it focuses THUG2's category bar again, which a page of its game's run in its game's screen
+// unfocused - career_cas.ts casScreen); THPS4's shop list (secrets_menu.qb create_secrets_sub_menu index=<n>, the
+// secret_types list n - its buy dialogs' way back) the port's list (ported_career_shop_list, the shop's list n: the
+// converter reads the lists in secret_types' order).
+export const THPS4_PAGES: Readonly<Record<string, string>> = {
+    edit_skater_create_main_menu: "create_edit_skater_menu",
+    create_secrets_sub_menu: "ported_career_shop_list",
+};
+export function menuScreenScripts(game: string): Map<string, string> {
+    const thps4 = game.toUpperCase() === "THPS4";
+    const scripts = thps4 ? THPS4_SCRIPTS : {};
+    const out = new Map<string, string>();
+    for (const [script, action] of Object.entries(scripts)) {
+        const to = ACTION_SCREENS[action];
+        if (to !== undefined) out.set(script, to);
+    }
+    for (const [script, to] of Object.entries(thps4 ? THPS4_PAGES : {})) out.set(script, to);
+    return out;
+}
+// (round CAREERPLAY2) Its game's script for the appearance action (THPS4's skateshop_create_cas_menu), undefined none.
+export function appearanceScript(game: string): string | undefined {
+    const scripts = game.toUpperCase() === "THPS4" ? THPS4_SCRIPTS : {};
+    return Object.entries(scripts).find(([, action]) => action === "appearance")?.[0];
 }
 
 // The rows as the careers entry's `menu=[...]` (NeverScript): text and action (none: `action=unknown`).

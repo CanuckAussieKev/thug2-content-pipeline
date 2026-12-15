@@ -33,6 +33,7 @@ import {
     perSkaterNs,
     REPLAY_SCRIPTS,
     saveImportText,
+    shopGlobalScripts,
     unlockText,
 } from "./ported_careers.ts";
 
@@ -1102,10 +1103,15 @@ test("CasAI's idle loop made cas_skater_idle (round T3CAS6): THUG2's loop as it 
 });
 
 test("SkateshopAI's init and idle made scripts of their own (round T3CAS7): THUG2's as they were", () => {
+    // (round T3LOOK: and the skater select's board-off after its goto)
+    const focus =
+        "script select_skater_hmenu_focus {\n    if LevelIs Load_MainMenu {\n        StopStream \n" +
+        "        MakeSkaterGoto SkateshopAI Params={} \n        skater:SwitchOffBoard \n        get_name \n    } \n} \n";
     const shopAi =
         "script SkateshopAI {stopskateshopstreams = 1 \n    no_board = no_board \n" +
         "    SkaterInit NoEndRun ReturnControl NoAnims no_board=<no_board> \n    skater:unhide \n" +
         '    printf "skater" \n    stream_freq = 0 \n    PlayAnim Anim=FrontEnd_1 \n    while {\n        wait 1 frame \n    } \n} \n' +
+        focus +
         "script start_internet_game {\n}\n";
     assert.equal(
         addShopSkaterScripts(shopAi),
@@ -1114,8 +1120,12 @@ test("SkateshopAI's init and idle made scripts of their own (round T3CAS7): THUG
             '    printf "skater" \n    shop_skater_idle <...>\n} \n' +
             "script shop_skater_idle {\n    stream_freq = 0 \n    PlayAnim Anim=FrontEnd_1 \n    while {\n        wait 1 frame \n    } \n} \n" +
             "script front_end_skater_init {\n    SkaterInit <...>\n}\n" +
+            "script front_end_skater_board_off {\n    SwitchOffBoard\n}\n" +
+            focus.replace("skater:SwitchOffBoard \n", "skater:front_end_skater_board_off\n") +
             "script start_internet_game {\n}\n",
     );
+    // (the statement not there once: refused)
+    assert.throws(() => addShopSkaterScripts(shopAi.replace(focus, "")));
 });
 
 test("career UI (round CAREERUI): the shop row runs, the main menu gives way to a quit's skater select / shop", () => {
@@ -1192,4 +1202,27 @@ test("addDeckLock: an option with deck_bit asks PortedCareer_DeckUnlocked before
                 ` {20}<frontend_desc> = "${DECK_LOCKED_TEXT}"\\n {16}\\}\\n {12}\\}\\n {12}GetUpperCaseString`,
         ),
     );
+});
+
+test("a shop row opening its game's screen, and the shop's global (round CAREERPLAY)", () => {
+    const career: Career = {
+        ...CAREER,
+        shop: {
+            title: "SECRETS",
+            menu_global: "in_secrets_menu",
+            lists: [
+                { title: "Levels", items: [] },
+                { title: "Decks", items: [], opens: { script: "launch_secret_decks", flags: ["from_secrets"] } },
+            ],
+        },
+    };
+    const global = careersGlobal([career]);
+    assert.match(
+        global,
+        /\{title="Levels" items=\[\]\} \{title="Decks" opens=\{screen=launch_secret_decks params=\{from_secrets\}\} items=\[\]\}/,
+    );
+    const scripts = shopGlobalScripts([career]);
+    assert.match(scripts, /^in_secrets_menu = 0\n/);
+    assert.match(scripts, /if PortedCareer_Active career=thps4 \{\n {8}change in_secrets_menu=<value>/);
+    assert.equal(shopGlobalScripts([CAREER]), "script ported_career_shop_open_global {\n}\n");
 });

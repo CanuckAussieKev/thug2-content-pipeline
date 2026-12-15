@@ -42,6 +42,7 @@ import {
 import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import * as thaw from "thug2-thaw-level-converter/thaw/thaw.ts";
 import { plain, scriptToks } from "thug2-thaw-level-converter/thaw/thaw_scripts.ts";
+import { installPath } from "../install_path.ts";
 import { renderBody } from "./dump_scripts.ts";
 import { renderScript } from "./thaw_ns.ts";
 
@@ -350,7 +351,7 @@ export function extractBikeScripts(text: string, thawScripts: ThawScripts): [str
 
 function thawFiles(thawDir: string): [string, string] {
     const root = resolveInstall(thawDir, "thaw");
-    const qbPak = path.join(root, "data", "pak", "qb.pak.wpc");
+    const qbPak = installPath(root, "data", "pak", "qb.pak.wpc");
     if (!fs.existsSync(qbPak)) throw new FormatError(`THAW: ${qbPak} not found`);
     return [qbPak, root];
 }
