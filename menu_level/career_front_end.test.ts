@@ -4,6 +4,7 @@ import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import {
     addCasExitHook,
     addCasPlaceHook,
+    addSelectLogoHook,
     addShopPlaceHooks,
     calledPlace,
     FRONT_END_HOOKS,
@@ -254,7 +255,16 @@ function thps3Like(): SourceScripts {
                 [t(0x28)],
             ],
         ],
-        [qb.checksum("BoardBack"), [play("Cam_BoardBack01"), [n("MakeSkaterGoto"), n("MoveBack")], [n("TVInit")]]],
+        [
+            qb.checksum("BoardBack"),
+            [
+                play("Cam_BoardBack01"),
+                [n("MakeSkaterGoto"), n("MoveBack")],
+                [n("TVInit")],
+                [n("ResetSkaterRotation")],
+                [n("EnableSkaterRotation")],
+            ],
+        ],
         [
             qb.checksum("TVInit"),
             [
@@ -278,7 +288,13 @@ test("screenPlace / calledPlace: player 1's branch, the skater's script, the obj
     assert.equal(board.goto, "MoveToCounter");
     const back = calledPlace(src, qb.checksum("BoardBack"), new Set());
     assert.equal(back.clip, "Cam_BoardBack01");
-    assert.deepEqual(back.shows, ['Invisible prefix="tv_"', "Visible name=tv_idle"]);
+    // (round COMBINEDFE: THPS3's rotation switches kept in order with the shows - port decision D-96)
+    assert.deepEqual(back.shows, [
+        'Invisible prefix="tv_"',
+        "Visible name=tv_idle",
+        "ResetSkaterRotation",
+        "EnableSkaterRotation",
+    ]);
 });
 
 test("frontEndLayer (round CAREERFE2): ways back, the level's start, the TV, the part cameras", () => {
@@ -297,7 +313,7 @@ test("frontEndLayer (round CAREERFE2): ways back, the level's start, the TV, the
     // the menu from the board: its way back's camera and skater script, else its own
     assert.match(
         layer.ns,
-        /b=menu \{\n {8}placed = 0\n {8}if GotParam from \{\n {12}if ChecksumEquals a=<from> b=board \{\n {16}KillSkaterCamAnim all\n {16}PlaySkaterCamAnim name=Cam_BoardBack01 play_hold\n {16}MakeSkaterGoto MoveBack\n {16}Invisible prefix="tv_"\n {16}Visible name=tv_idle\n {16}placed = 1\n/,
+        /b=menu \{\n {8}placed = 0\n {8}if GotParam from \{\n {12}if ChecksumEquals a=<from> b=board \{\n {16}KillSkaterCamAnim all\n {16}PlaySkaterCamAnim name=Cam_BoardBack01 play_hold\n {16}MakeSkaterGoto MoveBack\n {16}Invisible prefix="tv_"\n {16}Visible name=tv_idle\n {16}ResetSkaterRotation\n {16}EnableSkaterRotation\n {16}placed = 1\n/,
     );
     assert.match(
         layer.ns,
@@ -328,4 +344,18 @@ test("addCasExitHook: THUG2's statement made a hook, as they were", () => {
     );
     assert.match(cas, /\n {4}front_end_cas_exit\n {4}if GotParam use_cam_anim_for_back/);
     assert.match(cas, /script front_end_cas_exit \{\n\}/);
+});
+
+test("addSelectLogoHook (port decision D-97): THUG2's logo sprite on its skater select a hook, as it was; a career's none", () => {
+    const ss =
+        "script create_select_skater_menu {\n    x\n    CreateScreenElement {\n        Type=SpriteElement \n        texture=goal_grad \n    } \n" +
+        "    CreateScreenElement {\n        Type=SpriteElement \n        parent=select_skater_anchor \n        texture=thug_2 \n        alpha=0.5 \n    } \n    y\n}\n";
+    const out = addSelectLogoHook(ss);
+    assert.match(out, /texture=goal_grad \n {4}\} \n {4}front_end_select_logo\n {4}y\n/);
+    assert.match(
+        out,
+        /script front_end_select_logo \{\n {4}CreateScreenElement \{\n {8}Type=SpriteElement \n {8}parent=select_skater_anchor \n {8}texture=thug_2 \n {8}alpha=0\.5 \n {4}\}\n\}\n/,
+    );
+    const layer = frontEndLayer("t3", thps3Like(), new Map([["menu", "Menu"]]), "Menu");
+    assert.match(layer.ns, /\n {4}front_end_select_logo=t3_front_end_none\n/);
 });

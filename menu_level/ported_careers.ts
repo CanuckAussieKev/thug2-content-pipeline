@@ -27,6 +27,7 @@ import { type CareerCheats, CHEAT_SCRIPTS, careerCheats, unlockGlobalsText } fro
 import {
     addCasExitHook,
     addCasPlaceHook,
+    addSelectLogoHook,
     addShopPlaceHooks,
     casAnimScripts,
     type FrontEndExtras,
@@ -4181,6 +4182,7 @@ export function addSkaterSelectLoad(text: string): string {
 export function addCareerMenuReturnSkateshop(text: string): string {
     text = addShopSkaterScripts(text);
     text = addShopPlaceHooks(text); // (round CAREERSHOP2: career_front_end.ts)
+    text = addSelectLogoHook(text); // (round COMBINEDFE, port decision D-97: career_front_end.ts)
     text = insertAfterOnce(text, LAUNCH_SS_ANCHOR, LAUNCH_SS_RETURN, "skateshop.qb");
     text = addSkaterSelectLoad(text);
     text = insertAfterOnce(text, SELECT_BACK_ANCHOR, SELECT_BACK_RETURN, "skateshop.qb");

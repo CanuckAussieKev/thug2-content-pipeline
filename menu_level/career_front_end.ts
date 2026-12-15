@@ -50,7 +50,12 @@ export const FRONT_END_HOOKS = {
     levelTv: "front_end_level_tv",
     // (round CAREERFE2) mainmenu_cas.qb edit_skater_exit_sub_menu: a part's menu left (its camera back) - THUG2's none
     casExit: "front_end_cas_exit",
+    // (round COMBINEDFE, port decision D-97) skateshop.qb create_select_skater_menu: THUG2's own logo sprite on its skater
+    // select (texture=thug_2) - a career's screens show only its game's pictures: the career's none
+    selectLogo: "front_end_select_logo",
 } as const;
+// (port decision D-97) THUG2's logo picture its skater select draws
+export const THUG2_SELECT_LOGO = "thug_2";
 // THUG2's scripts the career's lends in whole: its Create-a-Skater camera and its spinning main menu's geometry.
 export const CAS_CAMERA = "cas_setup_rotating_camera";
 export const SPIN_MENU_VISIBLE = "spin_menu_visible";
@@ -174,8 +179,13 @@ export function screenPlace(lines: readonly Tok[][] | undefined, names: Readonly
 const MOVE_TO = qb.checksum("Obj_MoveToNode");
 const PLAY = qb.checksum("PlaySkaterCamAnim");
 const GOTO = qb.checksum("MakeSkaterGoto");
+// (round CAREERFE2) its statements showing or hiding the level's objects; (round COMBINEDFE, port decision D-96) and
+// THPS3's skater rotation switches - its career menu's camera script turns it on (MainMenuToPlayer1CamAnim), its level
+// select's and board shop's off (the engine's front_end_rotation.cpp) - kept in order with them
 const SHOW = new Map(
-    [qb.checksum("Visible"), qb.checksum("Invisible")].map((k, i) => [k, i === 0 ? "Visible" : "Invisible"]),
+    ["Visible", "Invisible", "EnableSkaterRotation", "DisableSkaterRotation", "ResetSkaterRotation"].map(
+        (n) => [qb.checksum(n), n] as const,
+    ),
 );
 const PROFILE_IS = qb.checksum("CurrentSkaterProfileIs");
 const NAME_KEY = qb.checksum("name");
@@ -484,6 +494,7 @@ export function frontEndLayer(
         [SELECT_SHORTCUT, selectHandler(source) ?? name("none")],
         [FRONT_END_HOOKS.levelTv, extras.tvs === undefined ? name("none") : name("level_tv")],
         [FRONT_END_HOOKS.casExit, extras.casAnims === undefined ? name("none") : name("cas_exit")],
+        [FRONT_END_HOOKS.selectLogo, name("none")], // (port decision D-97)
     ];
     report.push(`career ${id}: its Select shortcut - ${selectHandler(source) ?? "none (its game had none)"}`);
     ns += `${global} = {\n${lend.map(([k, v]) => `    ${k}=${v}\n`).join("")}}\n`;
@@ -604,6 +615,23 @@ function inScript(
 const MOVE_ON_SKATER = /^( *)skater:Obj_MoveToNode (name=[^\n]*?) ?\n/m;
 const TURN_ON_SKATER = /^( *)skater:Rotate (y=[^\n]*?) ?\n/m;
 const FAKE_LIGHTS = /^( *)FakeLights percent=(\S+) prefix=(\w+) ?\n/gm;
+
+// (round COMBINEDFE, port decision D-97) skateshop.qb create_select_skater_menu: its sprite of THUG2's logo a statement
+// of its own (FRONT_END_HOOKS.selectLogo, THUG2's statement as it was; a career's front-end layer lends none).
+export function addSelectLogoHook(text: string): string {
+    const file = "skateshop.qb";
+    const logo = new RegExp(
+        `^( *)CreateScreenElement \\{\\n((?:\\1 +[^\\n]*\\n)*?\\1 +texture=${THUG2_SELECT_LOGO} ?\\n(?:\\1 +[^\\n]*\\n)*?)\\1\\} ?\\n`,
+        "m",
+    );
+    const hook = FRONT_END_HOOKS.selectLogo;
+    const edit = inScript(text, "create_select_skater_menu", file, logo, (m) => `${m[1]}${hook}\n`);
+    const body = edit.m[2]!.replaceAll(new RegExp(`^${edit.m[1]}`, "gm"), "    ");
+    const def = `script ${hook} {\n    CreateScreenElement {\n${body}    }\n}\n`;
+    const register = edit.text.indexOf("\n__register_checksums__");
+    const at = register >= 0 ? register + 1 : edit.text.length;
+    return edit.text.slice(0, at) + def + edit.text.slice(at);
+}
 
 // skateshop.qb: SkateshopAI's placement of the shop skater (its node, then its turn), the skater select's Back putting it
 // there again (select_skater_menu_back), and every FakeLights of THUG2's main-menu lights - each a call of a script of its

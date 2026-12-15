@@ -260,6 +260,15 @@ export const SHARED_LEVEL_FILES =
 export const CAREER_ENGINE_COMMANDS: readonly string[] = [
     "SetExceptionThatPreservesBalanceTrick", // balance_trick.cpp (THPS3.exe 0x004B1752, THPS4.exe 0x004D455B)
     "IsGrind", // ported_career.cpp (THPS3.exe 0x004B1EA5, THPS4.exe 0x004D4E15)
+    // (round COMBINEDFE, port decision D-96) THPS3's front-end skater rotation and profile test - front_end_rotation.cpp
+    // (THPS3.exe 0x00418450, 0x004184A0, 0x004184F0, 0x004182D0) - and its skater's shadow switches - the shadow
+    // component's members (THPS3.exe 0x004AB380 / 0x004AB2F0): its board shop's walk to the counter and back
+    "EnableSkaterRotation",
+    "DisableSkaterRotation",
+    "ResetSkaterRotation",
+    "CurrentSkaterProfileIs",
+    "SwitchOffShadow",
+    "SwitchOnShadow",
 ];
 // (round BATCH13) The source games' blood commands (THPS3's / THPS4's skater members BloodOn / BloodOff - THPS3.exe
 // 0x004B26F0 is BloodOff: the blood-on-bone bit cleared): the user's decision 2026-12-14 - THUG2's blood in their place,

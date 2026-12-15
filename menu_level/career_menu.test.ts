@@ -91,6 +91,8 @@ test("CAREERUI2: the skater select's Back goes to the career's while a career sc
         "script select_skater_menu_add_hmenu_items {\n        if ! GetGlobalFlag flag=(<unlock_flag> + 0) {\n        }\n}\n",
         // (round T3LOAD: the select's Load Skater, which addSkaterSelectLoad requires once)
         "script ss_overwrite_warning {\n    x\n}\n",
+        // (round COMBINEDFE: the select's logo sprite, which addSelectLogoHook requires once - port decision D-97)
+        "script create_select_skater_menu {\n    CreateScreenElement {\n        Type=SpriteElement \n        texture=thug_2 \n    } \n}\n",
         // (round CAREERFE: the select's choice - in a level, the choice applied, then back to the game)
         "script select_skater_hmenu_choose {\n    if LevelIs Load_MainMenu {\n        launch_ss_menu\n    } else {\n" +
             "        load_pro_skater\n        exit_pause_menu\n    }\n}\n",
