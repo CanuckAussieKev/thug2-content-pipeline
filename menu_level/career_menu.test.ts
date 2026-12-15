@@ -2,7 +2,18 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type MenuRow, menuReport, menuRowsNs, NOT_RUN_WHY, RUNS, THPS3_LINKS, THPS4_SCRIPTS } from "./career_menu.ts";
+import {
+    ASKS_SKATER,
+    asksSkater,
+    type MenuRow,
+    menuReport,
+    menuRowsNs,
+    NOT_RUN_WHY,
+    RUNS,
+    THPS3_LINKS,
+    THPS4_SCRIPTS,
+} from "./career_menu.ts";
+import { addCareerMenuReturnSkateshop } from "./ported_careers.ts";
 
 test("a career's rows as the careers entry's menu=[...]", () => {
     const rows: MenuRow[] = [
@@ -33,4 +44,26 @@ test("a row the port doesn't run says what keeps it from running; stats runs (T3
     }
     const report = menuReport([{ text: "Load Skater", action: "load", source: "load_skater" }]);
     assert.match(report, /not run yet: THPS3.s Load Skater/);
+});
+
+test("CAREERUI2: THPS4 and THPS3 ask for a skater at every start, each with its reason", () => {
+    assert.ok(asksSkater("thps4") && asksSkater("THPS3"));
+    assert.ok(!asksSkater("THUG1"));
+    assert.match(ASKS_SKATER.THPS4!, /create_career_options_menu/);
+    assert.match(ASKS_SKATER.THPS3!, /user's decision/);
+});
+
+test("CAREERUI2: the skater select's Back goes to the career's while a career screen opened it", () => {
+    const shop = [
+        "script launch_ss_menu {\n    x\n}\n",
+        "script select_skater_menu_back {\n    call <callback>\n}\n",
+        "script SkateshopAI {\n    SkaterInit a ReturnControl\n    stream_freq = 0\n    idle\n}\n",
+        "script select_skater_menu_add_hmenu_items {\n        if ! GetGlobalFlag flag=(<unlock_flag> + 0) {\n        }\n}\n",
+    ].join("");
+    const out = addCareerMenuReturnSkateshop(shop);
+    assert.match(
+        out,
+        /script select_skater_menu_back \{\n {4}if \(ported_career_menu_open = 1\) \{\n {8}callback = ported_career_select_back\n/,
+    );
+    assert.match(out, /ported_career_menu_start = 0\n/);
 });

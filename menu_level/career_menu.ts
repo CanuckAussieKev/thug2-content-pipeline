@@ -81,6 +81,18 @@ export const THPS4_SCRIPTS: Readonly<Record<string, MenuAction>> = {
     start_practice_run: "practice",
     launch_select_skater_menu: "skater",
 };
+// (round CAREERUI2) The careers that ask for a skater every time one is played (the career entry's choose_skater: its
+// skater select first, its choice opens the career's list - ported_careers.ts newfe_ported_career_begin), and why:
+export const ASKS_SKATER: Readonly<Record<string, string>> = {
+    // (a fact of its scripts: skateshop.qb create_career_options_menu - Continue Career opens launch_select_skater_menu,
+    // New Career new_career_launch_select_skater_menu, which opens it after GoalManager_ResetCareer)
+    THPS4: "skateshop.qb create_career_options_menu: Continue Career and New Career both open its skater select",
+    // (THPS3's career menu kept the skater chosen - its Choose Skater row changed it: the user's decision, 2026-12-15 -
+    // docs/careers/differences.md - that THPS3's career asks every time too, as THPS4's)
+    THPS3: "the user's decision (2026-12-15): asked every time, as THPS4 - THPS3 kept the skater chosen",
+};
+export const asksSkater = (game: string): boolean => ASKS_SKATER[game.toUpperCase()] !== undefined;
+
 // The conditions create_ss_menu tests, as a single-player career game has them.
 export const CONDITIONS: Readonly<Record<string, boolean>> = {
     gamemodeequals_is_net: false,

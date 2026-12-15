@@ -24,6 +24,7 @@ import { type BuiltAnims, buildAnims, loadScript, SKATER_RIGS, writeAnims } from
 import { buildCasSet, CAS_RIGS, type CasSet, type Decompile, thug2MenuScripts, writeCasFiles } from "./career_cas.ts";
 import { buildThps3CasSet } from "./career_cas_thps3.ts";
 import {
+    asksSkater,
     careerMenuRows,
     careerPracticeLevel,
     RUNS as MENU_RUNS,
@@ -1186,7 +1187,11 @@ export function careersGlobal(careers: readonly Career[]): string {
         const cas = casSet === undefined ? "" : ` cas_set=${casSet.global}`;
         // (round T3CAS4: menu - its game's own career menu rows, career_menu.ts; newfe_ported_career_menu adds them)
         const menuRows = careerMenu.get(career);
-        const menu = menuRows?.length ? ` ${menuRowsNs(menuRows)}` : "";
+        // (round CAREERUI2: choose_skater - with its game's career menu, the skater asked for at every start,
+        // career_menu.ts ASKS_SKATER)
+        const menu = menuRows?.length
+            ? ` ${menuRowsNs(menuRows)}${asksSkater(career.game) ? " choose_skater=1" : ""}`
+            : "";
         const practiceLevel = careerPractice.get(career);
         const practice = practiceLevel === undefined ? "" : ` practice=${practiceLevel}`;
         const skaterProfile = skaterProfileText(career.skater_profile);
@@ -1821,6 +1826,7 @@ script ported_career_menu_row {
 }
 script ported_career_menu_reopen {
     change ported_career_menu_open=0
+    change ported_career_menu_start=0
     PortedCareer_Save
     if ObjectExists id=current_menu_anchor {
         DestroyScreenElement id=current_menu_anchor
@@ -3129,6 +3135,7 @@ const CAREER_START_SCRIPTS = String.raw`script newfe_ported_career_start_menu {
         newfe_career_menu
         return
     }
+    PortedCareer_ShowMenu career=<career>
     make_new_roundbar_menu title=(ported_careers [<index>].title) pos=(130.0, 100.0) spacing=6 pad_back_script=generic_menu_pad_back pad_back_params={callback=newfe_career_menu} vmenu_id=newfe_ported_career_start_vmenu
     if PortedCareer_HasSave career=<career> {
         add_roundbar_menu_item text="NEW CAREER" id=menu_newfe_new_career pad_choose_script=newfe_ported_career_new_warning pad_choose_params={career=<career>}
@@ -3261,8 +3268,41 @@ script newfe_ported_career_begin {
     ported_career_index career=<career>
     if GotParam index {
         change_gamemode_portedcareer mode=(ported_careers [<index>].mode)
+        if StructureContains structure=(ported_careers [<index>]) choose_skater {
+            // (round CAREERUI2: the skater asked for at every start - choose_skater, career_menu.ts ASKS_SKATER - its
+            // choice opens the career's list, its Back the menu the career was opened from)
+            change ported_career_menu_open=1
+            change ported_career_menu_start=1
+            change ported_career_menu_career=<career>
+            change ported_career_menu_back=newfe_career_menu
+            change ported_career_menu_focus=none
+            launch_select_skater_menu callback=ported_career_menu_reopen
+            return
+        }
     }
     newfe_ported_career_menu career=<career>
+}
+// (round CAREERUI2) Back from the skater select a career row or its start opened (skateshop.qb select_skater_menu_back's
+// callback while ported_career_menu_open is set - addCareerMenuReturnSkateshop): the career's list, or - asked at the
+// career's start - the menu the career was opened from (its own menu with progress saved or a save to import, else the
+// CAREER menu), as THPS4's skater select went back to its career options.
+script ported_career_select_back {
+    if (ported_career_menu_start = 1) {
+        change ported_career_menu_start=0
+        change ported_career_menu_open=0
+        career = (ported_career_menu_career)
+        if PortedCareer_HasSave career=<career> {
+            newfe_ported_career_start_menu career=<career>
+            return
+        }
+        if PortedCareer_CanImportSave career=<career> {
+            newfe_ported_career_start_menu career=<career>
+            return
+        }
+        newfe_career_menu
+        return
+    }
+    ported_career_menu_reopen
 }
 ` + CAREER_START_SCRIPTS;
 
@@ -3288,10 +3328,16 @@ export const SKATESHOP_QB = "scripts\\game\\menu\\skateshop.qb";
 const LAUNCH_SS_ANCHOR = "script launch_ss_menu {\n";
 const LAUNCH_SS_RETURN =
     "    if (ported_career_menu_open = 1) {\n        ported_career_menu_reopen\n        return\n    }\n";
+// (round CAREERUI2) The skater select's Back while a career's screen opened it: the career's (ported_career_select_back)
+// in place of the callback THUG2's skater select names by game mode (create_main_menu in a ported career's - which ended
+// the career).
+const SELECT_BACK_ANCHOR = "script select_skater_menu_back {\n";
+const SELECT_BACK_RETURN =
+    "    if (ported_career_menu_open = 1) {\n        callback = ported_career_select_back\n    }\n";
 const MENU_GLOBALS =
     "ported_career_menu_open = 0\nported_career_menu_career = none\nported_career_menu_back = none\n" +
     "ported_career_after_quit = none\nported_career_after_quit_career = none\n" +
-    "ported_career_menu_focus = none\nported_career_cas_stats_open = 0\n";
+    "ported_career_menu_focus = none\nported_career_cas_stats_open = 0\nported_career_menu_start = 0\n";
 const CAS_EXIT_ANCHOR = "script edit_skater_menu_exit {\n";
 const CAS_EXIT_RETURN =
     "    if (ported_career_menu_open = 1) {\n        if ! GotParam just_exit {\n            ported_career_cas_close\n        }\n        return\n    }\n";
@@ -3324,6 +3370,7 @@ function replaceOnce(text: string, from: string, to: string, file: string): stri
 export function addCareerMenuReturnSkateshop(text: string): string {
     text = addShopSkaterScripts(text);
     text = insertAfterOnce(text, LAUNCH_SS_ANCHOR, LAUNCH_SS_RETURN, "skateshop.qb");
+    text = insertAfterOnce(text, SELECT_BACK_ANCHOR, SELECT_BACK_RETURN, "skateshop.qb");
     text = replaceOnce(text, SKATER_LOCK, SKATER_LOCK_CAREER, "skateshop.qb");
     const register = text.indexOf("\n__register_checksums__");
     const at = register >= 0 ? register + 1 : text.length;
