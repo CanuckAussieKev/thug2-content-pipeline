@@ -17,6 +17,7 @@
     "menu_level/loading_select.ts",
     "menu_level/main_menu.ts",
     "menu_level/make_menu_level.ts",
+    "menu_level/negation_audit.ts",
     "menu_level/overlay_names.ts",
     "menu_level/scenic_art.ts",
     "menu_level/scenic_capture.ts",
