@@ -20,7 +20,14 @@ import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import { exitWith } from "thug2-level-converter-core/lib/cli.ts";
 import * as thps3Messages from "thug2-thps3-level-converter/thps3_levels/thps3_career_scripts.ts";
-import { type BuiltAnims, buildAnims, loadScript, SKATER_RIGS, writeAnims } from "./career_anims.ts";
+import {
+    type BuiltAnims,
+    buildAnims,
+    engineParticleTextures,
+    loadScript,
+    SKATER_RIGS,
+    writeAnims,
+} from "./career_anims.ts";
 import { buildCasSet, CAS_RIGS, type CasSet, type Decompile, thug2MenuScripts, writeCasFiles } from "./career_cas.ts";
 import { buildThps3CasSet } from "./career_cas_thps3.ts";
 import { type CareerCheats, CHEAT_SCRIPTS, careerCheats, unlockGlobalsText } from "./career_cheats.ts";
@@ -717,7 +724,11 @@ export function addMoves(
                           rig: rigOf.rig(install, game),
                           ...(rigOf.shopIdle === undefined ? {} : { shopIdle: rigOf.shopIdle }),
                           ...(rigOf.memberScripts === undefined ? {} : { memberScripts: rigOf.memberScripts }),
+                          ...(rigOf.engineParticles === undefined ? {} : { engineParticles: rigOf.engineParticles }),
                       };
+            // (round T3PARTICLES) its engine particles' textures, written with its animations (writeCareerAnims)
+            if (rigOf?.engineParticles !== undefined && install !== undefined)
+                careerParticleTextures.set(career, engineParticleTextures(career.id, install, rigOf.engineParticles));
             // (round BATCH9: the career's levels' converted scripts - each career level's folder's .qb: the level's
             // own and its career .qb - for the clips of the skater states they send the skater into; career_qb is a
             // data path, from the staging folder the careers folder is in)
@@ -786,6 +797,11 @@ export function addMoves(
                           (c.anims.states.length ? ` (${c.anims.states.join(" ")})` : "")) +
                     (c.scriptsLeftOut.length
                         ? `; left out of its scripts: ${c.scriptsLeftOut.map(([r, n]) => `${r} x${n}`).join(", ")}`
+                        : "") +
+                    (c.engineParticles.length
+                        ? `; its game's engine particles (round T3PARTICLES), the engine's commands for its members: ${c.engineParticles
+                              .map((e) => `${e.member} x${e.calls} -> ${e.command}`)
+                              .join(", ")}`
                         : "") +
                     (c.modeStarts.brought.length || c.modeStarts.notBrought.length
                         ? `; its menu's mode starts (round CAREERPLAY): ${c.modeStarts.brought.join(" ") || "none"} brought` +
@@ -3121,10 +3137,24 @@ function builtAnims(career: Career): BuiltAnims | undefined {
 function careerAnimsScripts(careers: readonly Career[]): string {
     return careers.map((c) => builtAnims(c)?.script ?? "").join("");
 }
-// The careers' tricks' clips into the overlay (anims\<ID>_Tricks\...). Returns report lines.
+// (round T3PARTICLES) Each career's engine particle textures (career_anims.ts engineParticleTextures), by addMoves.
+const careerParticleTextures = new WeakMap<Career, Map<string, Buffer>>();
+// The careers' tricks' clips into the overlay (anims\<ID>_Tricks\...) - and their engine particles' textures (images\
+// <id>_particles\...). Returns report lines.
 export function writeCareerAnims(careers: readonly Career[], overlay: string): string[] {
     const report: string[] = [];
     for (const career of careers) {
+        const textures = careerParticleTextures.get(career);
+        if (textures !== undefined) {
+            for (const [rel, bytes] of textures) {
+                const to = path.join(overlay, ...rel.split("/"));
+                fs.mkdirSync(path.dirname(to), { recursive: true });
+                fs.writeFileSync(to, bytes);
+            }
+            report.push(
+                `career ${career.id}: ${textures.size} engine particle textures (${[...textures.keys()].map((k) => path.basename(k, ".img.xbx")).join(" ")})`,
+            );
+        }
         const built = builtAnims(career);
         if (built === undefined) continue;
         report.push(

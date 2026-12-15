@@ -26,11 +26,14 @@ import * as path from "node:path";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import { type Track, writeAnim } from "thug2-level-converter-core/level_port/thug2_skeleton.ts";
+import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
 import { decodeLatin1 } from "thug2-level-converter-core/lib/text.ts";
+import * as thps3Peds from "thug2-thps3-level-converter/thps3_levels/thps3_peds.ts";
 import type { Clip, Retarget } from "../retarget/retarget.ts";
 import * as thps3Skater from "../retarget/thps3_skater.ts";
 import * as thps4Skater from "../thps4_skater/convert.ts";
 import type { OwnSkater } from "../thps4_skater/own_skeleton.ts";
+import { nativeImg } from "./loading_art.ts";
 
 // The key a script hands an animation by (PlayAnim Anim=..., the trick scripts' Anim=<OutAnim>).
 export const ANIMATION_KEY = "Anim";
@@ -276,10 +279,30 @@ export const SKATER_RIGS: Readonly<
             shopIdle?: string; // (round T3CAS6) its skate shop's skater script (career_tricks.ts CareerRig)
             // (round SKATERUI2) the scripts its engine's skater members ran, by member (career_tricks.ts CareerRig)
             memberScripts?: Readonly<Record<string, string>>;
+            // (round T3PARTICLES) the skater particles its engine made itself (EngineParticles)
+            engineParticles?: EngineParticles;
         }
     >
 > = {
-    THPS3: { install: "thps3", animSet: thps3Skater.ANIM_SET, rig: thps3Skater.rig, shopIdle: "SkateShopDummyAI" },
+    // (THPS3.exe's skater member switch 0x004AEAE0: SparksOn / SparksOff 0x004B1CC7 / 0x004AF90A, BloodParticlesOn /
+    // BloodParticlesOff 0x004B098C / 0x004AEEDA - its particle manager's systems, no script; the global texture
+    // dictionary they took their textures from, Models\Bits\bits.tdx)
+    THPS3: {
+        install: "thps3",
+        animSet: thps3Skater.ANIM_SET,
+        rig: thps3Skater.rig,
+        shopIdle: "SkateShopDummyAI",
+        engineParticles: {
+            members: {
+                SparksOn: "CareerSparksOn",
+                SparksOff: "CareerSparksOff",
+                BloodParticlesOn: "CareerBloodParticlesOn",
+                BloodParticlesOff: "CareerBloodParticlesOff",
+            },
+            bones: () => new Map(thps3Skater.BONE_NAMES.map((n, b) => [n, thps3Skater.ownBoneName(b)] as const)),
+            textures: ["Models", "Bits", "bits.tdx"],
+        },
+    },
     // (THPS4.exe's skater member switch 0x004D08E0: SparksOn runs the script sparks_on - 0x004D4A49 -, SparksOff
     // sparks_off - 0x004D1E29; its skater's update ends them off a rail the same way, 0x004CCF80. THPS3.exe's sparks
     // are its engine's own: no script)
@@ -290,6 +313,43 @@ export const SKATER_RIGS: Readonly<
         memberScripts: { SparksOn: "sparks_on", SparksOff: "sparks_off" },
     },
 };
+
+// (round T3PARTICLES, D-103) A game whose engine made its skater's particles itself, driven by skater members (THPS3's
+// particle manager: its sparks and its bones' RenderWare systems): the decomp's engine answers those members with
+// commands of its own for the career (src/game/skate/career_engine_particles.h) - the career's skater layer installs a
+// script for each under THUG2's name for the member (career_tricks.ts layerEngineParticles), passing the skater's bones
+// by the career skeleton's names (`bones`: the game's bone name, lower case -> the skeleton's) and the folder its
+// textures are written to (every texture of its dictionary `textures`, under Data, as THUG2's pictures:
+// engineParticleTextures).
+export interface EngineParticles {
+    members: Readonly<Record<string, string>>; // the game's member -> the engine's command
+    bones: () => ReadonlyMap<string, string>;
+    textures: readonly string[];
+}
+// The folder under images\ a career's engine particle textures are in.
+export const particleFolder = (id: string): string => `${id}_particles`;
+// Every texture of the game's particle dictionary as THUG2's picture (its first level, its alpha - an opaque raster's
+// made opaque), keyed by its overlay path (images/<folder>/<name, lower case>.img.xbx: the engine loads `<folder>/<name>`,
+// the texture keyed by its name's checksum - the name the game's scripts give). None without the dictionary.
+export function engineParticleTextures(id: string, install: string, particles: EngineParticles): Map<string, Buffer> {
+    const files = new Map<string, Buffer>();
+    const data = findCaseless(install, "Data");
+    const dictionary = data === null ? null : findCaseless(data, ...particles.textures);
+    if (dictionary === null) return files;
+    // (thps3_peds.readTdxBeside reads the .tdx of a model's name beside it)
+    const textures = thps3Peds.readTdxBeside(dictionary.replace(/\.tdx$/i, ".skn"));
+    for (const t of textures) {
+        const level = t.levels[0];
+        if (level === undefined) continue;
+        const picture = { width: t.width, height: t.height, bgra: Buffer.from(level) };
+        // (RenderWare's 888 raster - 0x0600 - has no alpha)
+        files.set(
+            `images/${particleFolder(id)}/${t.name.toLowerCase()}.img.xbx`,
+            nativeImg(picture, (t.format & 0xf00) !== 0x0600),
+        );
+    }
+    return files;
+}
 
 // A retargeted clip as THUG2's file (frames -> seconds).
 export function toAnim(clip: Clip, name: string): Buffer {

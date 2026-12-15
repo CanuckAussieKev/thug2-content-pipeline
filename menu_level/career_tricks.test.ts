@@ -14,6 +14,8 @@ import {
     isTrickList,
     killScripts,
     layerBlood,
+    layerEngineParticles,
+    memberCalls,
     modelScripts,
     PAUSE_KEY_HANDLER,
     padButtons,
@@ -335,6 +337,43 @@ test("the skater model scripts: the model file's scripts that build from the par
     );
     assert.deepEqual(names(modelScripts(files)), want);
     assert.deepEqual(names(skaterLayerScripts(files)), want);
+});
+
+test("the engine particles' members: a script each running the engine's command, under THUG2's name (round T3PARTICLES)", () => {
+    const particles = {
+        members: { SparksOn: "CareerSparksOn", BloodParticlesOff: "CareerBloodParticlesOff" },
+        bones: () =>
+            new Map([
+                ["head", "bone_head"],
+                ["pelvis", "pelvis"],
+            ]),
+        textures: ["Models", "Bits", "bits.tdx"],
+    };
+    const made = layerEngineParticles("thps3_layer", "thps3", particles, new Set([checksum("BloodParticlesOff")]));
+    assert.deepEqual(made.installs, [
+        ["SkaterParticles_SparksOn", "thps3_layer_engine_SparksOn"],
+        ["BloodParticlesOff", "thps3_layer_engine_BloodParticlesOff"],
+    ]);
+    assert.ok(
+        made.ns.includes(
+            'script thps3_layer_engine_SparksOn {\n    CareerSparksOn <...> bones={head=bone_head} textures="thps3_particles"\n}\n',
+        ),
+    );
+    // a member THUG2 answers with no script: refused
+    assert.throws(() => layerEngineParticles("thps3_layer", "thps3", particles, new Set()));
+    const file = new QbFile(Buffer.alloc(0), "x.qb");
+    file.scripts.set(checksum("a"), [
+        [[0x16, Buffer.from(Uint32Array.of(checksum("SparksOn")).buffer)]],
+        [[0x16, Buffer.from(Uint32Array.of(checksum("Other")).buffer)]],
+        [[0x16, Buffer.from(Uint32Array.of(checksum("SparksOn")).buffer)]],
+    ]);
+    assert.deepEqual(
+        memberCalls([file], ["SparksOn", "SparksOff"]),
+        new Map([
+            ["SparksOn", 2],
+            ["SparksOff", 0],
+        ]),
+    );
 });
 
 test("the blood commands: THUG2's blood by THUG2's blood setting, the arguments kept (round BATCH13)", () => {

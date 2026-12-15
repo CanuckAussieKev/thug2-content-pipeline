@@ -27,6 +27,8 @@ import {
     animationKeys,
     animName,
     animSetRows,
+    type EngineParticles,
+    particleFolder,
     renameAnims,
     renameScriptAnims,
     type SkaterRig,
@@ -121,6 +123,9 @@ export interface TrickSet {
         anims: { own: number; thug2Had: number; missing: string[]; unreadable: string[]; states: string[] } | undefined;
         // (round CAREERPLAY) its menu's mode starts: brought (installed under their names), and not brought
         modeStarts: { brought: string[]; notBrought: string[] };
+        // (round T3PARTICLES) the members its game's engine answered with its own skater particles: each with the
+        // engine's command for it and how many of the game's statements (its scripts' files) run it
+        engineParticles: { member: string; command: string; calls: number }[];
     };
     // (round CAREERANIMS) the source game's clips the set names, loaded as `<id>_<name>` (career_anims.ts)
     anims: { rows: AnimRow[]; rig: SkaterRig } | undefined;
@@ -146,6 +151,8 @@ export interface CareerRig {
     shopIdle?: string; // (round T3CAS6) its skate shop's skater script (SKATER_RIGS)
     // (round SKATERUI2) the scripts its game's engine ran for a skater member (SKATER_RIGS: THPS4's SparksOn -> sparks_on)
     memberScripts?: Readonly<Record<string, string>>;
+    // (round T3PARTICLES) the skater particles its game's engine made itself (SKATER_RIGS: THPS3's)
+    engineParticles?: EngineParticles;
 }
 // (round SKATERUI2) The scripts THUG2's engine runs for those skater members (src/game/rider/rider.cpp: SparksOn /
 // SparksOff and Rider::sparks_on / sparks_off - 0x0057FFE0 / 0x00580000 - run SkaterParticles_SparksOn / _SparksOff).
@@ -155,6 +162,47 @@ export const THUG2_MEMBER_SCRIPTS: Readonly<Record<string, string>> = {
     SparksOn: "SkaterParticles_SparksOn",
     SparksOff: "SkaterParticles_SparksOff",
 };
+// (round T3PARTICLES, D-103) The layer's scripts for the members a career's game answered with its engine's own skater
+// particles (career_anims.ts EngineParticles): for each member a script `<prefix>_engine_<member>` running the decomp
+// engine's command for it with the caller's parameters, the skater's bones by the career skeleton's names (`bones`, the
+// game's names its skeleton names otherwise) and the textures' folder; installed under THUG2's script for the member
+// (THUG2_MEMBER_SCRIPTS: THUG2's SparksOn runs SkaterParticles_SparksOn) or, where THUG2 answers the name with a script
+// of its own (BloodParticlesOn / Off), under that name - so the career's scripts and its levels' all reach the engine's
+// command while it runs.
+export function layerEngineParticles(
+    prefix: string,
+    id: string,
+    particles: EngineParticles,
+    thug2Scripts: ReadonlySet<number>,
+): { installs: [string, string][]; ns: string } {
+    const renamed = [...particles.bones()].filter(([from, to]) => from.toLowerCase() !== to.toLowerCase());
+    const bones = `{${renamed.map(([from, to]) => `${from}=${to}`).join(" ")}}`;
+    const installs: [string, string][] = [];
+    let ns = "";
+    for (const [member, command] of Object.entries(particles.members)) {
+        const thug2 = THUG2_MEMBER_SCRIPTS[member] ?? (thug2Scripts.has(qb.checksum(member)) ? member : undefined);
+        if (thug2 === undefined)
+            throw new Error(`career tricks: THUG2 answers the member ${member} with no script to install over`);
+        const script = `${prefix}_engine_${member}`;
+        installs.push([thug2, script]);
+        ns += `script ${script} {\n    ${command} <...> bones=${bones} textures="${particleFolder(id)}"\n}\n`;
+    }
+    return { installs, ns };
+}
+// How many of a game's statements run each of `members` (a statement beginning with its name), in `files`.
+export function memberCalls(files: Iterable<qb.QbFile>, members: readonly string[]): Map<string, number> {
+    const counts = new Map(members.map((m) => [m, 0]));
+    const wanted = new Map(members.map((m) => [qb.checksum(m), m]));
+    for (const f of files)
+        for (const lines of f.scripts.values())
+            for (const line of lines) {
+                const first = line[0];
+                if (first === undefined || first[0] !== 0x16) continue;
+                const member = wanted.get(first[1].readUInt32LE(0));
+                if (member !== undefined) counts.set(member, counts.get(member)! + 1);
+            }
+    return counts;
+}
 // (round T3CAS6) THUG2's Create-a-Skater skater's idle (CasAI's loop, made a script of its own by ported_careers.ts
 // addCareerMenuReturnCas): while a career whose game has a skate-shop skater script runs, that script runs under it
 export const CAS_SKATER_IDLE = "cas_skater_idle";
@@ -1090,6 +1138,15 @@ export function buildTrickSet(
     );
     // (round BATCH13: the blood commands - THUG2's blood, by THUG2's setting: layerBlood)
     const blood = layerBlood(`${id}_layer`);
+    // (round T3PARTICLES: the skater particles its game's engine made - layerEngineParticles)
+    const engineParticles =
+        career?.engineParticles === undefined
+            ? undefined
+            : layerEngineParticles(`${id}_layer`, id, career.engineParticles, t2.scripts);
+    for (const [thug2, script] of engineParticles?.installs ?? []) {
+        names.set(qb.checksum(thug2), thug2);
+        names.set(qb.checksum(script), script);
+    }
     for (const [k, rewrite] of blood.rewrites) rewrites.set(k, rewrite);
     // (round CAREERPLAY: the pause key's binding - pauseKeyRewrite - after any other rewrite of the command)
     {
@@ -1257,6 +1314,7 @@ export function buildTrickSet(
         (translatedOut.size ? compileScripts(translatedOut, names) : "") +
         (written?.ns() ?? "") +
         blood.ns +
+        (engineParticles?.ns ?? "") +
         (shopRuns ? `script ${noInit} {\n}\n` : "");
 
     const unknown = new Set<number>();
@@ -1278,6 +1336,8 @@ export function buildTrickSet(
         installs.push([qb.checksum(FRONT_END_SKATER_BOARD_OFF), qb.checksum(noInit)]);
     }
     if (shopGoNone) installs.push([shopGo, qb.checksum(noInit)]);
+    for (const [thug2, script] of engineParticles?.installs ?? [])
+        installs.push([qb.checksum(thug2), qb.checksum(script)]);
     const notBrought = [...layerScripts]
         .filter((s) => !translatedOut.has(layer.get(s) ?? s))
         .map((s) => nameText(s, names))
@@ -1329,6 +1389,14 @@ export function buildTrickSet(
                 brought: modeStarts.filter((n) => translatedOut.has(layer.get(qb.checksum(n)) ?? qb.checksum(n))),
                 notBrought: modeStarts.filter((n) => !translatedOut.has(layer.get(qb.checksum(n)) ?? qb.checksum(n))),
             },
+            engineParticles: (() => {
+                const members = Object.entries(career?.engineParticles?.members ?? {});
+                const calls = memberCalls(
+                    files,
+                    members.map(([m]) => m),
+                );
+                return members.map(([member, command]) => ({ member, command, calls: calls.get(member) ?? 0 }));
+            })(),
         },
         anims,
     };
