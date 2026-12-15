@@ -165,7 +165,11 @@ export function screenPlace(lines: readonly Tok[][] | undefined, names: Readonly
         for (let i = at + 1; i < line.length; i++) {
             const [t, p] = line[i]!;
             if (t === 0x16 && line[i + 1]?.[0] === 0x07) {
-                if (u32(p) === nameKey && line[i + 2]?.[0] === 0x16) target = text(u32(line[i + 2]![1]));
+                const value = line[i + 2];
+                if (u32(p) === nameKey && value?.[0] === 0x16) target = text(u32(value[1]));
+                // (round CAREERFE: a clip named by a string - THPS3's `PlaySkaterCamAnim skater=0 name="Cam_MainMenu01"`)
+                else if (u32(p) === nameKey && (value?.[0] === 0x1b || value?.[0] === 0x1c))
+                    target = qb.rstripNul(value[1]).toString("latin1");
                 i += 2;
             } else if (t === 0x16) flags.push(text(u32(p)));
         }
@@ -179,6 +183,25 @@ export function screenPlace(lines: readonly Tok[][] | undefined, names: Readonly
         }
     }
     return out;
+}
+
+// (round CAREERFE) A screen script's place, or - when it has none of its own - the first place of the scripts it calls, in
+// order (THPS3's screens run a script of their game's that plays the camera: SetCareerMode > MainMenuToPlayer1CamAnim >
+// `PlaySkaterCamAnim skater=0 name="Cam_MainMenu01_Anim" play_hold`; Player1ToBoardshop > Player1ToBoardShopCamAnim).
+export function calledPlace(source: SourceScripts, script: number, seen: Set<number>): ScreenPlace {
+    seen.add(script);
+    const lines = source.lines.get(script);
+    const own = screenPlace(lines, source.names);
+    if (own.node !== undefined || own.clip !== undefined) return own;
+    for (const line of lines ?? []) {
+        const [t, p] = line[0] ?? [0, Buffer.alloc(0)];
+        if (t !== 0x16 || line[1]?.[0] === 0x07 || line[1]?.[0] === 0x42) continue; // (an assignment, an object's call)
+        const callee = u32(p);
+        if (seen.has(callee) || !source.lines.has(callee)) continue;
+        const called = calledPlace(source, callee, seen);
+        if (called.node !== undefined || called.clip !== undefined) return called;
+    }
+    return own;
 }
 
 // The career's front-end layer: its scripts (NeverScript) and the global naming them in THUG2's names.
@@ -196,7 +219,7 @@ export function frontEndLayer(
     screens: ReadonlyMap<string, string>,
     casMain: string,
 ): FrontEndLayer {
-    const placeOf = (script: string): ScreenPlace => screenPlace(source.lines.get(qb.checksum(script)), source.names);
+    const placeOf = (script: string): ScreenPlace => calledPlace(source, qb.checksum(script), new Set());
     const places = new Map([...screens].map(([screen, script]) => [screen, placeOf(script)] as const));
     const report: string[] = [];
     const moveLine = (p: ScreenPlace, on: string): string =>

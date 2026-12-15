@@ -38,6 +38,9 @@ export interface MenuRow {
     text: string;
     action: MenuAction | undefined; // undefined: a row whose job isn't known (reported)
     source: string; // the link / script it named
+    // (round CAREERFE) the script its game ran when it was chosen (THPS3: its `target`; THPS4: its new_menu_script) -
+    // the screen script whose camera and skater place its screen has in its game's front-end level
+    script?: string;
 }
 
 // The actions the port runs (ported_careers.ts ported_career_menu_row).
@@ -253,7 +256,7 @@ export function readThps3Menu(
             action = "divider";
             source = "static";
         } else source = "";
-        rows.push({ text, action, source });
+        rows.push({ text, action, source, ...(typeof target === "string" ? { script: target } : {}) });
     }
     return rows;
 }
@@ -314,7 +317,7 @@ export function readThps4Menu(data: Buffer): MenuRow[] {
             const params = value.get("pad_choose_params");
             const target = params instanceof Struct ? nameOf(params.get("new_menu_script"), names) : undefined;
             if (typeof text !== "string" || target === undefined) continue;
-            rows.push({ text, action: THPS4_SCRIPTS[target.toLowerCase()], source: target });
+            rows.push({ text, action: THPS4_SCRIPTS[target.toLowerCase()], source: target, script: target });
             continue;
         }
         i++;
@@ -357,15 +360,25 @@ export const THPS4_FRONT_END = {
     script: "startup_main_menu",
     command: "level_select_change_level",
 };
-export function careerPracticeLevel(game: string, scripts: string): string | undefined {
-    if (game.toUpperCase() !== "THPS4" || !fs.existsSync(scripts)) return undefined;
-    const file = findCaseless(scripts, THPS4_FRONT_END.file);
+// (round CAREERFE) Each game's start of its front end - the statement taking the game to the level its front end runs
+// in (a fact of its scripts): THPS4's above; THPS3's mainmenu.qb start_main_menu `Request_Level level=Load_SkateShop`
+// (its main menu, career menu, level select, skater select and board shop all in its skate shop).
+export const FRONT_END_STARTS: Readonly<Record<string, { file: string; script: string; command: string }>> = {
+    THPS3: { file: THPS3_MENU_QB, script: "start_main_menu", command: "Request_Level" },
+    THPS4: THPS4_FRONT_END,
+};
+// The level a game's front end ran in (its load script's name as the game names it - Load_SkateShop), undefined for a
+// game without one (FRONT_END_STARTS).
+export function careerFrontEndLevel(game: string, scripts: string): string | undefined {
+    const start = FRONT_END_STARTS[game.toUpperCase()];
+    if (start === undefined || !fs.existsSync(scripts)) return undefined;
+    const file = findCaseless(scripts, start.file);
     if (file === null) return undefined;
     const { toks, names } = fileTokens(fs.readFileSync(file), true);
-    const script = qb.checksum(THPS4_FRONT_END.script);
+    const script = qb.checksum(start.script);
     const at = toks.findIndex((x, i) => x.t === 0x23 && toks[i + 1]?.t === 0x16 && u32(toks[i + 1]!.p) === script);
     if (at < 0) return undefined;
-    const command = qb.checksum(THPS4_FRONT_END.command);
+    const command = qb.checksum(start.command);
     const level = qb.checksum("level");
     for (let i = at + 2; i + 3 < toks.length && toks[i]!.t !== 0x24; i++) {
         if (toks[i]!.t !== 0x16 || u32(toks[i]!.p) !== command) continue;
@@ -375,6 +388,8 @@ export function careerPracticeLevel(game: string, scripts: string): string | und
     }
     return undefined;
 }
+// A career menu's Practice row skates its game's front-end level (THPS4's start_practice_run - above).
+export const careerPracticeLevel = careerFrontEndLevel;
 
 // (round CAREERPLAY) The actions that start a mode of their game in a level (Practice: THPS4's skater skating its skate
 // shop): the row's script (`source`) is the game's own start of that mode - in THPS4 it ran in the level already loaded
@@ -420,7 +435,31 @@ export function menuScreenScripts(game: string): Map<string, string> {
 // (round CAREERSHOP2) Its game's screen scripts (career_front_end.ts): its career menu's (`menu`), each action's
 // (THPS4_SCRIPTS) and its Create-a-Skater main page's (THPS4_PAGES' page for create_edit_skater_menu); undefined for a
 // game without a menu reader.
-export function frontEndScreens(game: string): { screens: Map<string, string>; casMain: string } | undefined {
+// (round CAREERFE) THPS3's: its career menu's - the script its main menu's row opening it ran (mainmenu.qb frontend_menu's
+// `link=career_menu target="SetCareerMode"`, whose MainMenuToPlayer1CamAnim plays Cam_MainMenu01_Anim) -, each row's
+// action its `target` (Play Level's Player1ToLevelSelectCamAnim, Change Board's Player1ToBoardshop...; a row without one
+// - Choose Skater, Edit Tricks - keeps the menu's place, as THPS3's did), Create-a-Skater's main page its Change
+// Appearance row's.
+export const THPS3_FRONT_MENU = { id: "frontend_menu", link: THPS3_MENU_ID };
+export function frontEndScreens(
+    game: string,
+    rows: readonly MenuRow[] = [],
+    scripts = "",
+): { screens: Map<string, string>; casMain: string } | undefined {
+    if (game.toUpperCase() === "THPS3") {
+        const file = scripts ? findCaseless(scripts, THPS3_MENU_QB) : null;
+        if (file === null) return undefined;
+        const opener = readThps3Menu(fs.readFileSync(file), THPS3_FRONT_MENU.id, {}).find(
+            (r) => r.source.toLowerCase() === THPS3_FRONT_MENU.link,
+        )?.script;
+        const casMain = rows.find((r) => r.action === "appearance")?.script;
+        if (opener === undefined || casMain === undefined) return undefined;
+        const screens = new Map<string, string>([["menu", opener]]);
+        for (const r of rows)
+            if (r.action !== undefined && r.script !== undefined && !screens.has(r.action))
+                screens.set(r.action, r.script);
+        return { screens, casMain };
+    }
     if (game.toUpperCase() !== "THPS4") return undefined;
     const screens = new Map<string, string>([["menu", THPS4_MENU_SCRIPT]]);
     for (const [script, action] of Object.entries(THPS4_SCRIPTS)) if (!screens.has(action)) screens.set(action, script);

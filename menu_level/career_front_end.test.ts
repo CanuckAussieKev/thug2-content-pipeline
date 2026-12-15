@@ -4,6 +4,7 @@ import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import {
     addCasPlaceHook,
     addShopPlaceHooks,
+    calledPlace,
     FRONT_END_HOOKS,
     frontEndLayer,
     SELECT_SHORTCUT,
@@ -175,4 +176,37 @@ test("addCasPlaceHook: CasAI's placement a script of its own, THUG2's statements
         out,
         /script front_end_cas_place \{\n {4}Obj_MoveToNode name=trg_playerrestart orient\n {4}Rotate y=190\n\}/,
     );
+});
+
+// (round CAREERFE) THPS3's screens: a camera clip named by a string, played by a script the screen's script calls.
+test("calledPlace: a string clip in a called script (THPS3's SetCareerMode > MainMenuToPlayer1CamAnim)", () => {
+    const t3 = source(
+        {
+            SetCareerMode: ["SetNetworkMode", "SetGameType Career", "MainMenuToPlayer1CamAnim"],
+            MainMenuToPlayer1CamAnim: ["EnableSkaterRotation"],
+            Player1ToChangeAppearance: ["SetCurrentSkaterProfile"],
+        },
+        [],
+    );
+    // the clip's statement: PlaySkaterCamAnim skater=0 name="Cam_MainMenu01_Anim" play_hold
+    const str = Buffer.from("Cam_MainMenu01_Anim\0", "latin1");
+    const int0 = Buffer.alloc(4);
+    t3.lines.get(qb.checksum("MainMenuToPlayer1CamAnim"))!.unshift([
+        [0x16, word(qb.checksum("PlaySkaterCamAnim"))],
+        [0x16, word(qb.checksum("skater"))],
+        [0x07, Buffer.alloc(0)],
+        [0x17, int0],
+        [0x16, word(qb.checksum("name"))],
+        [0x07, Buffer.alloc(0)],
+        [0x1b, str],
+        [0x16, word(qb.checksum("play_hold"))],
+    ]);
+    t3.names.set(qb.checksum("play_hold"), "play_hold");
+    const menu = calledPlace(t3, qb.checksum("SetCareerMode"), new Set());
+    assert.equal(menu.clip, "Cam_MainMenu01_Anim");
+    assert.deepEqual(menu.clipFlags, ["play_hold"]);
+    assert.equal(menu.node, undefined);
+    // a screen whose scripts play none has no place: the camera stays the menu's
+    const cas = calledPlace(t3, qb.checksum("Player1ToChangeAppearance"), new Set());
+    assert.equal(cas.clip, undefined);
 });

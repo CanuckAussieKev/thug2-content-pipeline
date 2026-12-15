@@ -34,8 +34,8 @@ import {
 import {
     appearanceScript,
     asksSkater,
+    careerFrontEndLevel,
     careerMenuRows,
-    careerPracticeLevel,
     frontEndScreens,
     RUNS as MENU_RUNS,
     type MenuRow,
@@ -817,6 +817,9 @@ const careerCheatsOf = new WeakMap<Career, CareerCheats>();
 // (career_menu.ts careerPracticeLevel: THPS4's front-end level, the skate shop; THPS4's own load script of a level is
 // Load_<its folder> - the thps4 converter's levels.json `folder`)
 const careerPractice = new WeakMap<Career, string>();
+// (round CAREERFE) each career's front-end level - the load script of the converted level its game's front end ran in
+// (career_menu.ts careerFrontEndLevel)
+const careerFrontEndOf = new WeakMap<Career, string>();
 // (round CAREERSHOP2) each career's front-end layer - its screens placed in its front-end level as its game placed them
 // (career_front_end.ts)
 const careerFrontEnd = new WeakMap<Career, FrontEndLayer>();
@@ -853,11 +856,11 @@ export function addCas(
             careerCheatsOf.set(career, cheats);
             report.push(...cheats.report);
         }
-        if (rows?.some((r) => r.action === "practice")) {
-            const source = careerPracticeLevel(
-                career.game,
-                path.join(careerFolder.get(career) ?? "", career.trick_set.scripts),
-            );
+        // (round CAREERFE: its game's front-end level - THPS4's skate shop, THPS3's - for every career whose game's front
+        // end ran in a level of its own, Practice row or not; its Practice skates the same level)
+        if (rows !== undefined) {
+            const scriptsFolder = path.join(careerFolder.get(career) ?? "", career.trick_set.scripts);
+            const source = careerFrontEndLevel(career.game, scriptsFolder);
             const entry =
                 source === undefined
                     ? undefined
@@ -868,9 +871,13 @@ export function addCas(
                                   e.game?.toUpperCase() === career.game.toUpperCase() &&
                                   `load_${e.folder ?? e.level}`.toLowerCase() === source.toLowerCase(),
                           );
-            if (entry !== undefined) careerPractice.set(career, `Load_${portedLevels.loadOf(entry)}`);
+            if (entry !== undefined) {
+                careerFrontEndOf.set(career, `Load_${portedLevels.loadOf(entry)}`);
+                if (rows.some((r) => r.action === "practice"))
+                    careerPractice.set(career, `Load_${portedLevels.loadOf(entry)}`);
+            }
             // (round CAREERSHOP2: its screens in that level - its game's nodes and cameras, never THUG2's main menu's)
-            const screens = frontEndScreens(career.game);
+            const screens = frontEndScreens(career.game, rows, scriptsFolder);
             if (entry !== undefined && screens !== undefined) {
                 const layer = frontEndLayer(
                     career.id,
@@ -884,9 +891,10 @@ export function addCas(
                 careerFrontEnd.set(career, layer);
                 report.push(...layer.report);
             }
-            report.push(
-                `career ${career.id}: its Practice - ${entry === undefined ? `no converted level of ${source ?? "its game's front end"}: not run` : `${source}, the converted level Load_${portedLevels.loadOf(entry)}`}`,
-            );
+            if (source !== undefined)
+                report.push(
+                    `career ${career.id}: its front end${rows.some((r) => r.action === "practice") ? " and Practice" : ""} - ${entry === undefined ? `no converted level of ${source}: not run` : `${source}, the converted level Load_${portedLevels.loadOf(entry)}`}`,
+                );
         }
         const rigOf = CAS_RIGS[career.game.toUpperCase()];
         const install = rigOf === undefined ? undefined : installs[rigOf.install];
@@ -1337,8 +1345,11 @@ export function careersGlobal(careers: readonly Career[]): string {
         // (round CAREERSHOP: front_end - the level its game's front end ran in, the same fact as the practice level:
         // career_menu.ts careerPracticeLevel, THPS4's startup_main_menu. THPS4 had no menu, CAS or shop outside its
         // skate shop: the career's menu opened in THUG2's front end moves there - newfe_ported_career_menu)
+        // (round CAREERFE: front_end its own fact - careerFrontEndLevel: THPS3's skate shop too, which has no Practice)
+        const frontEndLevel = careerFrontEndOf.get(career);
         const practice =
-            practiceLevel === undefined ? "" : ` practice=${practiceLevel}${practiceStart} front_end=${practiceLevel}`;
+            (practiceLevel === undefined ? "" : ` practice=${practiceLevel}${practiceStart}`) +
+            (frontEndLevel === undefined ? "" : ` front_end=${frontEndLevel}`);
         // (round CAREERSHOP2: front_end_layer - its screens' places in that level, career_front_end.ts)
         const frontEndLayerGlobal = careerFrontEnd.get(career)?.global;
         const frontEndLayerText = frontEndLayerGlobal === undefined ? "" : ` front_end_layer=${frontEndLayerGlobal}`;
@@ -1999,6 +2010,15 @@ script ported_career_menu_row {
     if ObjectExists id=current_menu_anchor {
         DestroyScreenElement id=current_menu_anchor
     }
+    // (round CAREERFE: a screen that puts no skater of its own - every one but Create-a-Skater's pages, which make it
+    // their CasAI, and Practice, which skates - keeps the shop skater: ported_career_front_end_skater)
+    if ! ChecksumEquals a=<action> b=appearance {
+        if ! ChecksumEquals a=<action> b=board {
+            if ! ChecksumEquals a=<action> b=practice {
+                ported_career_front_end_skater
+            }
+        }
+    }
     // (round CAREERSHOP2: the screen's place in the career's front-end level - its game's node and camera for it;
     // THUG2's front_end_place does nothing, a career's front_end_layer lends its own: career_front_end.ts)
     front_end_place screen=<action>
@@ -2187,6 +2207,8 @@ script ported_career_front_end_menu {
     change ported_career_after_quit=none
     if (<to> = skater) {
         change ported_career_menu_open=1
+        // (round CAREERFE: the skater select's place in its game's front-end level - THPS4's SS_SkaterChoosing)
+        front_end_place screen=skater
         launch_select_skater_menu callback=ported_career_menu_reopen
         return
     }
@@ -2203,11 +2225,40 @@ script ported_career_front_end_leave {
     }
     change ported_career_after_quit=careers
     change ported_career_after_quit_career=none
+    // (round CAREERFE: to=start - the skater select asked at the career's start, Back: the menu the career was opened
+    // from, ported_career_quit_return)
+    if GotParam to {
+        change ported_career_after_quit=<to>
+        change ported_career_after_quit_career=(ported_career_menu_career)
+    }
     level_select_change_level_quit level=Load_MainMenu
 }
 // (round CAREERSHOP2) A screen's place - THUG2's: none (its own scripts place its skater); a career with a front-end
 // level of its game's lends its (career_front_end.ts front_end_layer)
 script front_end_place {
+}
+// (round CAREERFE) In the career's front-end level every screen of its menu has the skater as its game's shop skater:
+// standing where the screen shows it, no player input, its physics paused - THPS4's menus each MakeSkaterGoto
+// SkateshopAI (no input), THPS3's front end its SkateShopDummyAI (DisablePlayerInput); THUG2's ss_initialization
+// (skateshop.qb: SkateshopAI - DisablePlayerInput, PausePhysics). The level's start leaves the skater skating, and a
+// screen's way back (Edit Stats, Game Progress, the shop, Create-a-Skater's exit) put none back: the skater behind the
+// menu moved under the player's keys. Nothing outside that level (the career's menu in a level's pause).
+script ported_career_front_end_skater {
+    ported_career_active_index
+    if ! GotParam index {
+        return
+    }
+    if ! StructureContains structure=(ported_careers [<index>]) front_end {
+        return
+    }
+    front_end = (ported_careers [<index>].front_end)
+    if ! LevelIs <front_end> {
+        return
+    }
+    if ! SkaterExists skater=0 {
+        return
+    }
+    ss_initialization
 }
 script ported_career_menu_reopen {
     change ported_career_menu_open=0
@@ -2217,6 +2268,7 @@ script ported_career_menu_reopen {
     if ObjectExists id=current_menu_anchor {
         DestroyScreenElement id=current_menu_anchor
     }
+    ported_career_front_end_skater // (round CAREERFE)
     front_end_place screen=menu
     newfe_ported_career_menu career=(ported_career_menu_career) back=(ported_career_menu_back) focus=(ported_career_menu_focus)
     change ported_career_menu_focus=none
@@ -2697,6 +2749,25 @@ script ported_career_quit_return {
     if (<to> = careers) {
         if ObjectExists id=current_menu_anchor {
             DestroyScreenElement id=current_menu_anchor
+        }
+        newfe_career_menu
+        return
+    }
+    // (round CAREERFE: Back from the skater select asked at the career's start in its game's front-end level - the
+    // menu the career was opened from: its own with progress saved or a save to import, else the CAREER menu -
+    // ported_career_select_back's, in THUG2's front end)
+    if (<to> = start) {
+        if ObjectExists id=current_menu_anchor {
+            DestroyScreenElement id=current_menu_anchor
+        }
+        career = (ported_career_after_quit_career)
+        if PortedCareer_HasSave career=<career> {
+            newfe_ported_career_start_menu career=<career>
+            return
+        }
+        if PortedCareer_CanImportSave career=<career> {
+            newfe_ported_career_start_menu career=<career>
+            return
         }
         newfe_career_menu
         return
@@ -3806,6 +3877,19 @@ script newfe_ported_career_begin {
             change ported_career_menu_career=<career>
             change ported_career_menu_back=newfe_career_menu
             change ported_career_menu_focus=none
+            // (round CAREERFE: a career whose game's front end ran in a level of its own - front_end, THPS4's skate
+            // shop, THPS3's - asks there, as its game did: THPS4's career options opened launch_select_skater_menu in
+            // its skate shop (skateshop.qb create_career_options_menu), the skater standing at SS_SkaterChoosing.
+            // Opened in THUG2's front end, that level is loaded first and the skater select opens over it -
+            // ported_career_front_end_menu)
+            if StructureContains structure=(ported_careers [<index>]) front_end {
+                if LevelIs Load_MainMenu {
+                    change ported_career_menu_open=0
+                    change ported_career_after_quit=skater
+                    ported_career_front_end_load career=<career> back=newfe_career_menu
+                    return
+                }
+            }
             launch_select_skater_menu callback=ported_career_menu_reopen
             return
         }
@@ -3821,6 +3905,12 @@ script ported_career_select_back {
         change ported_career_menu_start=0
         change ported_career_menu_open=0
         career = (ported_career_menu_career)
+        // (round CAREERFE: asked in its game's front-end level - THUG2's front end loaded again, the menu the career
+        // was opened from there: ported_career_quit_return to=start)
+        if ! LevelIs Load_MainMenu {
+            ported_career_front_end_leave to=start
+            return
+        }
         if PortedCareer_HasSave career=<career> {
             newfe_ported_career_start_menu career=<career>
             return
