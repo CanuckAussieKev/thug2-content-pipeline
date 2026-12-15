@@ -29,6 +29,7 @@ import {
     perSkaterNs,
     REPLAY_SCRIPTS,
     saveImportText,
+    shopGlobalScripts,
     unlockText,
 } from "./ported_careers.ts";
 
@@ -1128,4 +1129,27 @@ test("career UI (round CAREERUI): the shop row runs, the main menu gives way to 
     const out = mainMenuQuitReturn(menu, [CAREER]);
     assert.match(out, /make_it\n {4}ported_career_quit_return\n\}\nscript other/);
     assert.equal(mainMenuQuitReturn(menu, []), menu);
+});
+
+test("a shop row opening its game's screen, and the shop's global (round CAREERPLAY)", () => {
+    const career: Career = {
+        ...CAREER,
+        shop: {
+            title: "SECRETS",
+            menu_global: "in_secrets_menu",
+            lists: [
+                { title: "Levels", items: [] },
+                { title: "Decks", items: [], opens: { script: "launch_secret_decks", flags: ["from_secrets"] } },
+            ],
+        },
+    };
+    const global = careersGlobal([career]);
+    assert.match(
+        global,
+        /\{title="Levels" items=\[\]\} \{title="Decks" opens=\{screen=launch_secret_decks params=\{from_secrets\}\} items=\[\]\}/,
+    );
+    const scripts = shopGlobalScripts([career]);
+    assert.match(scripts, /^in_secrets_menu = 0\n/);
+    assert.match(scripts, /if PortedCareer_Active career=thps4 \{\n {8}change in_secrets_menu=<value>/);
+    assert.equal(shopGlobalScripts([CAREER]), "script ported_career_shop_open_global {\n}\n");
 });

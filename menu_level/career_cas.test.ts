@@ -1,18 +1,30 @@
 // NOT ORIGINAL - career_cas.ts: what a career's Create-a-Skater set takes from its game's scripts (round CAREERCAS).
 
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { test } from "node:test";
 import { checksum, RANDOM_WEIGHTS } from "thug2-level-converter-core/level_port/qb.ts";
 import { scriptsDefinedIn } from "thug2-level-converter-core/level_port/script_port.ts";
 import {
+    CAREER_COMMANDS,
     CATEGORIES,
+    type CasRig,
     callStructs,
+    casScreen,
+    casScreenNames,
     categoriesMenu,
+    categoriesValue,
+    menuRowScripts,
     namesInText,
     renameBoneList,
     renameShape,
+    screenAsTheSets,
+    screenScripts,
     splitGlobals,
     textureFile,
+    withCareerCommands,
     withFamilies,
     withLastNames,
 } from "./career_cas.ts";
@@ -185,4 +197,179 @@ test("withLastNames: each skater's last_name from its display name's last word; 
     assert.match(out, /display_name="Tony Hawk"\n {8}last_name="Hawk"\n {8}name=hawk/);
     assert.match(out, /display_name="Wolverine"\n {8}last_name="Wolverine"/);
     assert.equal(withLastNames(out), out);
+});
+
+// (round CAREERPLAY2) a THPS4-format scripts folder: `script screen` calling `menu` (its main page), `script menu` adding
+// two categories (one of them a page THUG2 hasn't), `script other` naming `menu` as a value only.
+function screenFolder(): string {
+    const name = (n: string): Buffer => Buffer.concat([Buffer.from([0x16]), u32(checksum(n))]);
+    const str = (s: string): Buffer => Buffer.concat([Buffer.from([0x1b]), u32(s.length + 1), Buffer.from(`${s}\0`)]);
+    const item = (text: string, script: string): Buffer =>
+        Buffer.concat([
+            name("add_item"),
+            Buffer.from([0x03]),
+            name("text"),
+            Buffer.from([0x07]),
+            str(text),
+            name("pad_choose_script"),
+            Buffer.from([0x07]),
+            name(script),
+            Buffer.from([0x04, 0x01]),
+        ]);
+    const data = Buffer.concat([
+        Buffer.from([0x23]),
+        name("screen"),
+        Buffer.from([0x01]),
+        name("menu"),
+        Buffer.from([0x2c, 0x01, 0x24, 0x23]),
+        name("menu"),
+        Buffer.from([0x01]),
+        item("Head", "thug2_page"),
+        item("Secret", "its_page"),
+        Buffer.from([0x24, 0x23]),
+        name("other"),
+        Buffer.from([0x01]),
+        name("back"),
+        Buffer.from([0x07]),
+        name("menu"),
+        Buffer.from([0x01, 0x24, 0x00]),
+    ]);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cas-screen-"));
+    fs.writeFileSync(path.join(dir, "skateshop.qb"), data);
+    return dir;
+}
+const RIG: CasRig = { install: "thps4", menu: { script: "menu", item: "add_item" } };
+
+test("casScreen: the one script calling the main page as a statement - a value naming it isn't a call (round CAREERPLAY2)", () => {
+    const dir = screenFolder();
+    try {
+        assert.deepEqual(casScreen(dir, RIG, new Map([[checksum("screen"), "screen"]])), {
+            script: "screen",
+            main: "menu",
+        });
+        assert.equal(casScreen(dir, { ...RIG, menu: { script: "nobody", item: "add_item" } }), undefined);
+    } finally {
+        fs.rmSync(dir, { recursive: true });
+    }
+});
+
+test("categoriesValue: a category whose page is its game's opens it in the screen, its params passed on (round CAREERPLAY2)", () => {
+    const dir = screenFolder();
+    try {
+        const names = new Map(
+            [
+                "thug2_page",
+                "its_page",
+                "pad_choose_script",
+                "pad_choose_params",
+                "text",
+                "page",
+                "thps4_cas_screen",
+            ].map((n) => [checksum(n), n] as const),
+        );
+        const isPage = (k: number): boolean => k === checksum("its_page");
+        const plain = categoriesValue(dir, RIG, names)!;
+        assert.equal(plain.count, 2);
+        assert.doesNotMatch(plain.value, /thps4_cas_screen/);
+        const value = categoriesValue(dir, RIG, names, { screen: "thps4_cas_screen", isPage })!.value;
+        assert.match(value, /pad_choose_script=thug2_page/);
+        assert.match(value, /pad_choose_script=thps4_cas_screen/);
+        assert.match(value, /pad_choose_params=\{\s*page=its_page\s*\}/);
+        assert.doesNotMatch(value, /pad_choose_script=its_page/);
+    } finally {
+        fs.rmSync(dir, { recursive: true });
+    }
+});
+
+test("screenAsTheSets: the screen's own name the set's, its main page call the frame page (round CAREERPLAY2)", () => {
+    const name = (n: string): Buffer => Buffer.concat([Buffer.from([0x16]), u32(checksum(n))]);
+    // (translated: the main page already renamed create_edit_skater_menu - the port's main page - as the screen's own name)
+    const code = Buffer.concat([
+        Buffer.from([0x23]),
+        name("create_edit_skater_menu"),
+        Buffer.from([0x01]),
+        name("pulse_blur"),
+        Buffer.from([0x01]),
+        name("create_edit_skater_menu"),
+        Buffer.from([0x2c, 0x01, 0x24]),
+    ]);
+    const names = casScreenNames("thps4");
+    const out = screenAsTheSets(
+        code,
+        { script: "create_edit_skater_menu", main: "edit_skater_create_main_menu" },
+        names,
+        { edit_skater_create_main_menu: "create_edit_skater_menu" },
+    );
+    assert.equal(out.readUInt32LE(2), checksum("thps4_cas_screen"));
+    assert.equal(out.readUInt32LE(8), checksum("pulse_blur"));
+    assert.equal(out.readUInt32LE(14), checksum("thps4_cas_frame_page"));
+    assert.equal(code.readUInt32LE(2), checksum("create_edit_skater_menu"));
+    const ns = screenScripts(names);
+    assert.match(ns, /script thps4_cas_frame_page \{\n {4}if GotParam page \{\n {8}<page> <page_params>/);
+    assert.match(ns, /script thps4_cas_open \{\n {4}ported_career_cas_bar_unfocus\n {4}thps4_cas_screen <\.\.\.>/);
+    assert.match(
+        ns,
+        /script thps4_cas_enter \{\n {4}if ! ScreenElementExists id=cas_category_anchor \{\n {8}ported_career_cas_prepare\n {4}\}\n {4}thps4_cas_open <\.\.\.>/,
+    );
+});
+
+test("withCareerCommands: its game's career commands the career's wherever named - a statement, a bracketed condition (round CAREERPLAY2)", () => {
+    assert.equal(CAREER_COMMANDS.GoalManager_SpendCash, "PortedCareer_SpendCash");
+    const name = (n: string): Buffer => Buffer.concat([Buffer.from([0x16]), u32(checksum(n))]);
+    // `SetGlobalFlag flag=x` then `if NOT ( GetGlobalFlag flag=x )`
+    const data = Buffer.concat([
+        Buffer.from([0x01]),
+        name("SetGlobalFlag"),
+        name("flag"),
+        Buffer.from([0x07]),
+        name("x"),
+        Buffer.from([0x01, 0x47, 0x00, 0x00, 0x39, 0x0e]),
+        name("GetGlobalFlag"),
+        name("flag"),
+        Buffer.from([0x07]),
+        name("x"),
+        Buffer.from([0x0f, 0x01, 0x00]),
+    ]);
+    const out = withCareerCommands(data, false);
+    // (and the set's renames, a script's own name kept: `script main` calling `main`)
+    const own = Buffer.concat([
+        Buffer.from([0x23]),
+        name("main"),
+        Buffer.from([0x01]),
+        name("main"),
+        Buffer.from([0x24]),
+    ]);
+    const renamed = withCareerCommands(own, false, { main: "port_main" });
+    assert.equal(renamed.readUInt32LE(2), checksum("main"));
+    assert.equal(renamed.readUInt32LE(8), checksum("port_main"));
+    assert.equal(out.readUInt32LE(2), checksum("PortedCareer_SetFlag"));
+    assert.equal(out.readUInt32LE(7), checksum("flag"));
+    assert.equal(out.readUInt32LE(24), checksum("PortedCareer_GetFlag"));
+    assert.equal(data.readUInt32LE(2), checksum("SetGlobalFlag"));
+});
+
+test("menuRowScripts: a script named as a value - a row's pad_choose_script, a parameter a row is given later, a handler (round CAREERPLAY2)", () => {
+    const name = (n: string): Buffer => Buffer.concat([Buffer.from([0x16]), u32(checksum(n))]);
+    // `pad_choose_script=a`, `buy_deck_script=b`, `{pad_choose c}`, `KillSpawnedScript d` (a call, not a value)
+    const code = Buffer.concat([
+        Buffer.from([0x23]),
+        name("x"),
+        Buffer.from([0x01]),
+        name("pad_choose_script"),
+        Buffer.from([0x07]),
+        name("a"),
+        Buffer.from([0x01]),
+        name("buy_deck_script"),
+        Buffer.from([0x07]),
+        name("b"),
+        Buffer.from([0x01, 0x03]),
+        name("pad_choose"),
+        name("c"),
+        Buffer.from([0x04, 0x01]),
+        name("KillSpawnedScript"),
+        name("d"),
+        Buffer.from([0x01, 0x24]),
+    ]);
+    const names = new Map([[checksum("pad_choose"), "pad_choose"]]);
+    assert.deepEqual(menuRowScripts(code, names), [checksum("a"), checksum("b"), checksum("c")]);
 });

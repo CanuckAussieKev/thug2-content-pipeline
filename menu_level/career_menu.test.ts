@@ -4,16 +4,41 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
     ASKS_SKATER,
+    appearanceScript,
     asksSkater,
     type MenuRow,
     menuReport,
     menuRowsNs,
+    menuScreenScripts,
+    modeStarts,
     NOT_RUN_WHY,
     RUNS,
     THPS3_LINKS,
     THPS4_SCRIPTS,
 } from "./career_menu.ts";
 import { addCareerMenuReturnSkateshop } from "./ported_careers.ts";
+
+test("a THPS4 menu screen the port has a screen of runs the port's (round CAREERPLAY / CAREERPLAY2)", () => {
+    const screens = menuScreenScripts("THPS4");
+    assert.equal(screens.get("create_secrets_menu"), "ported_career_shop");
+    assert.equal(screens.get("create_secrets_sub_menu"), "ported_career_shop_list");
+    assert.equal(screens.get("edit_skater_create_main_menu"), "create_edit_skater_menu");
+    // (its Create-a-Skater screen is the set's: career_cas.ts casScreenNames' enter)
+    assert.equal(screens.has("skateshop_create_cas_menu"), false);
+    assert.equal(appearanceScript("THPS4"), "skateshop_create_cas_menu");
+    assert.equal(menuScreenScripts("THPS3").size, 0);
+    assert.equal(appearanceScript("THPS3"), undefined);
+});
+
+test("the scripts a career menu's mode rows run to start their mode (round CAREERPLAY)", () => {
+    const rows: MenuRow[] = [
+        { text: "Practice", action: "practice", source: "start_practice_run" },
+        { text: "Change Appearance", action: "appearance", source: "skateshop_create_cas_menu" },
+        { text: "Practice", action: "practice", source: "start_practice_run" },
+    ];
+    assert.deepEqual(modeStarts(rows), ["start_practice_run"]);
+    assert.deepEqual(modeStarts([]), []);
+});
 
 test("a career's rows as the careers entry's menu=[...]", () => {
     const rows: MenuRow[] = [

@@ -15,7 +15,9 @@ import {
     killScripts,
     layerBlood,
     modelScripts,
+    PAUSE_KEY_HANDLER,
     padButtons,
+    pauseKeyRewrite,
     renameCalls,
     scriptDataGlobals,
     shortTriggers,
@@ -371,4 +373,36 @@ test("the set's scripts THUG2 hasn't are the career's alone - not the shared kil
         new Set([a, b, kill, level, thug2]),
     );
     assert.deepEqual(out, [a, b]);
+});
+
+test("the pause key's binding binds THUG2's pause key handler (round CAREERPLAY)", () => {
+    const n = (s: string) => scriptPort.nameTok(checksum(s), 0);
+    const op = (t: number) => new scriptPort.Tok(t, Buffer.alloc(0), 0);
+    // SetScreenElementProps {id=root_window event_handlers=[{pad_start skateshop_practice_start_pressed}] replace_handlers}
+    const call = [
+        n("SetScreenElementProps"),
+        op(0x03),
+        n("id"),
+        op(0x07),
+        n("root_window"),
+        n("event_handlers"),
+        op(0x07),
+        op(0x05),
+        op(0x03),
+        n("pad_start"),
+        n("skateshop_practice_start_pressed"),
+        op(0x04),
+        op(0x06),
+        n("replace_handlers"),
+        op(0x04),
+    ];
+    const out = pauseKeyRewrite(call);
+    assert.equal(out[10]!.name(), checksum(PAUSE_KEY_HANDLER));
+    assert.deepEqual(
+        out.filter((_, k) => k !== 10),
+        call.filter((_, k) => k !== 10),
+    );
+    // (another element's pad_start - a menu's - is its own)
+    const menu = call.map((t, k) => (k === 4 ? n("current_menu") : t));
+    assert.equal(pauseKeyRewrite(menu)[10]!.name(), checksum("skateshop_practice_start_pressed"));
 });
