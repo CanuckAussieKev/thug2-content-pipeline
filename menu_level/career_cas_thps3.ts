@@ -51,6 +51,7 @@ import type { OwnSkater } from "../thps4_skater/own_skeleton.ts";
 import {
     APPEARANCE_INIT,
     CATEGORIES,
+    CATEGORY_ICONS,
     type CasSet,
     type Decompile,
     modelFolder,
@@ -1326,6 +1327,8 @@ export function buildThps3CasSet(
     );
     for (const [name, value] of pages.lists) fields.push([name, value]);
     fields.push([CATEGORIES, pages.categories]);
+    // (round BATCH20, D-94) THPS3's pages had no category bar: no icons on THUG2's (career_cas.ts categoryBar)
+    fields.push([CATEGORY_ICONS, "[\n    ]"]);
     // (round T3CAS8) Change Board: THUG2's Deck page's rows, THPS3's boardshop's
     const boardRows = boardshop.flatMap((row) => {
         const c = categories.find((x) => x.name.toLowerCase() === row.category.toLowerCase());

@@ -1511,9 +1511,12 @@ async function main(): Promise<number> {
                     "mainmenu_cas.qb",
                 ),
             );
+            // (round BATCH20: and the category bar's icons the list cas_category_icons - a career's set has its game's)
+            const bar = careerCasMenu.categoryBar(cas.text);
             // (round T3CAS4: and Create-a-Skater's exit back to a ported career's list when its row opened it)
-            write(portedCareers.addCareerMenuReturnCas(cas.text), careerCasMenu.CAS_MENU_QB);
+            write(portedCareers.addCareerMenuReturnCas(bar.text), careerCasMenu.CAS_MENU_QB);
             print(`Edit Skater: THUG2's ${cas.categories} categories made the list ${careerCasMenu.CATEGORIES}`);
+            print(`Edit Skater: the category bar's ${bar.icons} icons made the list ${careerCasMenu.CATEGORY_ICONS}`);
         }
         // Always: THUGPRO's host flags and the scripts its hosts run on their players' games (thugpro_net.ts, TP-R17) -
         // its tag scoring, host rules, auto-server messages - and our host's Scoring option.

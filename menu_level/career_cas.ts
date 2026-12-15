@@ -710,6 +710,9 @@ export function buildCasSet(
     }
     // (round T3LOAD2) the structure every appearance is read over (THUG2.exe 0x00488F40 appearance_init_structure - THUG2's
     // own adds its sleeves, shoe_laces, lower legs and bare_torso parts): the game's own, none - empty - when it has none
+    // (round BATCH20, D-94) its game's own categories have its game's icons on the category bar - THPS4's skateshop.qb
+    // Edit Skater list had no bar: none (categoryBar)
+    if (categories !== undefined) fields.push([CATEGORY_ICONS, "[\n    ]"]);
     if (!fields.some(([n]) => n.toLowerCase() === APPEARANCE_INIT)) {
         const init = source.text.get(qb.checksum(APPEARANCE_INIT));
         fields.push([APPEARANCE_INIT, init?.value ?? "{\n    }"]);
@@ -1041,4 +1044,89 @@ export function categoriesMenu(text: string): { text: string; categories: number
     const register = out.indexOf("\n__register_checksums__");
     const at = register >= 0 ? register + 1 : out.length;
     return { text: out.slice(0, at) + list + out.slice(at), categories: entries.length };
+}
+
+// (round BATCH20, D-94) The category bar over Edit Skater (mainmenu_cas.qb build_cas_category_menu: an icon per THUG2
+// category - ED_info ... ED_sticker - and square / circle stepping through THUG2's seven pages, toggle_cas_category_menu)
+// is THUG2's picture of THUG2's own categories. Its icons become the list `cas_category_icons` (THUG2's seven, read from
+// the script's sprites), the bar adds one sprite per entry, and the step keys are given only when the list has entries;
+// update_cas_category_menu dims as many children as the list has. A career's set has its game's categories
+// (edit_skater_categories) and its game's icons for them - none: THPS3's pages and THPS4's list had no category bar
+// (casmenu.qb / skateshop.qb) - so a career's Create-a-Skater shows only its game's categories.
+export const CATEGORY_ICONS = "cas_category_icons";
+const BAR_SCRIPT = "script build_cas_category_menu ";
+const BAR_UPDATE = "script update_cas_category_menu {\n";
+const ICON_RE =
+    /^ {4}CreateScreenElement \{ *\n {8}type=SpriteElement *\n {8}parent=cas_category_hmenu *\n {8}texture=([A-Za-z_][A-Za-z0-9_]*) *\n((?: {8}[^\n]*\n)*?) {4}\} *\n/gm;
+const HANDLERS_RE = / {8}event_handlers=\[ *\n((?: {12}[^\n]*\n)+) {8}\] *\n/;
+const HINT_RE =
+    /^ {4}CreateScreenElement \{ *\n {8}type=TextElement *\n {8}parent=cas_category_menu *\n {8}text="\\\\b[op]" *\n(?: {8}[^\n]*\n)*? {4}\} *\n/gm;
+
+export function categoryBar(text: string): { text: string; icons: number } {
+    const scriptAt = (head: string): [number, number] => {
+        const start = text.indexOf(head);
+        const end = text.indexOf("\nscript ", start + 1);
+        if (start < 0 || end < 0 || text.indexOf(head, start + 1) >= 0)
+            throw new Error(`mainmenu_cas.qb: ${head.trim()} not found once`);
+        return [start, end];
+    };
+    const [start, end] = scriptAt(BAR_SCRIPT);
+    let body = text.slice(start, end);
+    const icons: string[] = [];
+    const found: { fields?: string; first: number } = { first: -1 };
+    body = body.replace(ICON_RE, (_all, texture: string, rest: string, offset: number) => {
+        if (found.fields !== undefined && found.fields !== rest)
+            throw new Error("mainmenu_cas.qb: the category bar's icons differ");
+        found.fields = rest;
+        icons.push(texture);
+        if (found.first < 0) found.first = offset;
+        return "";
+    });
+    const fields = found.fields;
+    if (!icons.length || fields === undefined) throw new Error("mainmenu_cas.qb: the category bar's icons not found");
+    const loop =
+        `    GetArraySize ${CATEGORY_ICONS} \n    if (<array_size> > 0) {\n        <icon_index> = 0 \n        while {\n` +
+        `            CreateScreenElement {\n                type=SpriteElement \n                parent=cas_category_hmenu \n` +
+        `                texture=(${CATEGORY_ICONS} [<icon_index>]) \n` +
+        fields.replace(/^ {8}/gm, "                ") +
+        `            } \n            <icon_index> = (<icon_index> + 1) \n        } <array_size> \n    } \n`;
+    body = body.slice(0, found.first) + loop + body.slice(found.first);
+    // (the step keys: on the container once it is made, only with icons to step through)
+    const handlers = HANDLERS_RE.exec(body);
+    if (handlers === null) throw new Error("mainmenu_cas.qb: the category bar's event_handlers not found");
+    body = body.replace(handlers[0], "");
+    const made = body.indexOf("    } \n", body.indexOf("        id=cas_category_menu"));
+    if (made < 0) throw new Error("mainmenu_cas.qb: the category bar's container not found");
+    const keys =
+        `    GetArraySize ${CATEGORY_ICONS} \n    if (<array_size> > 0) {\n        SetScreenElementProps {\n` +
+        `            id=cas_category_menu \n            event_handlers=[\n${handlers[1]!.replace(/^ {12}/gm, "                ")}` +
+        `            ] \n        } \n    } \n`;
+    body = body.slice(0, made + "    } \n".length) + keys + body.slice(made + "    } \n".length);
+    // (the step keys' button pictures beside the bar: only with the keys)
+    let hints = 0;
+    body = body.replace(HINT_RE, (all: string) => {
+        hints++;
+        return `    GetArraySize ${CATEGORY_ICONS} \n    if (<array_size> > 0) {\n${all.replace(/^/gm, "    ").replace(/ +$/, "")}    } \n`;
+    });
+    if (hints !== 2) throw new Error(`mainmenu_cas.qb: the category bar's 2 key pictures not found (${hints})`);
+    let out = text.slice(0, start) + body + text.slice(end);
+    // update_cas_category_menu: as many children as the bar has
+    const u = out.indexOf(BAR_UPDATE);
+    const uEnd = out.indexOf("\n} \n", u);
+    if (u < 0 || uEnd < 0) throw new Error("mainmenu_cas.qb: update_cas_category_menu not found");
+    const update = out.slice(u, uEnd);
+    const dims =
+        /( {4}<index> = 0 *\n {4}while \{\n(?: {8}[^\n]*\n)+ {4}\} )7 *\n( {4}if ! GotParam no_highlight \{\n(?: {8}[^\n]*\n)+ {4}\} *\n)/;
+    const d = dims.exec(update + "\n");
+    if (d === null) throw new Error("mainmenu_cas.qb: update_cas_category_menu's loop not read");
+    const indent = (s: string): string => s.replace(/^/gm, "    ").replace(/ +$/, "");
+    const guarded =
+        `    GetArraySize ${CATEGORY_ICONS} \n    if (<array_size> > 0) {\n` +
+        indent(`${d[1]}<array_size> \n${d[2]}`) +
+        `    } \n`;
+    out = out.slice(0, u) + (update + "\n").replace(d[0], guarded).slice(0, -1) + out.slice(uEnd);
+    const list = `${CATEGORY_ICONS} = [\n${icons.map((t) => `    ${t}\n`).join("")}]\n`;
+    const register = out.indexOf("\n__register_checksums__");
+    const at = register >= 0 ? register + 1 : out.length;
+    return { text: out.slice(0, at) + list + out.slice(at), icons: icons.length };
 }
