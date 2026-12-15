@@ -82,8 +82,10 @@ test("CAREERUI2: THPS4 and THPS3 ask for a skater at every start, each with its 
 test("CAREERUI2: the skater select's Back goes to the career's while a career screen opened it", () => {
     const shop = [
         "script launch_ss_menu {\n    x\n}\n",
-        "script select_skater_menu_back {\n    call <callback>\n}\n",
-        "script SkateshopAI {\n    SkaterInit a ReturnControl\n    stream_freq = 0\n    idle\n}\n",
+        // (round CAREERSHOP2: the placements and lights career_front_end.ts makes scripts of their own)
+        "script select_skater_menu_back {\n    skater:Obj_MoveToNode name=trg_playerrestart orient\n    call <callback>\n}\n",
+        "script SkateshopAI {\n    SkaterInit a ReturnControl\n    skater:Obj_MoveToNode name=trg_playerrestart orient\n" +
+            "    skater:Rotate y=190\n    FakeLights percent=100 prefix=TRG_TR_Level_Light\n    stream_freq = 0\n    idle\n}\n",
         // (round T3LOOK: the select's board-off after its goto, which addShopSkaterScripts requires once)
         "script select_skater_hmenu_focus {\n    MakeSkaterGoto SkateshopAI Params={}\n    skater:SwitchOffBoard\n}\n",
         "script select_skater_menu_add_hmenu_items {\n        if ! GetGlobalFlag flag=(<unlock_flag> + 0) {\n        }\n}\n",

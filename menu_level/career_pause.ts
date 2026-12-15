@@ -119,7 +119,9 @@ const ITEMS: Readonly<Record<string, string>> = {
         add_roundbar_menu_item text="CHANGE LEVEL" id=menu_level_select pad_choose_script=launch_level_select_menu tag_grid_x=1
     }
 `,
-    quit: `    add_roundbar_menu_item text="QUIT" id=menu_skateshop pad_choose_script=generic_menu_pad_choose pad_choose_params={callback=menu_confirm_quit}
+    // (round CAREERSHOP: ported_career_quit_confirm - THUG2's question; a career with its game's front-end level quits
+    // there, its menu over it, as THPS4's Quit went to its skate shop's menu - ported_careers.ts ported_career_quit_to)
+    quit: `    add_roundbar_menu_item text="QUIT" id=menu_skateshop pad_choose_script=generic_menu_pad_choose pad_choose_params={callback=ported_career_quit_confirm}
 `,
     // THPS4's goal items (End Current Run in a competition, Retry Last Goal, End Current Goal): the career's own script
     // (the THPS4 converter's thps4_pause.ts), which brings the ones its goal scripts allow

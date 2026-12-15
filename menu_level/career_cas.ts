@@ -37,6 +37,7 @@ import * as thug2Col from "thug2-level-converter-core/level_port/thug2_col.ts";
 import * as thug2Scene from "thug2-level-converter-core/level_port/thug2_scene.ts";
 import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
 import * as thps4Peds from "thug2-thps4-level-converter/thps4_levels/thps4_peds.ts";
+import * as thps4Scripts from "thug2-thps4-level-converter/thps4_levels/thps4_scripts.ts";
 import { makeRebind, type Rebind, type RebindStats, rebindScene } from "../retarget/rebind.ts";
 import type { Retarget } from "../retarget/retarget.ts";
 import type * as ska from "../thaw_bmx/ska.ts";
@@ -80,6 +81,11 @@ export interface CasRig {
     install: "thps3" | "thps4";
     menu: { script: string; item: string };
     translate?: true;
+    // (round CAREERSHOP) the commands THUG2 has that its game's converter keeps in the career's scripts although the core's
+    // script port leaves them out of level scripts (thug2-thps4-level-converter thps4_scripts.ts KEPT_IN) - the screens
+    // brought here keep them too: THPS4's launch_boardshop_menu turns the skate shop's camera to the deck wall
+    // (`PlaySkaterCamAnim name=SS_BoardSelect play_hold`); left out, the deck page's boards stayed off screen
+    keptIn?: readonly string[];
 }
 export const CAS_RIGS: Readonly<Record<string, CasRig>> = {
     THPS3: {
@@ -91,6 +97,7 @@ export const CAS_RIGS: Readonly<Record<string, CasRig>> = {
     THPS4: {
         install: "thps4",
         menu: { script: "edit_skater_create_main_menu", item: "edit_skater_menu_add_item" },
+        keptIn: thps4Scripts.KEPT_IN,
     },
 };
 
@@ -671,6 +678,18 @@ export function buildCasSet(
             ? boneNames()
             : { get: (name) => (sourceBones.has(qb.checksum(name)) ? own.boneName(name) : undefined) };
     const isBone = (name: string): boolean => sourceBones.has(qb.checksum(name));
+    // (round CAREERSHOP) a texture its game's data names - a string "textures\..." in the set's globals and in the
+    // scripts brought with it (THPS4's boardshop_create_deck_menu: a locked deck's "textures\boards\LockedB01", which
+    // Obj_ReplaceTexture loads: a file the overlay didn't have, read through null) - the set's own, converted below
+    const ownTextures = (text: string): string =>
+        text.replace(/"(textures[\\/][^"]+)"/gi, (_, p: string) => {
+            const rel = p
+                .replace(/[\\/]+/g, "/")
+                .replace(/^textures\//i, "")
+                .replace(/\.png$/i, "");
+            textures.add(rel);
+            return `"${textureFolder(id)}/${rel.toLowerCase()}"`;
+        });
     const dropped = new Set<string>();
     const fields: [string, string][] = [];
     let parts = 0;
@@ -686,14 +705,7 @@ export function buildCasSet(
             meshes.add(rel);
             return `"${modelFolder(id)}/${rel.toLowerCase()}"`;
         });
-        value = value.replace(/"(textures[\\/][^"]+)"/gi, (_, p: string) => {
-            const rel = p
-                .replaceAll("\\", "/")
-                .replace(/^textures\//i, "")
-                .replace(/\.png$/i, "");
-            textures.add(rel);
-            return `"${textureFolder(id)}/${rel.toLowerCase()}"`;
-        });
+        value = ownTextures(value);
         fields.push([g.name, value]);
     }
     // (round T3LOAD2) the structure every appearance is read over (THUG2.exe 0x00488F40 appearance_init_structure - THUG2's
@@ -740,20 +752,6 @@ export function buildCasSet(
         files.set(`${base}.col.xbx`, emptyCol);
         files.set(`${base}.cas.xbx`, converted.cas ?? Buffer.from([2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
     }
-    for (const rel of [...textures].sort()) {
-        const parts2 = rel.split("/");
-        const dir = findCaseless(data, "textures", ...parts2.slice(0, -1));
-        const file = dir === null ? undefined : textureFile(fs.readdirSync(dir), parts2.at(-1)!);
-        if (dir === null || file === undefined) {
-            texturesMissing.push(rel);
-            continue;
-        }
-        files.set(
-            `${textureFolder(id)}/${rel.toLowerCase()}.img.xbx`,
-            nativeCashPanel(fs.readFileSync(path.join(dir, file))),
-        );
-    }
-
     // (round CAREERPLAY: and the scripts the career's other screens open here - opens)
     for (const n of opens) if (source.scripts.has(qb.checksum(n))) scriptsNamed.add(qb.checksum(n));
     // (round CAREERPLAY: its game's menu screens the port has screens of - a call of one is the port's: create_secrets_menu
@@ -798,7 +796,7 @@ export function buildCasSet(
         let out = new Map<number, Buffer>();
         for (;;) {
             const tr = new scriptPort.Translator(sources, t2, () => true, [], [], names, {
-                keptIn: [],
+                keptIn: [...(rig.keptIn ?? [])],
                 // (the screen's own name THUG2 has too - create_edit_skater_menu: its game's brought, renamed after)
                 provided: new Set(
                     [
@@ -840,8 +838,21 @@ export function buildCasSet(
             out.set(qb.checksum(portNames.screen), screenAsTheSets(code, screen, portNames, renames));
         }
         scriptsNs =
-            compileScripts(out, names) +
+            ownTextures(compileScripts(out, names)) +
             (screen !== undefined && out.has(qb.checksum(portNames.screen)) ? screenScripts(portNames) : "");
+    }
+    for (const rel of [...textures].sort()) {
+        const parts2 = rel.split("/");
+        const dir = findCaseless(data, "textures", ...parts2.slice(0, -1));
+        const file = dir === null ? undefined : textureFile(fs.readdirSync(dir), parts2.at(-1)!);
+        if (dir === null || file === undefined) {
+            texturesMissing.push(rel);
+            continue;
+        }
+        files.set(
+            `${textureFolder(id)}/${rel.toLowerCase()}.img.xbx`,
+            nativeCashPanel(fs.readFileSync(path.join(dir, file))),
+        );
     }
     const nameText = (k: number): string => qb.nameText(k, names);
     const global = setGlobal(id);
