@@ -9,8 +9,8 @@
 // A career whose game has no list keeps THUG2's pause menu as before.
 //
 // What THUG2 has no system for is named in PAUSE_MISSING and not made (THPS3's and THPS4's SAVE GAME: the career
-// saves itself at every change, there is no memory card to save to; THPS3's CHEATS: its cheat unlocks are another
-// system than THUG2's; THPS4's INSTANT REPLAY: THUG2 has no replay viewer). Neversoft's debug items of those menus
+// saves itself at every change, there is no memory card to save to; THPS4's INSTANT REPLAY: THUG2 has no replay viewer).
+// (round T3CHEATS: THPS3's CHEATS is made - the career's own cheats, career_cheats.ts.) Neversoft's debug items of those menus
 // (Skip to Restart, the debug menu: `if ! CD`) are tools and no career offers tools - only the one debug item that is
 // the career's own (RESET LEVEL GOALS) is made, under the same `! CD` test.
 // YOUR OPTIONS is the one item of ours in the lists (`your_options`): the shared hub with the career's progress, stats,
@@ -66,6 +66,19 @@ const ITEMS: Readonly<Record<string, string>> = {
     reset_level_goals: `    if (ported_career_level_competition = 0) {
         if ! CD {
             add_roundbar_menu_item text="RESET LEVEL GOALS" id=menu_reset_level_goals pad_choose_script=ported_career_reset_goals_confirm
+        }
+    }
+`,
+    // (round T3CHEATS) THPS3's Cheats (RefreshGameMenu / Refresh_EndofRunMenu: not in a network game, once its cheats'
+    // menu flag - CHEAT_UNLOCKED_1 - is got): the career's cheats' menu (career_cheats.ts ported_career_cheat_menu)
+    cheats: `    if ! InNetGame {
+        ported_career_active_index
+        if GotParam index {
+            if StructureContains structure=(ported_careers [<index>]) cheats {
+                if PortedCareer_GetFlag flag=((ported_careers [<index>]).cheats.menu_flag) {
+                    add_roundbar_menu_item text="CHEATS" id=menu_ported_cheats pad_choose_script=ported_career_cheat_menu
+                }
+            }
         }
     }
 `,
@@ -127,7 +140,6 @@ const ITEMS: Readonly<Record<string, string>> = {
 // Items a source game's menu has that THUG2 has no system for: not made (see the header).
 export const PAUSE_MISSING: Readonly<Record<string, string>> = {
     save_game: "the career saves itself at every change; there is no memory card",
-    cheats: "THPS3's cheat unlocks are not THUG2's cheat system",
     instant_replay: "THUG2 has no instant replay viewer",
 };
 
@@ -142,6 +154,11 @@ export interface PauseLists {
     // the game's EDIT TRICKS item, when it has one in the menu mid-run, edits there (THPS3's AddLine "Edit Tricks" is the
     // trick editor, whatever the run): THUG2's classic mode only views the tricks mid-run (edit_tricks_menu_can_edit)
     edit_tricks_mid_run?: boolean;
+    // (round T3CHEATS) RESET LEVEL GOALS resets at once, no question - the game's own asked none (THPS3's game.qb
+    // ResetLevelGoals: its item `kill_menu`, the goals unset, "Goals reset"); the entry's reset_goals_at_once
+    // (career_menus.ts ported_career_reset_goals_confirm). Without it the item asks first (THUG2's YOUR OPTIONS item -
+    // THPS4's menus had none).
+    reset_goals_at_once?: boolean;
 }
 
 // THPS3 (game.qb): RefreshGameMenu - Continue, Retry, Edit Tricks, View Goals List and Reset Level Goals (a career level
@@ -155,6 +172,7 @@ export interface PauseLists {
 export const PAUSE_LISTS: Readonly<Record<string, PauseLists>> = {
     THPS3: {
         edit_tricks_mid_run: true,
+        reset_goals_at_once: true,
         pause: [
             "continue",
             "retry",
@@ -222,7 +240,8 @@ export function pauseEntryText(game: string): string {
     const end = lists.end_run !== undefined ? ` end_run_pause=[${pauseArray(lists.end_run)}]` : "";
     const edits = lists.edit_tricks_mid_run ? " tricks_mid_run=1" : "";
     const practice = lists.practice !== undefined ? ` practice_pause=[${pauseArray(lists.practice)}]` : "";
-    return ` pause=[${pauseArray(lists.pause)}]${end}${practice}${edits}`;
+    const reset = lists.reset_goals_at_once ? " reset_goals_at_once=1" : "";
+    return ` pause=[${pauseArray(lists.pause)}]${end}${practice}${reset}${edits}`;
 }
 
 // (round CAREERRULES) EDIT STATS marked at the top of the menu while stat points the career's THUG2 Physics rule gave

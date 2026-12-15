@@ -32,7 +32,8 @@ export type MenuAction =
     | "stats"
     | "progress"
     | "cash"
-    | "practice";
+    | "practice"
+    | "cheats"; // (round T3CHEATS) the code cheats' keyboard (career_cheats.ts)
 export interface MenuRow {
     text: string;
     action: MenuAction | undefined; // undefined: a row whose job isn't known (reported)
@@ -52,11 +53,13 @@ export const RUNS: ReadonlySet<MenuAction> = new Set<MenuAction>([
     "practice", // (round T3CAS8) a career that has its game's practice level (careerPracticeLevel)
     "board", // (round T3CAS8) THPS3's Change Board: Create-a-Skater's Deck page on its set's boardshop rows
     "load", // (round T3LOAD) THPS3's Load Skater: a career with its game's saved skaters (its cas_files)
+    "cheats", // (round T3CHEATS) THPS3's Options > Cheats: a career with its game's cheats (its cheats, career_cheats.ts)
 ]);
 // What keeps a row the port doesn't run from running (the report and the record): its source screen not ported yet.
 export const NOT_RUN_WHY: Readonly<Partial<Record<MenuAction, string>>> = {
     practice: "its game's practice level (THPS4's front-end level, the skate shop) is not among the converted levels",
     load: "the career has no saved skaters' files (its cas_files) - its converter gave none",
+    cheats: "the career has no cheats (career_cheats.ts found no Cheat_Array in its game's scripts)",
 };
 
 // THPS3's career_menu: a row's link (a menu it opens) or target (a script it runs) - mainmenu.qb's menus of those ids.
@@ -66,6 +69,16 @@ export const THPS3_LINKS: Readonly<Record<string, MenuAction>> = {
     boardshop_menu: "board", // boardselect.qb's deck shop
     trick_menu_container: "tricks", // the trick bindings
     pro_menu: "skater", // the skater select
+};
+// (round T3CHEATS) THPS3's Options menu (optionsmenu.qb options_main_menu) rows the career's menu has too - THPS3's
+// career is played from its main menu, where Options is; the port's career is its list, so the Options rows that change
+// the career are its rows (after the career menu's own): Cheats (its code keyboard). Options' other rows are THUG2's
+// own options' (sound, controller, gamma) or not career rows (movies, credits, records, save / load game: the career
+// saves itself).
+export const THPS3_OPTIONS_QB = "optionsmenu.qb";
+export const THPS3_OPTIONS_ID = "options_main_menu";
+export const THPS3_OPTION_LINKS: Readonly<Record<string, MenuAction>> = {
+    cheat_keyboard_control: "cheats",
 };
 export const THPS3_TARGETS: Readonly<Record<string, MenuAction>> = {
     _careermenuloadcas: "load", // a saved custom skater loaded
@@ -188,10 +201,15 @@ const nameOf = (v: Value | undefined, names: ReadonlyMap<number, string>): strin
 export const THPS3_MENU_QB = "mainmenu.qb";
 export const THPS3_MENU_ID = "career_menu";
 
-export function readThps3Menu(data: Buffer): MenuRow[] {
+export function readThps3Menu(
+    data: Buffer,
+    menuId: string = THPS3_MENU_ID,
+    links: Readonly<Record<string, MenuAction>> = THPS3_LINKS,
+    file: string = THPS3_MENU_QB,
+): MenuRow[] {
     const { toks, names } = fileTokens(data, false);
     const id = qb.checksum("id");
-    const menu = qb.checksum(THPS3_MENU_ID);
+    const menu = qb.checksum(menuId);
     const at = toks.findIndex(
         (x, i) =>
             x.t === 0x16 &&
@@ -200,7 +218,7 @@ export function readThps3Menu(data: Buffer): MenuRow[] {
             toks[i + 2]?.t === 0x16 &&
             u32(toks[i + 2]!.p) === menu,
     );
-    if (at < 0) throw new Error(`THPS3 ${THPS3_MENU_QB}: the menu ${THPS3_MENU_ID} not found`);
+    if (at < 0) throw new Error(`THPS3 ${file}: the menu ${menuId} not found`);
     // (the structure it is in: back to its open brace)
     let depth = 0;
     let start = at;
@@ -214,7 +232,7 @@ export function readThps3Menu(data: Buffer): MenuRow[] {
     }
     const [value] = readValue(toks, start);
     const children = value instanceof Struct ? value.get("children") : undefined;
-    if (!Array.isArray(children)) throw new Error(`THPS3 ${THPS3_MENU_QB}: ${THPS3_MENU_ID} has no children`);
+    if (!Array.isArray(children)) throw new Error(`THPS3 ${file}: ${menuId} has no children`);
     const rows: MenuRow[] = [];
     for (const c of children) {
         if (!(c instanceof Struct)) continue;
@@ -226,7 +244,7 @@ export function readThps3Menu(data: Buffer): MenuRow[] {
         let action: MenuAction | undefined;
         let source: string;
         if (link !== undefined) {
-            action = THPS3_LINKS[link.toLowerCase()];
+            action = links[link.toLowerCase()];
             source = link;
         } else if (typeof target === "string") {
             action = THPS3_TARGETS[target.toLowerCase()];
@@ -318,7 +336,16 @@ export function careerMenuRows(game: string, scripts: string): MenuRow[] | undef
     if (reader === undefined || !fs.existsSync(scripts)) return undefined;
     const file = findCaseless(scripts, reader.file);
     if (file === null) return undefined;
-    return reader.read(fs.readFileSync(file)).filter((r) => r.action !== "levels" && r.action !== "back");
+    const rows = reader.read(fs.readFileSync(file)).filter((r) => r.action !== "levels" && r.action !== "back");
+    // (round T3CHEATS) THPS3's Options rows that are the career's (THPS3_OPTION_LINKS)
+    const options = game.toUpperCase() === "THPS3" ? findCaseless(scripts, THPS3_OPTIONS_QB) : null;
+    if (options !== null)
+        rows.push(
+            ...readThps3Menu(fs.readFileSync(options), THPS3_OPTIONS_ID, THPS3_OPTION_LINKS, THPS3_OPTIONS_QB).filter(
+                (r) => r.action !== undefined && r.action !== "back",
+            ),
+        );
+    return rows;
 }
 
 // (round T3CAS8) The level a game's career Practice row skates: THPS4's Practice (skateshop.qb create_ss_menu's

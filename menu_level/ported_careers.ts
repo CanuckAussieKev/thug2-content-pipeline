@@ -23,6 +23,7 @@ import * as thps3Messages from "thug2-thps3-level-converter/thps3_levels/thps3_c
 import { type BuiltAnims, buildAnims, loadScript, SKATER_RIGS, writeAnims } from "./career_anims.ts";
 import { buildCasSet, CAS_RIGS, type CasSet, type Decompile, thug2MenuScripts, writeCasFiles } from "./career_cas.ts";
 import { buildThps3CasSet } from "./career_cas_thps3.ts";
+import { type CareerCheats, CHEAT_SCRIPTS, careerCheats, unlockGlobalsText } from "./career_cheats.ts";
 import {
     appearanceScript,
     asksSkater,
@@ -799,6 +800,8 @@ export function addMoves(
 const careerCas = new WeakMap<Career, CasSet>();
 // (round T3CAS4) each career's own menu rows (addCas)
 const careerMenu = new WeakMap<Career, MenuRow[]>();
+// (round T3CHEATS) each career's cheats (addCas; career_cheats.ts)
+const careerCheatsOf = new WeakMap<Career, CareerCheats>();
 // (round T3CAS8) each career's practice level - the load script of the converted level its menu's Practice skates
 // (career_menu.ts careerPracticeLevel: THPS4's front-end level, the skate shop; THPS4's own load script of a level is
 // Load_<its folder> - the thps4 converter's levels.json `folder`)
@@ -824,6 +827,17 @@ export function addCas(
         if (rows !== undefined) {
             careerMenu.set(career, rows);
             report.push(`career ${career.id}: its menu's rows - ${menuReport(rows)}`);
+        }
+        // (round T3CHEATS) its game's cheats
+        const cheats = careerCheats(
+            career.id,
+            career.game,
+            path.join(careerFolder.get(career) ?? "", career.trick_set.scripts),
+            career.save_import?.global_flags ?? [],
+        );
+        if (cheats !== undefined) {
+            careerCheatsOf.set(career, cheats);
+            report.push(...cheats.report);
         }
         if (rows?.some((r) => r.action === "practice")) {
             const source = careerPracticeLevel(
@@ -1295,6 +1309,8 @@ export function careersGlobal(careers: readonly Career[]): string {
         const skaterProfile = skaterProfileText(career.skater_profile);
         const saveImport = saveImportText(career.save_import); // (round SAVEIMPORT)
         const casFiles = casSet === undefined ? "" : casFilesText(career.cas_files); // (round T3LOAD)
+        // (round T3CHEATS) its game's cheats and the globals its code read to lift its locks
+        const cheats = (careerCheatsOf.get(career)?.entry ?? "") + unlockGlobalsText(career.game);
         // (round THPS3PAUSE: the pause menu's lists - the source game's items, career_pause.ts)
         const pauseLists = pauseEntryText(career.game);
         const pauseMusic = pauseResumesMusic(career) ? " pause_resumes_music=1" : "";
@@ -1322,7 +1338,7 @@ export function careersGlobal(careers: readonly Career[]): string {
         );
         const rules = ruleText ? ` ${ruleText}` : "";
         lines.push(
-            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${unlockScript}${music}${tiers}${perSkater}${moves}${pauseMusic}${pictures}${tricks}${cas}${menu}${practice}${skaterProfile}${saveImport}${casFiles}${hud}${rules} levels=[`,
+            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${unlockScript}${music}${tiers}${perSkater}${cheats}${moves}${pauseMusic}${pictures}${tricks}${cas}${menu}${practice}${skaterProfile}${saveImport}${casFiles}${hud}${rules} levels=[`,
         );
         for (const level of career.levels) {
             const extra = [
@@ -1438,7 +1454,8 @@ const MENU_RUN_TESTS = [...MENU_RUNS]
     .map((a) =>
         // (round T3CAS8: practice - a career with a practice level, careerPractice; round T3LOAD: load - a career with
         // its game's saved skaters, cas_files)
-        a === "practice" || a === "load"
+        // (round T3CHEATS: cheats - a career with its game's cheats, career_cheats.ts)
+        a === "practice" || a === "load" || a === "cheats"
             ? `            if ChecksumEquals a=<action> b=${a} {\n                ported_career_index career=<career>\n` +
               `                if StructureContains structure=(ported_careers [<index>]) ${a === "load" ? "cas_files" : a} {\n` +
               `                    runs = 1\n                }\n            }\n`
@@ -1954,6 +1971,11 @@ script ported_career_menu_row {
     // (round T3LOAD: Load Skater - its game's saved skaters, as THPS3's CareerMenuLoadCAS listed them)
     if ChecksumEquals a=<action> b=load {
         ported_career_load_menu
+        return
+    }
+    // (round T3CHEATS: Cheats - THPS3's Options > Cheats, its code keyboard: career_cheats.ts)
+    if ChecksumEquals a=<action> b=cheats {
+        ported_career_cheat_code_entry
         return
     }
     ported_career_menu_reopen
@@ -2808,7 +2830,9 @@ export function addToLevels(text: string, careers: readonly Career[]): string {
     const sets =
         careers.map((c) => careerTricks.get(c)?.ns ?? "").join("\n") +
         careerAnimsScripts(careers) +
-        careers.map((c) => careerCas.get(c)?.ns ?? "").join(""); // (round CAREERCAS)
+        careers.map((c) => careerCas.get(c)?.ns ?? "").join("") + // (round CAREERCAS)
+        careers.map((c) => careerCheatsOf.get(c)?.ns ?? "").join("") + // (round T3CHEATS)
+        (careers.some((c) => careerCheatsOf.has(c)) ? CHEAT_SCRIPTS : "");
     return beforeRegister(
         text,
         careersGlobal(careers) + sets + LEVEL_SCRIPTS + shopGlobalScripts(careers) + careersHudScripts(careers),

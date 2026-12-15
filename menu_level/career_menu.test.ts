@@ -87,6 +87,8 @@ test("CAREERUI2: the skater select's Back goes to the career's while a career sc
         // (round T3LOOK: the select's board-off after its goto, which addShopSkaterScripts requires once)
         "script select_skater_hmenu_focus {\n    MakeSkaterGoto SkateshopAI Params={}\n    skater:SwitchOffBoard\n}\n",
         "script select_skater_menu_add_hmenu_items {\n        if ! GetGlobalFlag flag=(<unlock_flag> + 0) {\n        }\n}\n",
+        // (round T3LOAD: the select's Load Skater, which addSkaterSelectLoad requires once)
+        "script ss_overwrite_warning {\n    x\n}\n",
     ].join("");
     const out = addCareerMenuReturnSkateshop(shop);
     assert.match(
