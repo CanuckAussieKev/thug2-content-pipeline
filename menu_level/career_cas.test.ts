@@ -10,12 +10,14 @@ import { scriptsDefinedIn } from "thug2-level-converter-core/level_port/script_p
 import {
     CAREER_COMMANDS,
     CATEGORIES,
+    CATEGORY_ICONS,
     type CasRig,
     callStructs,
     casScreen,
     casScreenNames,
     categoriesMenu,
     categoriesValue,
+    categoryBar,
     menuRowScripts,
     namesInText,
     renameBoneList,
@@ -190,6 +192,38 @@ test("categoriesMenu: the categories become the list and a loop; DONE stays", ()
     assert.ok(out.text.indexOf(`${CATEGORIES} = [`) < out.text.indexOf("__register_checksums__"));
 });
 
+test("categoryBar (round BATCH20, D-94): the bar's icons become a list; keys, key pictures and dimming follow it", () => {
+    const sprite = (t: string) =>
+        `    CreateScreenElement {\n        type=SpriteElement \n        parent=cas_category_hmenu \n        texture=${t} \n        scale=<scale> \n    } \n`;
+    const hint = (b: string) =>
+        `    CreateScreenElement {\n        type=TextElement \n        parent=cas_category_menu \n        text="\\\\b${b}" \n        font=dialog \n    } \n`;
+    const text =
+        "script build_cas_category_menu {scale = 0.5 \n" +
+        "    CreateScreenElement {\n        type=ContainerElement \n        id=cas_category_menu \n" +
+        "        event_handlers=[\n            {pad_square toggle_cas_category_menu params={left}} \n        ] \n    } \n" +
+        hint("o") +
+        sprite("ED_info") +
+        sprite("ED_sticker") +
+        hint("p") +
+        "} \n" +
+        "script update_cas_category_menu {\n    <index> = 0 \n    while {\n        DoScreenElementMorph id={cas_category_hmenu child=<index>} \n" +
+        "    } 7 \n    if ! GotParam no_highlight {\n        DoScreenElementMorph id=x \n    } \n} \n" +
+        "script other {\n} \n__register_checksums__ a";
+    const out = categoryBar(text);
+    assert.equal(out.icons, 2);
+    assert.match(out.text, new RegExp(`${CATEGORY_ICONS} = \\[\\n    ED_info\\n    ED_sticker\\n\\]`));
+    assert.doesNotMatch(out.text, /texture=ED_sticker/);
+    assert.match(out.text, new RegExp(`texture=\\(${CATEGORY_ICONS} \\[<icon_index>\\]\\)`));
+    // (the keys only with icons, set on the container once made)
+    assert.match(
+        out.text,
+        /if \(<array_size> > 0\) \{\n {8}SetScreenElementProps \{\n {12}id=cas_category_menu \n {12}event_handlers=\[/,
+    );
+    assert.equal(out.text.match(/text="\\\\b[op]"/g)?.length, 2);
+    assert.equal(out.text.match(/GetArraySize cas_category_icons/g)?.length, 5);
+    assert.match(out.text, /\} <array_size> \n {8}if ! GotParam no_highlight/);
+    assert.doesNotMatch(out.text, /\} 7 /);
+});
 test("withLastNames: each skater's last_name from its display name's last word; a roster with them kept", () => {
     const roster =
         '[\n    {\n        display_name="Tony Hawk"\n        name=hawk\n    }\n    {\n        display_name="Wolverine"\n    }\n]';

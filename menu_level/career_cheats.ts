@@ -16,8 +16,8 @@
 //     bits (the engine maps them through the save import's goal_bits / level_flag_bits); AwardStatPoint, printf, change,
 //     PlaySound (its sound loaded first - the source's own LoadSound path, under the converted sounds' folder) THUG2's;
 //     the Doom Guy panel (do_doomguy_stuff: messages shown until the button, then the next - PANEL) as the front end's
-//     dialogs, page by page, with every line of its text; a statement for THPS3's movies screen (MOVIES - not in the port)
-//     is reported, never silently left out;
+//     dialogs, page by page, with every line of its text; a statement refreshing THPS3's movies screen (MOVIES) a
+//     printf - the career's movies screen (career_movies.ts) reads the flags as it opens;
 //   - the pause menu's Cheats (game.qb RefreshGameMenu / Refresh_EndofRunMenu: shown once CHEAT_UNLOCKED_1 - outside a
 //     network game): cheats.qb cheat_menu_create's title, cheat_menu_refresh's rows (Cheat_menu_refresh_line's cheat,
 //     unlocked flag) with Cheat_menu_maybe's texts (each cheat's On / Off text, " - Cheat Locked - "): a row toggles its
@@ -29,6 +29,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
+import { scopedGlobalName } from "thug2-level-converter-core/level_port/script_port.ts";
 import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
 import { FLAG_COMMANDS } from "thug2-thps3-level-converter/thps3_levels/thps3_career_scripts.ts";
 
@@ -159,8 +160,35 @@ export function readSources(folder: string): Sources {
     return s;
 }
 
+// (round T3CHEATS4) A source game's script state is the career's own: a global its scripts `change` (cheats.qb's
+// give_neversoft_skaters, select_shift) is read and written in the career's translated scripts under the career's name
+// for it, `<career>_global_<name>` - never THUG2's global of the same name (THUG2's own start-up turns its
+// give_neversoft_skaters on in a debug build: the career's Neversoft names were open without the weeatdirt code). Declared
+// with the source's value (careerCheats). The pipeline's translations of a career's scripts (the cheats, the Create-a-
+// Skater name check - career_cas_thps3_neversoft.ts) use it.
+// (round CAREERGLOBALS: core's scopedGlobalName - the translator gives the scripts' reads the same copy)
+export const careerGlobal = scopedGlobalName;
+// The globals the source's scripts `change` (`change <name>=...` in any script of any file), by checksum.
+export function changedGlobals(src: Sources): Set<number> {
+    const out = new Set<number>();
+    const change = qb.checksum("change");
+    for (const f of src.files.values())
+        for (const statements of f.scripts.values())
+            for (const line of statements)
+                for (let i = 0; i + 2 < line.length; i++)
+                    if (
+                        line[i]![0] === 0x16 &&
+                        u32(line[i]![1]) === change &&
+                        line[i + 1]![0] === 0x16 &&
+                        line[i + 2]![0] === 0x07
+                    )
+                        out.add(u32(line[i + 1]![1]));
+    return out;
+}
+
 export interface Translation {
     prefix: string; // the career's scripts' prefix (thps3_cheat_)
+    global: (name: number) => string; // a global's name in the career's scripts (careerGlobal for the changed ones)
     flagName: (constant: number) => string; // a global flag constant's career flag
     soundPath: (sound: number) => string | undefined; // a sound's LoadSound path in the port (none: not converted)
 }
@@ -229,7 +257,7 @@ function translateScript(
                 const a = args[0];
                 if (a?.key === undefined || a.int === undefined)
                     throw new Error(`${nameOf(script)}: change of no number`);
-                return `change ${nameOf(a.key)}=${a.int}`;
+                return `change ${tr.global(a.key)}=${a.int}`;
             }
             case "playsound": {
                 const sound = args[0]?.name;
@@ -252,10 +280,10 @@ function translateScript(
             default:
                 break;
         }
-        if (MOVIES.has(n.toLowerCase())) {
-            unported.push(`${nameOf(script)}: ${n} - THPS3's movies screen (Options' movies) isn't in the port`);
-            return `printf ${q(`THPS3's ${n}: its movies screen isn't in the port`)}`;
-        }
+        // (round T3CHEATS3: the movies screen is the career's - career_movies.ts - made from the flags each time it
+        // opens: THPS3's refresh of it, open behind the cheat keyboard, has nothing to refresh here)
+        if (MOVIES.has(n.toLowerCase()))
+            return `printf ${q(`THPS3's ${n}: the movies screen reads its flags as it opens`)}`;
         if (file.scripts.has(c) && args.length === 0) return own(c);
         throw new Error(`${nameOf(script)}: the statement ${n} isn't one the cheats' translation knows`);
     };
@@ -365,8 +393,10 @@ export function careerCheats(
                         const p = str(line[i + 1]![1]);
                         soundPaths.set(qb.checksum(p.split(/[\\/]/).pop()!), p);
                     }
+    const changed = changedGlobals(src);
     const tr: Translation = {
         prefix,
+        global: (name) => (changed.has(name) ? careerGlobal(id, nameOf(name)) : nameOf(name)),
         flagName: (bit) => globalFlags.find((f) => f.bit === bit)?.flag ?? nameOfConstant(src, bit),
         soundPath: (sound) => {
             const p = soundPaths.get(sound);
@@ -388,11 +418,14 @@ export function careerCheats(
     let ns = "";
     for (const s of reach(file, roots)) ns += translateScript(file, s, src, tr, unported, panels);
     for (const p of panels) ns += panelScript(file, p, src, tr);
-    // (a global the scripts change that THUG2's scripts have no value of: the source's, as its file gave it)
-    for (const m of ns.matchAll(/^\s*change (\w+)=/gm)) {
-        const v = src.globals.get(qb.checksum(m[1]!));
-        if (typeof v === "number" && !ns.includes(`\n${m[1]} = `)) ns = `${m[1]} = ${v}\n${ns}`;
+    // (every global the source's scripts change, the career's own: declared with the source's value, as its file gave
+    // it - for the scripts here and the Create-a-Skater name check's reads, career_cas_thps3_neversoft.ts)
+    const declared: string[] = [];
+    for (const g of [...changed].sort((a, b) => a - b)) {
+        const v = src.globals.get(g);
+        if (typeof v === "number") declared.push(`${careerGlobal(id, nameOf(g))} = ${v}\n`);
     }
+    ns = declared.join("") + ns;
     // the keyboard (optionsmenu.qb create_cheat_keyboard's keyboardcontrol)
     const keyboard = keyboardOf(src);
     // the pause menu's rows

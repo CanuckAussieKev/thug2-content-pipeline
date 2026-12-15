@@ -33,7 +33,8 @@ export type MenuAction =
     | "progress"
     | "cash"
     | "practice"
-    | "cheats"; // (round T3CHEATS) the code cheats' keyboard (career_cheats.ts)
+    | "cheats" // (round T3CHEATS) the code cheats' keyboard (career_cheats.ts)
+    | "movies"; // (round T3CHEATS3) the movies screen (career_movies.ts)
 export interface MenuRow {
     text: string;
     action: MenuAction | undefined; // undefined: a row whose job isn't known (reported)
@@ -57,12 +58,14 @@ export const RUNS: ReadonlySet<MenuAction> = new Set<MenuAction>([
     "board", // (round T3CAS8) THPS3's Change Board: Create-a-Skater's Deck page on its set's boardshop rows
     "load", // (round T3LOAD) THPS3's Load Skater: a career with its game's saved skaters (its cas_files)
     "cheats", // (round T3CHEATS) THPS3's Options > Cheats: a career with its game's cheats (its cheats, career_cheats.ts)
+    "movies", // (round T3CHEATS3) THPS3's Options > movies: a career with its game's movies screen (career_movies.ts)
 ]);
 // What keeps a row the port doesn't run from running (the report and the record): its source screen not ported yet.
 export const NOT_RUN_WHY: Readonly<Partial<Record<MenuAction, string>>> = {
     practice: "its game's practice level (THPS4's front-end level, the skate shop) is not among the converted levels",
     load: "the career has no saved skaters' files (its cas_files) - its converter gave none",
     cheats: "the career has no cheats (career_cheats.ts found no Cheat_Array in its game's scripts)",
+    movies: "the career has no movies screen (career_movies.ts found no movies_menu_create in its game's scripts)",
 };
 
 // THPS3's career_menu: a row's link (a menu it opens) or target (a script it runs) - mainmenu.qb's menus of those ids.
@@ -75,13 +78,14 @@ export const THPS3_LINKS: Readonly<Record<string, MenuAction>> = {
 };
 // (round T3CHEATS) THPS3's Options menu (optionsmenu.qb options_main_menu) rows the career's menu has too - THPS3's
 // career is played from its main menu, where Options is; the port's career is its list, so the Options rows that change
-// the career are its rows (after the career menu's own): Cheats (its code keyboard). Options' other rows are THUG2's
-// own options' (sound, controller, gamma) or not career rows (movies, credits, records, save / load game: the career
-// saves itself).
+// the career are its rows (after the career menu's own): Cheats (its code keyboard), movies (round T3CHEATS3: its
+// movies screen - the movies the career unlocks). Options' other rows are THUG2's own options' (sound, controller,
+// gamma) or not career rows (credits, records, save / load game: the career saves itself).
 export const THPS3_OPTIONS_QB = "optionsmenu.qb";
 export const THPS3_OPTIONS_ID = "options_main_menu";
 export const THPS3_OPTION_LINKS: Readonly<Record<string, MenuAction>> = {
     cheat_keyboard_control: "cheats",
+    movies_menu: "movies", // (round T3CHEATS3: its movies screen - career_movies.ts)
 };
 export const THPS3_TARGETS: Readonly<Record<string, MenuAction>> = {
     _careermenuloadcas: "load", // a saved custom skater loaded

@@ -3,7 +3,7 @@
 import * as assert from "node:assert/strict";
 import { test } from "node:test";
 import { arrayEntries, field, frontendJson, frontendSections, hasFlag, loadingScreens } from "./frontend_levels.ts";
-import type { Section } from "./level_select.ts";
+import { type Section, signEntry } from "./level_select.ts";
 
 const SELECT = `
 level_select_menu_thps3_level_info = [
@@ -96,4 +96,42 @@ test("frontendSections: the sections' levels, art, generic art in turn, empty se
 
 test("frontendSections throws on a missing array", () => {
     assert.throws(() => frontendSections([["x", "X", "missing_array", null]], SELECT, LEVELS));
+});
+
+// (round T3CHEATS4) a ported level's source-game lock: signEntry's lock_* fields -> levels.json career_lock
+test("a source game's lock goes from the sign entry to career_lock", () => {
+    const sign = signEntry({
+        text: "WAREHOUSE",
+        levelNum: 69,
+        load: "Load_ware",
+        icon: "skateboard",
+        sign: "sign_ware",
+        place: "",
+        location: null,
+        sourceLock: { career: "thps3", flag: "LEVEL_UNLOCKED_WAREHOUSE", secret: true },
+    });
+    const ship = signEntry({
+        text: "CRUISE SHIP",
+        levelNum: 70,
+        load: "Load_shp",
+        icon: "skateboard",
+        sign: "sign_shp",
+        place: "",
+        location: null,
+        sourceLock: { career: "thps3", flag: "ported_career_open_shp", special_flag: "SPECIAL_HAS_SEEN_SHIP" },
+    });
+    const select = `level_select_menu_thps3_level_info = [\n${sign}${ship}]\n`;
+    const sections: Section[] = [["thps3", "TONY HAWK'S PRO SKATER 3", "level_select_menu_thps3_level_info", []]];
+    const [section] = frontendSections(sections, select, "");
+    assert.deepEqual(section!.levels[0]!.career_lock, {
+        career: "thps3",
+        flag: "LEVEL_UNLOCKED_WAREHOUSE",
+        secret: true,
+    });
+    assert.deepEqual(section!.levels[1]!.career_lock, {
+        career: "thps3",
+        flag: "ported_career_open_shp",
+        special_flag: "SPECIAL_HAS_SEEN_SHIP",
+    });
+    assert.equal(section!.levels[0]!.flag, "LEVEL_UNLOCKED_TR");
 });

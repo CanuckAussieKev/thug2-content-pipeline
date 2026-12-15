@@ -2,7 +2,7 @@
 
 import * as assert from "node:assert/strict";
 import { test } from "node:test";
-import { partyModKeyboard, partyModScripts, qwertyKeyboard } from "./keyboard_qwerty.ts";
+import { contentsChangedKeyboard, partyModKeyboard, partyModScripts, qwertyKeyboard } from "./keyboard_qwerty.ts";
 
 function set(name: string, rows: string[][]): string {
     return `${name} = [${rows.map((row) => `[${row.map((key) => `"${key}"`).join(" ")}]`).join(" \n    ")} \n] \n`;
@@ -86,4 +86,27 @@ test("PartyMod's changed scripts go into a copy made from the loose script, its 
 
 test("PartyMod's keyboard patch is refused for a script it wasn't made for", () => {
     assert.equal(partyModKeyboard(Buffer.from("not the keyboard script")), null);
+});
+
+// (round T3CHEATS4) the keyboard telling its caller each change of its text
+test("contentsChangedKeyboard: kept at create, run after a key and a backspace", () => {
+    const text =
+        "script create_onscreen_keyboard {\n    AssignAlias id=keyboard_anchor alias=current_menu_anchor \n    x = 1\n}\n" +
+        "script keyboard_button_pressed {\n    if a {\n        b\n    }\n}\n" +
+        "script keyboard_handle_backspace {\n    c\n}\n" +
+        "__register_checksums__ a b c\n";
+    const out = contentsChangedKeyboard(text);
+    assert.match(
+        out,
+        /alias=current_menu_anchor \n {4}if GotParam contents_changed_script \{\n {8}keyboard_anchor:SetTags contents_changed_script=<contents_changed_script>/,
+    );
+    assert.match(
+        out,
+        /script keyboard_button_pressed \{\n {4}if a \{\n {8}b\n {4}\}\n {4}keyboard_contents_changed\n\}/,
+    );
+    assert.match(out, /script keyboard_handle_backspace \{\n {4}c\n {4}keyboard_contents_changed\n\}/);
+    assert.match(
+        out,
+        /script keyboard_contents_changed \{[\s\S]*<contents_changed_script> <contents_changed_params> string=<string>[\s\S]*\}\n__register_checksums__ a b c\n$/,
+    );
 });
