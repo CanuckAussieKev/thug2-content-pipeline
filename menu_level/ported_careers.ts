@@ -1675,6 +1675,7 @@ script ported_career_mode_level {
         if StructureContains structure=(ported_careers [<index>]) front_end {
             if ((ported_careers [<index>].front_end) = <load_script>) {
                 change ported_career_front_end_pending=0
+                change ported_career_run_started=0
                 SpawnScript ported_career_front_end_menu
                 return
             }
@@ -2162,6 +2163,17 @@ script ported_career_front_end_menu {
         wait 1 gameframe
     } repeat
     wait 1 gameframe
+    // (round CAREERSHOP4) The menu opens once the game flow has started the level's run (gameflow.qb GameFlow_StartRun:
+    // its ResetSkaters, after GameFlow_Startup's InitializeSkaters - each starting the skater skating), as THUG2's own
+    // front end waits for its run's start (mainmenu_scripts.qb main_menu_wait_until_all_clear, the main_menu_ok_to_go
+    // GameFlow_StartRun signals) - its menus' skater scripts are the last the skater is given. Before it, the skater the
+    // menu made the shop skater was started skating again in the same frame.
+    while {
+        if (ported_career_run_started = 1) {
+            break
+        }
+        wait 1 gameframe
+    } repeat
     printf "ported career: its menu over its game's front-end level"
     // (round CAREERSHOP4) The skater made the front end's shop skater before any screen opens: the level's start leaves
     // it skating (its physics running), and every screen of the career's front end keeps the skater where its own
@@ -3856,7 +3868,7 @@ const MENU_GLOBALS =
     "ported_career_menu_open = 0\nported_career_menu_career = none\nported_career_menu_back = none\n" +
     "ported_career_after_quit = none\nported_career_after_quit_career = none\n" +
     "ported_career_menu_focus = none\nported_career_cas_stats_open = 0\nported_career_menu_start = 0\n" +
-    "ported_career_front_end_pending = 0\n";
+    "ported_career_front_end_pending = 0\nported_career_run_started = 0\n";
 const CAS_EXIT_ANCHOR = "script edit_skater_menu_exit {\n";
 // (round CAREERPLAY: to_secrets - a page the career's shop opened, its way back to the shop: THUG2's edit_skater_menu_exit
 // went to its create_secrets_menu, THPS4's to its own - the career's is its shop)

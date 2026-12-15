@@ -157,8 +157,10 @@ test("the stats screen lowers a stat to the game's floor, not 0", () => {
 
 test("a run's start reminds of stat points the rules gave back", () => {
     const out = addStatsReminder(
-        'script GameFlow_StartRun {\n    printf "GameFlow_StartRun" \n} \n__register_checksums__ a\n',
+        'script GameFlow_StartRun {\n    printf "GameFlow_StartRun" \n    if ! LevelIs Load_MainMenu {\n        ResetSkaters \n    } else {\n        ResetSkaters node_name=trg_playerrestart RestartWalking \n    } \n} \n__register_checksums__ a\n',
     );
+    // (round CAREERSHOP4: the run started - after the play levels' ResetSkaters)
+    assert.match(out, /\n {8}ResetSkaters \n {8}change ported_career_run_started=1\n {4}\} else/);
     assert.match(
         out,
         /^script GameFlow_StartRun \{\n {4}if GameModeEquals is_ported_career \{\n {8}ported_career_stats_reminder/,
