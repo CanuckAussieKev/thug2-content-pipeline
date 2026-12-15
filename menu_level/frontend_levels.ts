@@ -15,7 +15,8 @@
 //     "sections": [ { "id": "thug2", "tab": "THUG2", "title": "TONY HAWK'S UNDERGROUND 2", "colour": "#A48BFF",
 //                     "levels": [ { "name": "BOSTON", "load": "load_BO", "art": "loadscrn_boston",
 //                                   "level_num": "LevelNum_BO" | 18, "flag": "LEVEL_UNLOCKED_BO",
-//                                   "seen_flag": "LEVEL_SEEN_BO"?, "hide_when_locked": true?, "game_tag": "THPS4"?, "generic_art": true? }, ... ] },
+//                                   "seen_flag": "LEVEL_SEEN_BO"?, "hide_when_locked": true?, "game_tag": "THPS4"?, "generic_art": true?,
+//                                   "career_lock": { "career": "thps3", "flag": "..", "special_flag": ".."?, "secret": true? }? }, ... ] },
 //                   ... ] }
 // `art` is an image name under the game's images folder (images\<art>.img.xbx). level_num / flag are the entry's (a script name or a
 // number): the game resolves them for the career's records and the lock.
@@ -64,6 +65,10 @@ export interface FrontendLevel {
     flag: string;
     seen_flag?: string; // (outside a career the game's level select locks by it, and hides nothing)
     hide_when_locked?: true;
+    // (round T3CHEATS4) the source game's own lock, with respect_locks=1 outside a network game (level_select.ts
+    // SourceLock): open once ported career `career`'s flag `flag` is set for any of its skaters; while locked, not
+    // listed when `secret`, or when `special_flag` isn't set
+    career_lock?: { career: string; flag: string; special_flag?: string; secret?: true };
     game_tag?: string;
     generic_art?: true;
 }
@@ -199,6 +204,17 @@ export function frontendSections(
             const seen = field(entry, "seen_flag");
             if (seen) level.seen_flag = seen;
             if (hasFlag(entry, "hide_when_locked")) level.hide_when_locked = true;
+            const lockCareer = field(entry, "lock_career");
+            const lockFlag = field(entry, "lock_flag");
+            if (lockCareer && lockFlag) {
+                const special = field(entry, "lock_special_flag");
+                level.career_lock = {
+                    career: lockCareer,
+                    flag: lockFlag,
+                    ...(special ? { special_flag: special } : {}),
+                    ...(hasFlag(entry, "lock_secret") ? { secret: true as const } : {}),
+                };
+            }
             const tag = field(entry, "game_tag");
             if (tag) level.game_tag = tag;
             if (isGeneric) level.generic_art = true;

@@ -85,6 +85,8 @@ import {
     PER_POUND,
     readGeneralMenus,
 } from "./career_cas_thps3_general.ts";
+import { NEVERSOFT_LIST, neversoftListText, neversoftScripts, portScript } from "./career_cas_thps3_neversoft.ts";
+import { careerGlobal, changedGlobals, readSources } from "./career_cheats.ts";
 import { nativeImg } from "./loading_art.ts";
 import { readPngBgra } from "./ported_career_hud.ts";
 
@@ -117,6 +119,10 @@ export function readSource(folder: string, decompile: Decompile): Source {
         }
         for (const k of scriptPort.scriptsDefinedIn(data, "thps3")) where.set(k, file);
     }
+    // (round T3CHEATS3) a structure's includes as THPS3 reads them: an unnamed name of a global structure in a structure
+    // (an option list's `{JA_head_structure}`, a hair's `{JA_hair_exception}` - iniskater_team.qb's Neversoft heads)
+    // is that structure's fields
+    for (const [k, v] of globals) globals.set(k, withIncludes(v, globals));
     const scripts: Scripts = (name) => {
         const file = where.get(qb.checksum(name));
         if (file === undefined) return undefined;
@@ -128,6 +134,32 @@ export function readSource(folder: string, decompile: Decompile): Source {
         return bodies.get(name.toLowerCase());
     };
     return { globals, names, scripts };
+}
+
+// (round T3CHEATS3) `value` with its structures' includes in place, all the way down: an entry without a key whose value
+// names a global structure is that structure's entries (its own includes too); a key given twice, the later's value in
+// the later's place (THPS3's structure adds a component over one of the same name). Other unnamed names (bare flags,
+// `hidden`) stay.
+export function withIncludes(
+    value: qb.QbValue,
+    globals: ReadonlyMap<number, qb.QbValue>,
+    seen: ReadonlySet<number> = new Set(),
+): qb.QbValue {
+    if (Array.isArray(value)) return value.map((v) => withIncludes(v, globals, seen));
+    if (!(value instanceof qb.Struct)) return value;
+    const out: qb.Entry[] = [];
+    for (const [k, v] of value.entries) {
+        const included = k === null && v instanceof qb.Name && !seen.has(v.value) ? globals.get(v.value) : undefined;
+        if (included instanceof qb.Struct && v instanceof qb.Name) {
+            const inner = withIncludes(included, globals, new Set([...seen, v.value])) as qb.Struct;
+            out.push(...inner.entries);
+        } else out.push([k, withIncludes(v, globals, seen)]);
+    }
+    const last = new Map<number, number>();
+    out.forEach(([k], i) => {
+        if (k !== null) last.set(k.value, i);
+    });
+    return new qb.Struct(out.filter(([k], i) => k === null || last.get(k.value) === i));
 }
 
 // A NeverScript file's scripts: `script <name> {` up to the `}` at column 0.
@@ -1118,6 +1150,16 @@ export function buildThps3CasSet(
         fields.push(["master_skater_list", rosterText(roster, appearanceBody, named)]);
         pros = roster.length;
     }
+    // (round T3CHEATS3, D-92) THPS3's Neversoft names: teamcheat.qb's list, its appearances as the set's, and the name
+    // keyboard's check (career_cas_thps3_neversoft.ts)
+    const neversoft = neversoftListText(
+        g(NEVERSOFT_LIST),
+        src.names,
+        (a) => appearanceText(a, bodyOf, src.names, partName, bodyPart, shapeOf(a))?.text,
+        leftOut,
+    );
+    if (neversoft !== undefined) fields.push([NEVERSOFT_LIST, neversoft.text]);
+    else leftOut.push(`${NEVERSOFT_LIST}: not found`);
     // (round T3LOAD2) what Reset Appearance / Randomize appearance read (THPS3.exe 0x004BDA50 / 0x004BDBC0): each body's
     // defaultprofile and exception table (its parts as the set's), the categories in editable_cas_options' order with
     // their random_probability, the reset structure's kept fields and the appearance put on first, the weight and height
@@ -1229,6 +1271,25 @@ export function buildThps3CasSet(
     const generalMissing: string[] = [];
     const general = generalRows(g(GENERAL_ROWS), src.names, generalMenus, generalMissing);
     if (generalMissing.length) leftOut.push(`Edit Skater page general: ${generalMissing.join(", ")}`);
+    // (round T3CHEATS3) the scripts the name keyboard's other handlers run, made the set's; (round T3CHEATS4) THPS3's
+    // globals its scripts change read as the career's own (career_cheats.ts careerGlobal)
+    const careerState = changedGlobals(readSources(folder));
+    const changed = new Map<string, string>();
+    const changedNs: string[] = [];
+    for (const m of generalMenus.values())
+        if (m.kind === "keyboard")
+            for (const t of m.changed) {
+                if (changed.has(t.toLowerCase())) continue;
+                const made = neversoftScripts(id, t, src.scripts, (word) =>
+                    careerState.has(qb.checksum(word)) ? careerGlobal(id, word) : undefined,
+                );
+                if (made.missing.length) {
+                    leftOut.push(`General page: ${t} not run - no command for ${made.missing.join(", ")}`);
+                    continue;
+                }
+                changed.set(t.toLowerCase(), portScript(id, t));
+                changedNs.push(made.ns);
+            }
     const generalBodies: GeneralBody[] = bodies
         .filter((b) => b.defaultProfile !== undefined)
         .map((b) => ({ type: b.type, desc: b.desc, appearance: b.defaultProfile! }));
@@ -1285,10 +1346,19 @@ export function buildThps3CasSet(
         bodyShapeScriptNs(id, modes, weights) +
         (done.length ? doneNs(id, done, "Done", iconKb) : "") +
         (general.length
-            ? generalNs(id, general, bodyPart, generalBodies, LOCKED_ROWS, rowEnabledScript(id), {
-                  locked: TITLE_LOCKED,
-                  open: TITLE_OPEN,
-              })
+            ? generalNs(
+                  id,
+                  general,
+                  bodyPart,
+                  generalBodies,
+                  LOCKED_ROWS,
+                  rowEnabledScript(id),
+                  {
+                      locked: TITLE_LOCKED,
+                      open: TITLE_OPEN,
+                  },
+                  changed,
+              ) + changedNs.join("")
             : "");
     const meshes = [...converted.values()].filter((v) => v !== undefined).length;
     const counts: Thps3Counts = {

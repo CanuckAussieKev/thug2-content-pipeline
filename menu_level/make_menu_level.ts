@@ -84,7 +84,7 @@ import * as careerSkin from "./career_skin.ts";
 import { addDemoMenu } from "./demo_menu.ts"; // (the pause menu's DEMOS: the game's src/devtools/demo.h)
 import * as frontendArt from "./frontend_art.ts"; // (the new front end's text-free versions of them)
 import * as frontendLevels from "./frontend_levels.ts"; // (the game's new front end: frontend\levels.json)
-import { partyModKeyboard, partyModScripts, qwertyKeyboard } from "./keyboard_qwerty.ts"; // (the on-screen keyboard's QWERTY layout)
+import { contentsChangedKeyboard, partyModKeyboard, partyModScripts, qwertyKeyboard } from "./keyboard_qwerty.ts"; // (the on-screen keyboard's QWERTY layout)
 import * as levelMap from "./level_map.ts"; // (maps of the levels with no place, in place of the globe)
 import * as levelSelect from "./level_select.ts"; // (the level select's sections, stars and signs)
 import { countOf, replaceFirst } from "./level_select.ts";
@@ -1483,7 +1483,7 @@ async function main(): Promise<number> {
                 const gameText = textOf(original, "keyboard.qb");
                 const patchedText = textOf(patched, "keyboard_partymod.qb");
                 const edited = path.join(work, "new_keyboard.ns");
-                fs.writeFileSync(edited, encodeLatin1(qwertyKeyboard(patchedText)));
+                fs.writeFileSync(edited, encodeLatin1(contentsChangedKeyboard(qwertyKeyboard(patchedText))));
                 const target = path.join(out, ...KEYBOARD_QB.split("\\"));
                 fs.mkdirSync(path.dirname(target), { recursive: true });
                 ns(tool, "-c", edited, "-o", target, "-targetGame", "thug2");
@@ -1496,7 +1496,7 @@ async function main(): Promise<number> {
                         print(`Anteara Mod: ${KEYBOARD_QB} changes a script PartyMod's patch changes - left as it is`);
                         return text;
                     }
-                    return qwertyKeyboard(keys);
+                    return contentsChangedKeyboard(qwertyKeyboard(keys));
                 };
             }
         }

@@ -190,6 +190,31 @@ export interface Level {
     levelName?: string;
     // A level with no place: its map instead of the globe (level_map.ts attachMaps).
     map?: { texture: string; x: number; y: number };
+    // (round T3CHEATS4) The level's lock in its source game's own level select (the converter's manifest entry's
+    // source_lock): open once that ported career's flag is set (signEntry's lock_* fields, frontend_levels.ts).
+    sourceLock?: SourceLock;
+}
+
+// A converter's manifest `source_lock`: the ported career whose flag `flag` opens the level (set for any of its
+// skaters), `special_flag` the flag that lists it while it is locked (not set: not listed), `secret` - not listed while
+// locked (thug2-thps3-level-converter thps3_levels sourceLock: THPS3's levelmenu.qb add_level_menu_item).
+export interface SourceLock {
+    career: string;
+    flag: string;
+    special_flag?: string;
+    secret?: true;
+}
+
+function sourceLockOf(value: unknown): SourceLock | null {
+    if (typeof value !== "object" || value === null) return null;
+    const v = value as Record<string, unknown>;
+    if (typeof v.career !== "string" || typeof v.flag !== "string") return null;
+    return {
+        career: v.career,
+        flag: v.flag,
+        ...(typeof v.special_flag === "string" ? { special_flag: v.special_flag } : {}),
+        ...(v.secret === true ? { secret: true as const } : {}),
+    };
 }
 
 // The games whose levels the editor treats as shared with their original game (level_editor_nodes.cpp LevelIsShared).
@@ -798,6 +823,7 @@ export function manifestLevels(manifest: Manifest, table: ReadonlyMap<string, Ta
                       ...(GAME_TAGGED.has(prefix) ? { gameTag: prefix } : {}),
                   }
                 : {}),
+            ...(sourceLockOf(entry.source_lock) !== null ? { sourceLock: sourceLockOf(entry.source_lock)! } : {}),
             // (flags the converter set on its manifest entry: thug2-thp8-level-converter/thp8_levels' IsBigLevel)
             ...(Array.isArray(entry.flags)
                 ? {
@@ -1170,9 +1196,14 @@ export function signEntry(lv: Level): string {
     }
     // seen_flag: outside career / classic, check_level_dot_valid shows a level's star only when its seen_flag is set
     // (no seen_flag, no star) - ours are seen as soon as they're unlocked.
+    // lock_*: the source game's own lock (Level.sourceLock) - read only by the new front end (frontend_levels.ts).
+    const lock = lv.sourceLock;
+    const lockText = lock
+        ? ` lock_career=${lock.career} lock_flag=${lock.flag}${lock.special_flag ? ` lock_special_flag=${lock.special_flag}` : ""}${lock.secret ? " lock_secret" : ""}`
+        : "";
     return (
         `    {text="${lv.text}" level_num=${lv.levelNum} num_goals=0 flag=LEVEL_UNLOCKED_TR seen_flag=LEVEL_UNLOCKED_TR level=${lv.load} ` +
-        `sign_texture=${texture}${dot}${lv.gameTag ? ` game_tag="${lv.gameTag}"` : ""}${(lv.flags ?? []).map((flag) => ` ${flag}`).join("")}} \n`
+        `sign_texture=${texture}${dot}${lv.gameTag ? ` game_tag="${lv.gameTag}"` : ""}${lockText}${(lv.flags ?? []).map((flag) => ` ${flag}`).join("")}} \n`
     );
 }
 
