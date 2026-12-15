@@ -189,7 +189,8 @@ function readValue(toks: readonly Tok[], i: number): [Value, number] {
     if (t === 0x17) return [p.readInt32LE(0), i + 1];
     if (t === 0x1a) return [p.readFloatLE(0), i + 1];
     if (t === 0x1b || t === 0x1c) return [p.subarray(0, Math.max(0, p.length - 1)).toString("latin1"), i + 1];
-    return [new Name(0), i + 1]; // (anything else - a vector, an operator - read past)
+    if (t === 0x1e && p.length >= 12) return [[p.readFloatLE(0), p.readFloatLE(4), p.readFloatLE(8)], i + 1]; // (a vector)
+    return [new Name(0), i + 1]; // (anything else - a pair, an operator - read past)
 }
 
 function fileTokens(data: Buffer, newlines: boolean): { toks: Tok[]; names: Map<number, string> } {
@@ -394,6 +395,13 @@ export function levelSelectModels(game: string, scripts: string): LevelSelectMod
 // none: each iconmenuelement's PanelSprites picture and the colour struct it includes - IconColor_Gold...), and its stat
 // points' statsmenuelement's pip_spacing (a global - casmenu.qb's cas_pip_spacing - or a number). The pips' picture is
 // a fact of THPS3.exe (0x004D3180: a statsmenuelement draws panelsprites/pip.png).
+// (round CASSETTE3) The pips' colours are the statsmenuelement's own, as THPS3.exe makes and draws one: its highlight
+// struct (the element's highlight_props, else Menu_Highlight_Info - 0x004D3CF0) gives a point got its `highlight` and
+// `highlight_alpha` (0x004D3180), each of which the element's own r / g / b / a replaces (0x004D3640) - drawn so while
+// the element isn't the selected one, as here (0x004D38A0) -, and a point not got, only when the element is `ghosted`,
+// the struct's `gray` and `gray_alpha` (75 79 95 and 35 when it has none).
+export const THPS3_HIGHLIGHT_PROPS = "Menu_Highlight_Info";
+export const THPS3_PIP_GRAY: readonly number[] = [75, 79, 95, 35];
 export const THPS3_PANEL_SCRIPT = "BuildCassetteMenu";
 export const THPS3_PIP_PICTURE = "pip";
 export interface LevelSelectPanel {
@@ -402,6 +410,30 @@ export interface LevelSelectPanel {
     medals: { picture: string; rgba: number[] }[]; // picture: data\images\PanelSprites\<picture>.png
     pip: string;
     pipSpacing: number;
+    pipLit: number[]; // (round CASSETTE3) r g b a (128 full) of a point got
+    pipUnlit: number[]; // of a point not got (alpha 0: not drawn)
+}
+// The pips' colours of a statsmenuelement `stats` (THPS3_HIGHLIGHT_PROPS above).
+function pipColours(stats: Struct, globals: ReadonlyMap<number, Value>): { pipLit: number[]; pipUnlit: number[] } {
+    const props = stats.get("highlight_props");
+    const named = globals.get(props instanceof Name ? props.value : qb.checksum(THPS3_HIGHLIGHT_PROPS));
+    const struct = named instanceof Struct ? named : new Struct();
+    const vector = (key: string, fallback: readonly number[]): number[] => {
+        const v = struct.get(key);
+        return Array.isArray(v) && v.length >= 3 && v.every((x) => typeof x === "number")
+            ? (v as number[]).slice(0, 3)
+            : [...fallback];
+    };
+    const whole = (from: Struct, key: string, fallback: number): number => {
+        const v = from.get(key);
+        return typeof v === "number" ? v : fallback;
+    };
+    const highlight = [...vector("highlight", [0, 0, 0]), whole(struct, "highlight_alpha", 0)];
+    const lit = ["r", "g", "b", "a"].map((key, i) => whole(stats, key, highlight[i]!));
+    const pipUnlit = stats.has("ghosted")
+        ? [...vector("gray", THPS3_PIP_GRAY.slice(0, 3)), whole(struct, "gray_alpha", THPS3_PIP_GRAY[3]!)]
+        : [0, 0, 0, 0];
+    return { pipLit: lit.map(Math.round), pipUnlit: pipUnlit.map(Math.round) };
 }
 export function levelSelectPanel(game: string, scripts: string): LevelSelectPanel | undefined {
     if (game.toUpperCase() !== "THPS3" || !fs.existsSync(scripts)) return undefined;
@@ -442,8 +474,8 @@ export function levelSelectPanel(game: string, scripts: string): LevelSelectPane
     const stats = structsWith(body, "Type", "statsmenuelement")[0];
     const spacing = stats?.get("pip_spacing");
     const pipSpacing = spacing instanceof Name ? globals.get(spacing.value) : spacing;
-    if (typeof pipSpacing !== "number") return undefined;
-    return { heading, drawer, medals, pip: THPS3_PIP_PICTURE, pipSpacing };
+    if (typeof pipSpacing !== "number" || stats === undefined) return undefined;
+    return { heading, drawer, medals, pip: THPS3_PIP_PICTURE, pipSpacing, ...pipColours(stats, globals) };
 }
 // Every `<name> = <value>` at the top of a scripts folder's .qb files, by name checksum (the first file's of a name).
 function globalValues(scripts: string): Map<number, Value> {

@@ -64,13 +64,16 @@ test("levelSelectPanelEntry: the panel's texts, medals and pips as the entry's l
             medals: [{ picture: "PanelSprites\\thps3_medal_1", rgba: [234, 190, 92, 115] }],
             pip: "PanelSprites\\thps3_pip",
             pipSpacing: 5,
+            pipLit: [135, 65, 15, 150],
+            pipUnlit: [75, 79, 95, 35],
         },
     };
     assert.equal(
         levelSelectPanelEntry(skin),
         String.raw` panel={heading={font="fonts\\thps3_font_title.fnt.xbx" scale=0.85 rgba=[120 190 210 70] shadow=[0.05 0.05]}` +
             String.raw` line={font="fonts\\thps3_font_small.fnt.xbx" scale=1 rgba=[120 190 210 70] shadow=[0.05 0.05]}` +
-            String.raw` medals=[{picture="PanelSprites\\thps3_medal_1" rgba=[234 190 92 115]}] pip="PanelSprites\\thps3_pip" pip_spacing=5}`,
+            String.raw` medals=[{picture="PanelSprites\\thps3_medal_1" rgba=[234 190 92 115]}] pip="PanelSprites\\thps3_pip" pip_spacing=5` +
+            " pip_lit=[135 65 15 150] pip_unlit=[75 79 95 35]}",
     );
     assert.equal(levelSelectPanelEntry(undefined), "");
 });

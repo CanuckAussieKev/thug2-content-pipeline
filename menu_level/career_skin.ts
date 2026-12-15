@@ -67,6 +67,8 @@ export interface CareerSkin {
         medals: { picture: string; rgba: number[] }[];
         pip: string;
         pipSpacing: number;
+        pipLit: number[]; // (round CASSETTE3) r g b a of a point got / not got (career_menu.ts pipColours)
+        pipUnlit: number[];
     };
     pictureFiles: Map<string, Buffer>; // images\<name>.img.xbx
     report: string[];
@@ -440,7 +442,15 @@ function levelSelectPanelOf(skin: CareerSkin, install: string, prefix: string): 
         const p = picture(m.picture);
         return p === undefined ? [] : [{ picture: p, rgba: m.rgba }];
     });
-    skin.levelSelectPanel = { heading, line, medals, pip: picture(panel.pip) ?? "", pipSpacing: panel.pipSpacing };
+    skin.levelSelectPanel = {
+        heading,
+        line,
+        medals,
+        pip: picture(panel.pip) ?? "",
+        pipSpacing: panel.pipSpacing,
+        pipLit: panel.pipLit,
+        pipUnlit: panel.pipUnlit,
+    };
 }
 
 // A sound of the skin: its LoadSound's file (`loads`, by name) made a .snd of its own name - sounds\<game>\menu\
@@ -493,7 +503,8 @@ function skinSoundFile(
 }
 
 // (round CASSETTE2) The level select's panel as the career entry's level_models takes it: ` panel={heading={font= scale=
-// rgba=[] shadow=[]} line={...} medals=[{picture= rgba=[]}...] pip= pip_spacing=}` ("" without one).
+// rgba=[] shadow=[]} line={...} medals=[{picture= rgba=[]}...] pip= pip_spacing= pip_lit=[] pip_unlit=[]}` ("" without
+// one).
 export function levelSelectPanelEntry(skin: CareerSkin | undefined): string {
     const panel = skin?.levelSelectPanel;
     if (panel === undefined) return "";
@@ -503,7 +514,8 @@ export function levelSelectPanelEntry(skin: CareerSkin | undefined): string {
     const medals = panel.medals.map((m) => `{picture=${quoted(m.picture)} rgba=${list(m.rgba)}}`).join(" ");
     return (
         ` panel={heading=${text(panel.heading)} line=${text(panel.line)} medals=[${medals}]` +
-        ` pip=${quoted(panel.pip)} pip_spacing=${num(panel.pipSpacing)}}`
+        ` pip=${quoted(panel.pip)} pip_spacing=${num(panel.pipSpacing)}` +
+        ` pip_lit=${list(panel.pipLit)} pip_unlit=${list(panel.pipUnlit)}}`
     );
 }
 
