@@ -1139,6 +1139,12 @@ test("cas_files: the saved skaters' folder and format in the career's entry; Loa
         ' cas_files={path="C:/Games/THPS3/Data/Settings/Cas" pattern="*.cas" skater=custom version=1 goal_words=32 level_flag_words=32 global_words=8}',
     );
     assert.equal(casFilesText(undefined), "");
+    // (round T3LOAD2) THPS3's DeckFlags facts; the skater select's load only where the source's select had one
+    assert.match(
+        casFilesText({ ...spec, deck_flags: { start: 1, level_flag: 9 }, select_load: false }),
+        / global_words=8 deck_flags=\{start=1 level_flag=9\}\}$/,
+    );
+    assert.match(casFilesText({ ...spec, select_load: true }), / select_load\}$/);
     // (no Create-a-Skater set of its game: no cas_files - the engine maps the files' looks through the set's source_looks)
     assert.ok(!careersGlobal([{ ...CAREER, cas_files: spec }]).includes("cas_files"));
     const levels = addToLevels(LEVELS, [CAREER]);
@@ -1166,6 +1172,6 @@ test("the skater select's Load Skater in a ported career is its game's Load Skat
     const levels = addToLevels(LEVELS, [CAREER]);
     assert.match(
         levels,
-        /script ported_career_skater_load \{[\s\S]*?if StructureContains structure=\(ported_careers \[<c>\]\) cas_files \{[\s\S]*?ported_career_load_menu/,
+        /script ported_career_skater_load \{[\s\S]*?if StructureContains structure=\(ported_careers \[<c>\]\) cas_files \{\n\s+if ! StructureContains structure=\(ported_careers \[<c>\]\.cas_files\) select_load \{\n\s+return[\s\S]*?ported_career_load_menu/,
     );
 });

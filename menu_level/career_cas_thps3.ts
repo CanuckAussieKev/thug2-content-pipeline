@@ -49,6 +49,7 @@ import type { RebindStats } from "../retarget/rebind.ts";
 import * as thps3Skater from "../retarget/thps3_skater.ts";
 import type { OwnSkater } from "../thps4_skater/own_skeleton.ts";
 import {
+    APPEARANCE_INIT,
     CATEGORIES,
     type CasSet,
     type Decompile,
@@ -71,7 +72,7 @@ import {
     type ScalingMode,
     WEIGHT_TABLE,
 } from "./career_cas_thps3_body.ts";
-import { DONE_ROWS, doneNs, doneRows, doneScript } from "./career_cas_thps3_done.ts";
+import { DONE_ROWS, doneNs, doneRows, doneScript, ICON_KB } from "./career_cas_thps3_done.ts";
 import {
     GENERAL_ROWS,
     type GeneralBody,
@@ -80,6 +81,8 @@ import {
     generalScript,
     KEYBOARDS_SCRIPT,
     MENUS_SCRIPT,
+    PER_INCH,
+    PER_POUND,
     readGeneralMenus,
 } from "./career_cas_thps3_general.ts";
 import { nativeImg } from "./loading_art.ts";
@@ -305,6 +308,19 @@ export const COLOUR_UNCHANGED = "cas_colour_unchanged";
 export const THPS3_COLOUR_UNCHANGED = 255;
 export const OPTIONSET_LIST = "full_optionset_list";
 export const EDITABLE = "editable_cas_options";
+// (round T3LOAD2) THPS3's Reset Appearance (ResetDefaultAppearance 0x0041B3C0 -> 0x004BDA50 -> 0x004BBED0 / 0x004B58E0):
+// the appearance cleared to appearance_reset_structure, appearance_default_male put on, then the skater's own (a pro's
+// profile, another skater its body's defaultprofile) - the names THPS3.exe reads
+export const RESET = { structure: "appearance_reset_structure", base: "appearance_default_male" } as const;
+// (round T3LOAD2) THPS3's Randomize appearance (RandomizeAppearance 0x0041B510 -> 0x004BDBC0 / 0x004B59A0 / 0x004B5B80):
+// boardup and boarddown never changed, head kept on a pro or a head-locked skater, then (neither) a weight and a height
+// drawn between these globals - the names THPS3.exe reads
+export const RANDOM = {
+    fixed: ["boardup", "boarddown"],
+    locked: "head",
+    weight: ["cas_min_weight", "cas_max_weight"],
+    height: ["cas_min_height", "cas_max_height"],
+} as const;
 
 interface Body {
     type: string; // bodytype (male, female, demoness...)
@@ -322,6 +338,7 @@ interface Category {
     menu: string | undefined; // options_menu_name
     colorMenu: string | undefined; // color_menu_name
     colorAs?: string; // (round T3CAS8) its colour menu under THUG2's own name for it (the Deck page's wheel_color_menu)
+    probability?: number; // (round T3LOAD2) random_probability: how often Randomize appearance gives it an option
     menuAs?: string; // (round T3CAS8) its options menu under THUG2's own name for it (deck_graphic_menu, grip_tape_style_menu)
 }
 
@@ -523,6 +540,9 @@ export function buildThps3CasSet(
             hsv: e.hasFlag("allow_edit_hsv"),
             menu: nameText(e.get("options_menu_name")),
             colorMenu: nameText(e.get("color_menu_name")),
+            ...(typeof e.get("random_probability") === "number"
+                ? { probability: e.get("random_probability") as number }
+                : {}),
         });
     }
     const partName = (set: string, category: string): string => `${id}_${set}_${category}`.toLowerCase();
@@ -876,6 +896,10 @@ export function buildThps3CasSet(
                 }
                 const unlock = o.get("UnlockFlag");
                 if (unlock instanceof qb.Name) tail.push(`unlock_flag=${nsName(qb.nameText(unlock.value, src.names))}`);
+                // (round T3LOAD2) the sponsor whose skaters alone may be given it (THPS3.exe 0x004B6390 - Randomize
+                // appearance's pick tests it against the skater's sponsors)
+                const sponsor = o.get("sponsor");
+                if (sponsor instanceof qb.Name) tail.push(`sponsor=${nsName(qb.nameText(sponsor.value, src.names))}`);
                 lines.push(...tail);
                 // the variants: one per other result, hidden, the body's script choosing by the head's desc_id
                 const variantOptions: string[] = [];
@@ -890,6 +914,8 @@ export function buildThps3CasSet(
                                 `frontend_desc=${nsLocal(desc)}`,
                                 `source_desc=${nsString(desc)}`,
                                 "hidden",
+                                // (round T3LOAD2) not one of THPS3's options: Randomize appearance picks among THPS3's
+                                "variant",
                                 ...madeLines(g2.made),
                                 ...tail.filter((t) => !t.startsWith("unlock_flag=")),
                             ];
@@ -1061,6 +1087,73 @@ export function buildThps3CasSet(
         fields.push(["master_skater_list", rosterText(roster, appearanceBody, named)]);
         pros = roster.length;
     }
+    // (round T3LOAD2) what Reset Appearance / Randomize appearance read (THPS3.exe 0x004BDA50 / 0x004BDBC0): each body's
+    // defaultprofile and exception table (its parts as the set's), the categories in editable_cas_options' order with
+    // their random_probability, the reset structure's kept fields and the appearance put on first, the weight and height
+    // ranges a random skater is drawn from
+    const sourceLooksMore = (): SourceLooksMore => {
+        const exceptionsOf = new Map<string, string>();
+        for (const b of bodies) {
+            const table = b.exceptions === undefined ? undefined : g(b.exceptions);
+            if (!Array.isArray(table)) continue;
+            const parts = categories.map((c) => [c.name, partName(b.set, c.name)] as const);
+            exceptionsOf.set(b.type, exceptionsData(table, parts, src.names));
+        }
+        // (the reset structure: its scaling fields as they are, each category's fields but its desc - the colour a part
+        // keeps when it's given its first option; a field of no category of the set - THPS3's skin - has no part)
+        const reset = g(RESET.structure);
+        const resetFields: string[] = [];
+        const resetParts: string[] = [];
+        const categoryNames = new Map(categories.map((c) => [c.name.toLowerCase(), c.name]));
+        if (reset instanceof qb.Struct)
+            for (const [k, v] of reset.entries) {
+                if (k === null) continue;
+                const n = qb.nameText(k.value, src.names);
+                if (SCALING_FIELDS.includes(n.toLowerCase())) resetFields.push(`${n}=${qb.toNs(v, src.names).trim()}`);
+                const c = categoryNames.get(n.toLowerCase());
+                if (c === undefined || !(v instanceof qb.Struct)) continue;
+                const kept = new qb.Struct(v.entries.filter(([f]) => f === null || f.value !== qb.checksum("desc")));
+                if (kept.entries.length) resetParts.push(`${nsName(c)}=${qb.toNs(kept, src.names).trim()}`);
+            }
+        else leftOut.push(`${RESET.structure}: not found (Reset Appearance starts empty)`);
+        if (!appearanceNames.has(qb.checksum(RESET.base)) && !src.globals.has(qb.checksum(RESET.base)))
+            leftOut.push(`${RESET.base}: not found (Reset Appearance puts no base on)`);
+        const range = (lo: string, hi: string, per: string): string | undefined => {
+            const a = g(lo);
+            const b = g(hi);
+            if (typeof a !== "number" || typeof b !== "number") {
+                leftOut.push(`Randomize appearance: ${lo} / ${hi} not found`);
+                return undefined;
+            }
+            return `{min=${a} max=${b} per=${per}}`;
+        };
+        return {
+            bodies: new Map(
+                bodies.map((b) => [
+                    b.type,
+                    [
+                        ...(b.defaultProfile !== undefined ? [`default_profile=${nsName(b.defaultProfile)}`] : []),
+                        ...(exceptionsOf.has(b.type) ? [`exceptions=${exceptionsOf.get(b.type)!}`] : []),
+                    ],
+                ]),
+            ),
+            categories: categories.map((c) => ({
+                name: c.name,
+                ...(c.probability !== undefined ? { probability: c.probability } : {}),
+            })),
+            reset: `{fields={${resetFields.join(" ")}} parts={${resetParts.join(" ")}} base=${nsName(RESET.base)}}`,
+            randomize:
+                `{fixed=[${RANDOM.fixed.join(" ")}] locked=${RANDOM.locked}` +
+                [
+                    ["weight", range(RANDOM.weight[0], RANDOM.weight[1], PER_POUND)],
+                    ["height", range(RANDOM.height[0], RANDOM.height[1], PER_INCH)],
+                ]
+                    .filter(([, v]) => v !== undefined)
+                    .map(([k, v]) => ` ${k}=${v}`)
+                    .join("") +
+                "}",
+        };
+    };
     // (round T3LOAD) how THPS3's looks map onto the set's parts - a saved skater file (Data\Settings\Cas\*.cas) read
     // or written by the engine (src/game/skate/career_cas_file.h): as appearanceText maps the roster's
     fields.push([
@@ -1073,8 +1166,13 @@ export function buildThps3CasSet(
             Array.isArray(roster) ? roster : [],
             src.names,
             bodyShapeScript(id),
+            sourceLooksMore(),
         ),
     ]);
+    // (round T3LOAD2) THPS3 adds nothing to an appearance as it's read (it has no appearance_init_structure - THUG2.exe's
+    // 0x00488F40 adds THUG2's sleeves, shoe_laces, lower legs and bare_torso parts to every appearance): the set's own,
+    // empty, while the career runs
+    fields.push([APPEARANCE_INIT, "{\n    }"]);
     // (round T3CAS8) the skater's own skeleton and what loads it - THUG2's skater_asset_info, as career_cas.ts writes it
     // for THPS4's (src/game/rider/skater_rig.h)
     fields.push([
@@ -1105,14 +1203,17 @@ export function buildThps3CasSet(
         .map((b) => ({ type: b.type, desc: b.desc, appearance: b.defaultProfile! }));
 
     // (round T3LOAD) the Done page: THPS3's rows, Save changes writing its saved skater file (career_cas_thps3_done.ts)
-    const done = doneRows(g(DONE_ROWS), src.names);
+    // (round T3LOAD2) Save changes' files menu's Space needed: THPS3's icon's KB (memcard.qb)
+    const icon = g(ICON_KB);
+    const iconKb = typeof icon === "number" ? icon : 0;
+    if (typeof icon !== "number") leftOut.push(`Done page: ${ICON_KB} not found (Space needed without the icon's KB)`);
+    // (round T3LOAD2: a row whose target's statements all have a port runs them - Reset Appearance, Randomize appearance)
+    const done = doneRows(g(DONE_ROWS), src.names, src.scripts);
     for (const r of done)
         if (r.runs === undefined)
-            leftOut.push(`Done page: ${r.text} (${r.target}) - no command for it, shown not focusable`);
-    if (done.some((r) => r.runs === "save"))
-        leftOut.push(
-            "Done page: Save changes - THPS3's save files menu before the name (SetUpFilesMenu Save) not made",
-        );
+            leftOut.push(
+                `Done page: ${r.text} (${r.target}) - no command for ${(r.missing ?? []).join(", ")}, shown not focusable`,
+            );
     const doneCategory = done.length
         ? [`{\n            text=${nsLocal("Done")}\n            pad_choose_script=${doneScript(id)}\n        }`]
         : [];
@@ -1151,7 +1252,7 @@ export function buildThps3CasSet(
     const ns =
         `${global} = {\n${fields.map(([n, v]) => `    ${nsName(n)}=${v}`).join("\n")}\n}\n${editScriptsNs(id)}` +
         bodyShapeScriptNs(id, modes, weights) +
-        (done.length ? doneNs(id, done, "Done") : "") +
+        (done.length ? doneNs(id, done, "Done", iconKb) : "") +
         (general.length
             ? generalNs(id, general, bodyPart, generalBodies, LOCKED_ROWS, rowEnabledScript(id), {
                   locked: TITLE_LOCKED,
@@ -1344,6 +1445,58 @@ export function exceptionsScript(
     return { text: [...tests, ...clears].join("\n    "), conditions: n };
 }
 
+// (round T3LOAD2) The same table as data for the engine's Randomize appearance (THPS3.exe 0x004B6720: an option is
+// refused when a disqualify of an exception names it and the exception's condition holds on the skater as it is): each
+// exception {condition={flag=F} | {part=P flag_is_not=F} | {part=P desc="d"} | {part=P}, disqualify=[{flag=F} |
+// {part=P} | {part=P desc="d"} ...]}, the parts the set's (an exception naming a part the set hasn't left out).
+export function exceptionsData(
+    table: readonly qb.QbValue[],
+    parts: readonly (readonly [string, string])[],
+    names: ReadonlyMap<number, string>,
+): string {
+    const partOf = new Map(parts.map(([c, p]) => [c.toLowerCase(), p]));
+    const named = (s: qb.Struct): { part?: string; desc?: string } => {
+        const bare = s.entries.filter(([k]) => k === null).map(([, v]) => v);
+        const name = bare
+            .map((v) => (v instanceof qb.Name ? qb.nameText(v.value, names) : undefined))
+            .find((x) => x !== undefined && partOf.has(x.toLowerCase()));
+        const desc = bare.find((v) => typeof v === "string") as string | undefined;
+        return {
+            ...(name !== undefined ? { part: partOf.get(name.toLowerCase())! } : {}),
+            ...(desc !== undefined ? { desc } : {}),
+        };
+    };
+    const flagName = (v: qb.QbValue | undefined): string | undefined =>
+        v instanceof qb.Name ? qb.nameText(v.value, names) : undefined;
+    const rows: string[] = [];
+    for (const e of table) {
+        if (!(e instanceof qb.Struct)) continue;
+        const condition = e.get("condition");
+        const dq = e.get("disqualify");
+        if (!(condition instanceof qb.Struct) || dq === undefined) continue;
+        const flag = flagName(condition.get("flag"));
+        const not = flagName(condition.get("flag_is_not"));
+        const c = named(condition);
+        let test: string;
+        // (0x004B6630: a flag= condition is any part's, whatever else it names)
+        if (flag !== undefined) test = `{flag=${nsName(flag)}}`;
+        else if (c.part === undefined) continue;
+        else if (not !== undefined) test = `{part=${c.part} flag_is_not=${nsName(not)}}`;
+        else test = `{part=${c.part}${c.desc !== undefined ? ` desc=${nsString(c.desc)}` : ""}}`;
+        const out: string[] = [];
+        for (const d of Array.isArray(dq) ? dq : [dq]) {
+            if (!(d instanceof qb.Struct)) continue;
+            const f = flagName(d.get("flag"));
+            const n = named(d);
+            if (f !== undefined) out.push(`{flag=${nsName(f)}}`);
+            else if (n.part !== undefined)
+                out.push(`{part=${n.part}${n.desc !== undefined ? ` desc=${nsString(n.desc)}` : ""}}`);
+        }
+        if (out.length) rows.push(`{condition=${test} disqualify=[${out.join(" ")}]}`);
+    }
+    return `[${rows.join(" ")}]`;
+}
+
 function conditionTest(
     c: qb.Struct,
     partOf: ReadonlyMap<string, string>,
@@ -1363,7 +1516,7 @@ function conditionTest(
     if (part === undefined || !partOf.has(part.toLowerCase())) return undefined;
     const p = partOf.get(part.toLowerCase())!;
     if (not instanceof qb.Name)
-        return `if GotPart part=${p} {\n        if NOT PartGotFlag part=${p} flag=${qb.nameText(not.value, names)} {\n            SET\n        }\n    }`;
+        return `if GotPart part=${p} {\n        if ! PartGotFlag part=${p} flag=${qb.nameText(not.value, names)} {\n            SET\n        }\n    }`;
     if (desc !== undefined)
         return `if GotPart part=${p} {\n        GetPart part=${p}\n        if ChecksumEquals a=<desc_id> b=${nsName(desc)} {\n            SET\n        }\n    }`;
     return `if GotPart part=${p} {\n        SET\n    }`;
@@ -1409,6 +1562,15 @@ function appearanceText(
 // (round T3LOAD) The set's source_looks: each body type's parts by THPS3's category (appearanceText's mapping), the
 // fields kept as they are, THPS3's info fields (every key its roster's entries have - a saved skater's info holds the
 // same, THPS3.exe 0x004BC950) and its special slots (the most its roster's skaters have).
+// (round T3LOAD2) what Reset Appearance and Randomize appearance read besides (the engine's career_cas_file.h): a body's
+// own fields (default_profile, exceptions), the categories in THPS3's order with their random_probability, the reset's
+// and the randomizing's facts
+export interface SourceLooksMore {
+    bodies: ReadonlyMap<string, readonly string[]>;
+    categories: readonly { name: string; probability?: number }[];
+    reset: string;
+    randomize: string;
+}
 export function sourceLooksText(
     bodies: readonly Pick<Body, "type" | "set">[],
     categories: readonly string[],
@@ -1417,6 +1579,7 @@ export function sourceLooksText(
     roster: readonly qb.QbValue[],
     names: ReadonlyMap<number, string>,
     shapeScript: string,
+    more?: SourceLooksMore,
 ): string {
     const info = new Set<string>();
     let slots = 0;
@@ -1429,14 +1592,25 @@ export function sourceLooksText(
     }
     const bodyRows = bodies.map(
         (b) =>
-            `{type=${nsName(b.type)} parts={${categories.map((c) => `${nsName(c)}=${partName(b.set, c)}`).join(" ")}}}`,
+            `{type=${nsName(b.type)} parts={${categories.map((c) => `${nsName(c)}=${partName(b.set, c)}`).join(" ")}}` +
+            (more?.bodies.get(b.type) ?? []).map((f) => ` ${f}`).join("") +
+            "}",
     );
+    const extra =
+        more === undefined
+            ? ""
+            : `\n        categories=[${more.categories
+                  .map(
+                      (c) =>
+                          `{name=${nsName(c.name)}${c.probability !== undefined ? ` random_probability=${c.probability}` : ""}}`,
+                  )
+                  .join(" ")}]` + `\n        reset=${more.reset}\n        randomize=${more.randomize}`;
     return (
         `{\n        body_part=${bodyPart} board_part=board shape_part=${BODY_SHAPE} shape_script=${shapeScript}` +
         `\n        kept=[${["body_type", ...SCALING_FIELDS].join(" ")}]` +
         `\n        bodies=[\n            ${bodyRows.join("\n            ")}\n        ]` +
         `\n        info_fields=[${[...info].map(nsName).join(" ")}]` +
-        `\n        special_slots=${slots}\n    }`
+        `\n        special_slots=${slots}${extra}\n    }`
     );
 }
 // THPS3's appearance fields of the body's size (kept as they are)

@@ -253,6 +253,12 @@ export interface CareerCasFiles {
     goal_words: number;
     level_flag_words: number;
     global_words: number;
+    // (round T3LOAD2) a skater's DeckFlags as the source writes them: `start` every skater's at first, the bit of each
+    // level whose LevelFlags bit `level_flag` is set (THPS3's GOAL_DECK)
+    deck_flags?: { start: number; level_flag: number };
+    // (round T3LOAD2) the source's skater select has a Load Skater of its own (THPS3's hasn't - promenu.qb
+    // pro_menu_create): only then the select's load key loads its saved skaters
+    select_load?: boolean;
     source?: string;
 }
 
@@ -478,13 +484,24 @@ function checkCasFiles(spec: CareerCasFiles, career: Career, bad: (why: string) 
     if (!NAME.test(spec.skater)) bad(`cas_files.skater "${spec.skater}" isn't a name`);
     for (const n of [spec.version, spec.goal_words, spec.level_flag_words, spec.global_words])
         if (!whole(n)) bad(`cas_files: ${String(n)} isn't a whole number`);
+    if (spec.deck_flags !== undefined) {
+        const { start, level_flag } = spec.deck_flags;
+        if (!Number.isInteger(start) || start < 0) bad(`cas_files.deck_flags.start ${String(start)} isn't a bit set`);
+        if (!Number.isInteger(level_flag) || level_flag < 0 || level_flag >= spec.level_flag_words * 32)
+            bad(`cas_files.deck_flags.level_flag ${String(level_flag)} isn't a level flag`);
+    }
 }
 export function casFilesText(spec: CareerCasFiles | undefined): string {
     if (spec === undefined) return "";
     return (
         ` cas_files={path=${quoted(spec.path.replaceAll("\\", "/"))} pattern=${quoted(spec.pattern)} skater=${spec.skater}` +
         ` version=${spec.version} goal_words=${spec.goal_words} level_flag_words=${spec.level_flag_words}` +
-        ` global_words=${spec.global_words}}`
+        ` global_words=${spec.global_words}` +
+        (spec.deck_flags !== undefined
+            ? ` deck_flags={start=${spec.deck_flags.start} level_flag=${spec.deck_flags.level_flag}}`
+            : "") +
+        (spec.select_load === true ? " select_load" : "") +
+        "}"
     );
 }
 
@@ -1891,6 +1908,9 @@ script ported_career_skater_load {
     while {
         if PortedCareer_Active career=(ported_careers [<c>].career) {
             if StructureContains structure=(ported_careers [<c>]) cas_files {
+                if ! StructureContains structure=(ported_careers [<c>].cas_files) select_load {
+                    return
+                }
                 FireEvent type=unfocus target=select_skater_hmenu
                 if ObjectExists id=current_menu_anchor {
                     DestroyScreenElement id=current_menu_anchor

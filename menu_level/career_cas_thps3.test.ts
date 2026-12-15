@@ -10,6 +10,7 @@ import {
     editScriptsNs,
     evalMeshes,
     evalTarget,
+    exceptionsData,
     exceptionsScript,
     flagsOf,
     LOCKED_ROWS,
@@ -323,33 +324,138 @@ test("source_looks: THPS3's categories as the set's parts per body, its roster's
     assert.match(text, /special_slots=2/);
 });
 
-// (round T3LOAD) the Done page: THPS3's rows, Save changes and Done run, the others shown not focusable
-test("the Done page: cas_done_children's rows, Save changes writing the file, Done leaving (T3LOAD)", () => {
+// (round T3LOAD) the Done page: THPS3's rows, Save changes and Done run; (round T3LOAD2) Reset Appearance and Randomize
+// appearance run their targets' statements, Save changes' files menu
+test("the Done page: cas_done_children's rows, their targets run, Save changes' files menu (T3LOAD, T3LOAD2)", () => {
     const row = (text: string, target: string): qb.Struct =>
         new qb.Struct([
             [new qb.Name(qb.checksum("text")), text],
             [new qb.Name(qb.checksum("target")), target],
         ]);
+    const scripts = new Map([
+        ["reset_to_defaults", ["ResetDefaultAppearance", "ResetDefaultStats", "reload_cas"]],
+        ["randomize_appearance", ["RandomizeAppearance", "reload_cas"]],
+        ["unknown_target", ["SomethingElse"]],
+    ]);
     const rows = doneRows(
         [
             row("Save changes", "_EditCurrentSaveCAS"),
             row("Reset Appearance", "reset_to_defaults"),
             row("Randomize appearance", "randomize_appearance"),
+            row("Mystery", "unknown_target"),
             row("Done", "go_back"),
         ],
         new Map(),
+        (name) => scripts.get(name),
     );
     assert.deepEqual(
         rows.map((r) => r.runs),
-        ["save", undefined, undefined, "back"],
+        ["save", "lines", "lines", undefined, "back"],
     );
-    const ns = doneNs("thps3", rows, "Done");
+    assert.deepEqual(rows[1]?.lines, [
+        "PortedCareer_ResetAppearance player=<CurrentSkaterProfileIndex>",
+        "RefreshSkaterModel skater=0 profile=<CurrentSkaterProfileIndex>",
+    ]);
+    assert.deepEqual(rows[3]?.missing, ["SomethingElse"]);
+    const ns = doneNs("thps3", rows, "Done", 15);
     assert.match(ns, /text="Save changes" [^\n]* pad_choose_script=thps3_cas_save\}/);
-    assert.match(ns, /text="Reset Appearance" [^\n]* not_focusable=not_focusable\}/);
+    assert.match(ns, /text="Reset Appearance" [^\n]* pad_choose_script=thps3_cas_done_run_1\}/);
+    assert.match(
+        ns,
+        /script thps3_cas_done_run_2 \{\n {4}GetCurrentSkaterProfileIndex\n {4}PortedCareer_RandomizeAppearance/,
+    );
+    assert.match(ns, /text="Mystery" [^\n]* not_focusable=not_focusable\}/);
     assert.match(ns, /text="Done" [^\n]* pad_choose_script=thps3_cas_done_back\}/);
     assert.match(ns, /keyboard_title="Enter name:"\n\s+min_length=1\n\s+max_length=16/);
     assert.match(ns, /if PortedCareer_CasFileExists name=<string> \{/);
-    assert.match(ns, /title="Overwrite" text="Overwrite previous save\?"/);
-    assert.match(ns, /if PortedCareer_SaveCas name=<name> \{/);
+    // (No on "Overwrite previous save?": back to the keyboard with the name typed)
+    assert.match(
+        ns,
+        /title="Overwrite" text="Overwrite previous save\?"[^\n]*text="No" pad_choose_script=thps3_cas_save pad_choose_params=\{typed=<string>\}/,
+    );
+    // (a new name: THPS3's files menu - Create new first, the files, the free space; none - saved at once)
+    assert.match(ns, /if ! PortedCareer_CasFiles own icon_kb=15 \{\n\s+thps3_cas_save_write name=<name>/);
+    assert.match(ns, /title="THPS3 files"/);
+    assert.match(ns, /add_roundbar_menu_item text="Create new" pad_choose_script=thps3_cas_save_write/);
+    assert.match(ns, /title="Overwrite" text="Overwrite previous file\?"[^\n]*replace=<file>/);
+    assert.match(ns, /"Space needed: %k KB" k=<needed_kb>/);
+    assert.match(ns, /"Free space: %k KB" k=<free_kb>/);
+    assert.match(ns, /if PortedCareer_SaveCas name=<name> replace=<replace> \{/);
     assert.match(ns, /title="Error !" text="Save failed !"/);
+});
+
+// (round T3LOAD2) what Reset Appearance and Randomize appearance read: a body's own fields, the categories in order with
+// their random_probability, the reset's and the randomizing's facts; an exception table as data
+test("source_looks: Reset / Randomize facts and the exception table as data (T3LOAD2)", () => {
+    const text = sourceLooksText(
+        [{ type: "male", set: "m" }],
+        ["Head", "Hat"],
+        (set, c) => `thps3_${set}_${c}`.toLowerCase(),
+        "thps3_body",
+        [],
+        new Map(),
+        "thps3_cas_body_shape",
+        {
+            bodies: new Map([["male", ["default_profile=appearance_custom_skater_male", "exceptions=[]"]]]),
+            categories: [{ name: "Head" }, { name: "Hat", probability: 0.5 }],
+            reset: "{fields={height_scale={scale=1.0}} parts={Hat={h=0}} base=appearance_default_male}",
+            randomize: "{fixed=[boardup boarddown] locked=head weight={min=130 max=250 per=0.00555555569}}",
+        },
+    );
+    assert.match(text, /\{type=male parts=\{[^}]*\} default_profile=appearance_custom_skater_male exceptions=\[\]\}/);
+    assert.match(text, /categories=\[\{name=Head\} \{name=Hat random_probability=0.5\}\]/);
+    assert.match(
+        text,
+        /reset=\{fields=\{height_scale=\{scale=1.0\}\} parts=\{Hat=\{h=0\}\} base=appearance_default_male\}/,
+    );
+    assert.match(text, /randomize=\{fixed=\[boardup boarddown\] locked=head weight=/);
+
+    const k = (n: string): qb.Name => new qb.Name(qb.checksum(n));
+    const names = new Map(["hat", "head", "flag", "flag_is_not", "no_hats", "is_bald"].map((n) => [qb.checksum(n), n]));
+    const table = [
+        new qb.Struct([
+            [k("condition"), new qb.Struct([[k("flag"), k("no_hats")]])],
+            [k("disqualify"), [new qb.Struct([[null, k("hat")]])]],
+        ]),
+        new qb.Struct([
+            [
+                k("condition"),
+                new qb.Struct([
+                    [null, k("head")],
+                    [k("flag_is_not"), k("is_bald")],
+                ]),
+            ],
+            [
+                k("disqualify"),
+                new qb.Struct([
+                    [null, k("hat")],
+                    [null, "Beanie"],
+                ]),
+            ],
+        ]),
+        new qb.Struct([
+            [
+                k("condition"),
+                new qb.Struct([
+                    [null, k("head")],
+                    [null, "Tony Hawk"],
+                ]),
+            ],
+            [k("disqualify"), [new qb.Struct([[k("flag"), k("is_bald")]])]],
+        ]),
+    ];
+    const data = exceptionsData(
+        table,
+        [
+            ["Head", "thps3_m_head"],
+            ["Hat", "thps3_m_hat"],
+        ],
+        names,
+    );
+    assert.equal(
+        data,
+        "[{condition={flag=no_hats} disqualify=[{part=thps3_m_hat}]} " +
+            '{condition={part=thps3_m_head flag_is_not=is_bald} disqualify=[{part=thps3_m_hat desc="Beanie"}]} ' +
+            '{condition={part=thps3_m_head desc="Tony Hawk"} disqualify=[{flag=is_bald}]}]',
+    );
 });

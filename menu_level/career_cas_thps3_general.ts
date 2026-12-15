@@ -234,7 +234,8 @@ function choiceSet(row: GeneralRow, c: Choice, bodies: readonly GeneralBody[]): 
     return body === undefined
         ? ""
         : `if (<body_desc> = ${body.type}) {\n} else {\n` +
-              `    SetPlayerAppearance player=<CurrentSkaterProfileIndex> appearance_structure=${body.appearance}\n` +
+              // (round T3LOAD2: put on as THPS3 puts an appearance on - 0x004B6090, the engine's career_cas_file.h)
+              `    PortedCareer_ApplyAppearance player=<CurrentSkaterProfileIndex> appearance=${body.appearance}\n` +
               `    SetSkaterProfileInfo player=<CurrentSkaterProfileIndex> params={is_male=${body.desc.toLowerCase() === "female" ? 0 : 1}}\n` +
               "    RefreshSkaterModel skater=0 profile=<CurrentSkaterProfileIndex>\n}";
 }
