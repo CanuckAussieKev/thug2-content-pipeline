@@ -336,6 +336,17 @@ export function careerPracticeLevel(game: string, scripts: string): string | und
     return undefined;
 }
 
+// (round CAREERPLAY) The actions that start a mode of their game in a level (Practice: THPS4's skater skating its skate
+// shop): the row's script (`source`) is the game's own start of that mode - in THPS4 it ran in the level already loaded
+// (start_practice_run: the skater camera back from the menu's camera anim, the skater dropped in, Start its pause). The
+// port loads the level, then runs the game's script (career_tricks.ts brings it; ported_careers.ts
+// ported_career_mode_start) - a mode started by loading its level alone keeps whatever the level sets up for its game's
+// front end (the skate shop's restart plays its menu camera, held, and a held camera refuses the pause).
+export const MODE_ACTIONS: ReadonlySet<MenuAction> = new Set<MenuAction>(["practice"]);
+export function modeStarts(rows: readonly MenuRow[]): string[] {
+    return [...new Set(rows.filter((r) => r.action !== undefined && MODE_ACTIONS.has(r.action)).map((r) => r.source))];
+}
+
 // The rows as the careers entry's `menu=[...]` (NeverScript): text and action (none: `action=unknown`).
 export function menuRowsNs(rows: readonly MenuRow[]): string {
     const q = (s: string): string => `"${s.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;

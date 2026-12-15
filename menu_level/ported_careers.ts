@@ -30,6 +30,7 @@ import {
     type MenuRow,
     menuReport,
     menuRowsNs,
+    modeStarts,
 } from "./career_menu.ts";
 import {
     auditStarts,
@@ -661,6 +662,8 @@ export function addMoves(
                 careerCode,
                 levelScriptNames(path.join(path.dirname(folder), "levels")),
                 LAYER_MESSAGES[career.game.toUpperCase()],
+                // (round CAREERPLAY: its menu's mode rows' own start scripts - career_menu.ts modeStarts)
+                modeStarts(careerMenuRows(career.game, scripts) ?? []),
             );
             careerTricks.set(career, set);
             if (career.skater_profile !== undefined) {
@@ -701,8 +704,18 @@ export function addMoves(
                           (c.anims.states.length ? ` (${c.anims.states.join(" ")})` : "")) +
                     (c.scriptsLeftOut.length
                         ? `; left out of its scripts: ${c.scriptsLeftOut.map(([r, n]) => `${r} x${n}`).join(", ")}`
+                        : "") +
+                    (c.modeStarts.brought.length || c.modeStarts.notBrought.length
+                        ? `; its menu's mode starts (round CAREERPLAY): ${c.modeStarts.brought.join(" ") || "none"} brought` +
+                          (c.modeStarts.notBrought.length
+                              ? `, ERROR - not brought: ${c.modeStarts.notBrought.join(" ")}`
+                              : "")
                         : ""),
             );
+            if (c.modeStarts.notBrought.length)
+                exitWith(
+                    `career ${career.id}: its menu's mode starts couldn't be brought: ${c.modeStarts.notBrought.join(" ")}`,
+                );
         }
         const physicsFile = career.physics === undefined ? undefined : path.join(folder, career.physics.qb);
         const physics =
@@ -1188,7 +1201,15 @@ export function careersGlobal(careers: readonly Career[]): string {
         const menuRows = careerMenu.get(career);
         const menu = menuRows?.length ? ` ${menuRowsNs(menuRows)}` : "";
         const practiceLevel = careerPractice.get(career);
-        const practice = practiceLevel === undefined ? "" : ` practice=${practiceLevel}`;
+        // (round CAREERPLAY) and its game's start of the mode there - the Practice row's own script, brought with the
+        // career's trick set (career_menu.ts modeStarts), run once the level has loaded (ported_career_mode_start)
+        const practiceRow = careerMenu.get(career)?.find((r) => r.action === "practice");
+        const practiceStart =
+            practiceRow !== undefined &&
+            careerTricks.get(career)?.counts.modeStarts.brought.includes(practiceRow.source)
+                ? ` practice_start=${practiceRow.source}`
+                : "";
+        const practice = practiceLevel === undefined ? "" : ` practice=${practiceLevel}${practiceStart}`;
         const skaterProfile = skaterProfileText(career.skater_profile);
         const saveImport = saveImportText(career.save_import); // (round SAVEIMPORT)
         // (round THPS3PAUSE: the pause menu's lists - the source game's items, career_pause.ts)
@@ -1280,6 +1301,11 @@ export function careersGlobal(careers: readonly Career[]): string {
 // scripts: the pause menus open it in a level (ported_career_change_level_menu - addToLevelSelect).
 // ported_career_level_allowed: whether a level may be loaded in the active career (one of its levels, its practice
 // level - round T3CAS8 - or the main menu).
+// (round CAREERPLAY) ported_career_mode_level (load_level, a level that is none of the career's levels): the career's
+// practice level runs its game's own start of the mode once the skater is in (ported_career_mode_start - THPS4's
+// start_practice_run, brought with the trick set: career_menu.ts modeStarts), as THPS4 ran it in its skate shop -
+// loaded alone, the level kept what it sets up for its game's front end (its restart's menu camera, held - and a held
+// camera refuses the pause: handle_start_pressed's GetSkaterCamAnimParams allow_pause).
 // ported_career_comp_results (round C3COMP; goal_competition.qb's goal_comp_show_results in a ported career -
 // a goal with its own final results - comp_steps' end_<place>, round COMPS - runs them in place of all this, then the
 // same actions -
@@ -1389,6 +1415,7 @@ script ported_career_level_goals {
     change ported_career_comp_ending=0
     ported_career_level load_script=<load_script>
     if ! GotParam level_info {
+        ported_career_mode_level load_script=<load_script>
         return
     }
     goals_script = (<level_info>.goals_script)
@@ -1497,6 +1524,29 @@ script ported_career_start_goal {
             GoalManager_ActivateGoal name=<goal>
         }
     }
+}
+script ported_career_mode_level {
+    ported_career_active_index
+    if ! GotParam index {
+        return
+    }
+    if ! StructureContains structure=(ported_careers [<index>]) practice_start {
+        return
+    }
+    if ((ported_careers [<index>].practice) = <load_script>) {
+        SpawnScript ported_career_mode_start params={start_script=(ported_careers [<index>].practice_start)}
+    }
+}
+script ported_career_mode_start {
+    while {
+        if SkaterExists skater=0 {
+            break
+        }
+        wait 1 gameframe
+    } repeat
+    wait 1 gameframe
+    printf "ported career: the mode's own start"
+    <start_script>
 }
 script ported_career_won_in {
     won = 0
@@ -2205,6 +2255,12 @@ script ported_career_quit_to_menu {
     menu_confirm_quit title="QUIT?" text=<text> text_dims=(400.0, 0.0) yes_script=ported_career_quit_to params={to=<to>}
 }
 script ported_career_quit_to {
+    // (round CAREERPLAY: the front end's level when no question came first - THPS4's Quit Practice runs it straight from
+    // the pause; menu_confirm_quit's Yes passes level=Load_MainMenu itself. Without it the quit changed to no level, its
+    // server stopped and joined again: "The host decided to start the game without you")
+    if ! GotParam level {
+        level = Load_MainMenu
+    }
     ported_career_active_index
     if GotParam index {
         change ported_career_after_quit=<to>

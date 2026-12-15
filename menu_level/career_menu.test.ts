@@ -2,7 +2,26 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type MenuRow, menuReport, menuRowsNs, NOT_RUN_WHY, RUNS, THPS3_LINKS, THPS4_SCRIPTS } from "./career_menu.ts";
+import {
+    type MenuRow,
+    menuReport,
+    menuRowsNs,
+    modeStarts,
+    NOT_RUN_WHY,
+    RUNS,
+    THPS3_LINKS,
+    THPS4_SCRIPTS,
+} from "./career_menu.ts";
+
+test("the scripts a career menu's mode rows run to start their mode (round CAREERPLAY)", () => {
+    const rows: MenuRow[] = [
+        { text: "Practice", action: "practice", source: "start_practice_run" },
+        { text: "Change Appearance", action: "appearance", source: "skateshop_create_cas_menu" },
+        { text: "Practice", action: "practice", source: "start_practice_run" },
+    ];
+    assert.deepEqual(modeStarts(rows), ["start_practice_run"]);
+    assert.deepEqual(modeStarts([]), []);
+});
 
 test("a career's rows as the careers entry's menu=[...]", () => {
     const rows: MenuRow[] = [
