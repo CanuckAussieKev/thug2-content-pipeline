@@ -207,7 +207,7 @@ test("Levels: the career .qb before preselect_random_parts, the goals dispatch b
     );
     assert.match(global, /flag=ported_career_open_sf2 unlock=points points=8 goals=\[\]/);
     // (round BATCH8: its game's movie name space - the engine plays only data\movies\bik\thps4_<name>.bik for it)
-    assert.match(global, /\] movies="thps4" skin="thps4"\}/);
+    assert.match(global, /\] pause_skater=0 movies="thps4" skin="thps4"\}/);
 });
 
 test("a career's skater profile defaults: its entry's skater_profile, the skater chosen and key bindings (CAREERPROFILE)", () => {
@@ -824,7 +824,7 @@ test("cash unlock: a level bought with the career's cash (round C4CASHLVL)", () 
     // (round CAREERSHOP4) the front-end level's skater made the shop skater (ss_initialization) before any screen opens
     assert.match(
         levels,
-        /script ported_career_front_end_menu \{[\s\S]*?\n {4}ss_initialization\n {4}to = \(ported_career_after_quit\)/,
+        /script ported_career_front_end_menu \{[\s\S]*?\n {4}ss_initialization\n(?: {4}\/\/.*\n)* {4}front_end_place screen=start\n {4}to = \(ported_career_after_quit\)/,
     );
     assert.match(
         levels,
@@ -1083,7 +1083,7 @@ test("the career list: a row's place comes back with the list, stats opens the c
     const text = addToLevels(LEVELS, [CAREER]);
     assert.match(
         text,
-        /add_roundbar_menu_item text=\(<row>\.text\) id=<row_id> pad_choose_script=ported_career_menu_row pad_choose_params=\{career=<career> back=<back> action=<action> focus=<row_id>\}/,
+        /add_roundbar_menu_item text=\(<row>\.text\) id=<row_id> focus_script=ported_career_row_focus pad_choose_script=ported_career_menu_row pad_choose_params=\{career=<career> back=<back> action=<action> focus=<row_id>\}/,
     );
     assert.match(text, /change ported_career_menu_focus=<focus>/);
     assert.match(

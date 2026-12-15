@@ -39,6 +39,9 @@ export interface MenuRow {
     text: string;
     action: MenuAction | undefined; // undefined: a row whose job isn't known (reported)
     source: string; // the link / script it named
+    // (round CAREERFE) the script its game ran when it was chosen (THPS3: its `target`; THPS4: its new_menu_script) -
+    // the screen script whose camera and skater place its screen has in its game's front-end level
+    script?: string;
 }
 
 // The actions the port runs (ported_careers.ts ported_career_menu_row).
@@ -56,6 +59,7 @@ export const RUNS: ReadonlySet<MenuAction> = new Set<MenuAction>([
     "load", // (round T3LOAD) THPS3's Load Skater: a career with its game's saved skaters (its cas_files)
     "cheats", // (round T3CHEATS) THPS3's Options > Cheats: a career with its game's cheats (its cheats, career_cheats.ts)
     "movies", // (round T3CHEATS3) THPS3's Options > movies: a career with its game's movies screen (career_movies.ts)
+    "levels", // (round CASSETTE) THPS3's Play Level: a career whose level select is its game's 3D models (level_models)
 ]);
 // What keeps a row the port doesn't run from running (the report and the record): its source screen not ported yet.
 export const NOT_RUN_WHY: Readonly<Partial<Record<MenuAction, string>>> = {
@@ -185,7 +189,8 @@ function readValue(toks: readonly Tok[], i: number): [Value, number] {
     if (t === 0x17) return [p.readInt32LE(0), i + 1];
     if (t === 0x1a) return [p.readFloatLE(0), i + 1];
     if (t === 0x1b || t === 0x1c) return [p.subarray(0, Math.max(0, p.length - 1)).toString("latin1"), i + 1];
-    return [new Name(0), i + 1]; // (anything else - a vector, an operator - read past)
+    if (t === 0x1e && p.length >= 12) return [[p.readFloatLE(0), p.readFloatLE(4), p.readFloatLE(8)], i + 1]; // (a vector)
+    return [new Name(0), i + 1]; // (anything else - a pair, an operator - read past)
 }
 
 function fileTokens(data: Buffer, newlines: boolean): { toks: Tok[]; names: Map<number, string> } {
@@ -205,25 +210,8 @@ const nameOf = (v: Value | undefined, names: ReadonlyMap<number, string>): strin
 export const THPS3_MENU_QB = "mainmenu.qb";
 export const THPS3_MENU_ID = "career_menu";
 
-export function readThps3Menu(
-    data: Buffer,
-    menuId: string = THPS3_MENU_ID,
-    links: Readonly<Record<string, MenuAction>> = THPS3_LINKS,
-    file: string = THPS3_MENU_QB,
-): MenuRow[] {
-    const { toks, names } = fileTokens(data, false);
-    const id = qb.checksum("id");
-    const menu = qb.checksum(menuId);
-    const at = toks.findIndex(
-        (x, i) =>
-            x.t === 0x16 &&
-            u32(x.p) === id &&
-            toks[i + 1]?.t === 0x07 &&
-            toks[i + 2]?.t === 0x16 &&
-            u32(toks[i + 2]!.p) === menu,
-    );
-    if (at < 0) throw new Error(`THPS3 ${file}: the menu ${menuId} not found`);
-    // (the structure it is in: back to its open brace)
+// The structure holding `key=<value>` (a name) at a token index: back to its open brace.
+function structAround(toks: readonly Tok[], at: number): Struct | undefined {
     let depth = 0;
     let start = at;
     for (; start >= 0; start--) {
@@ -234,8 +222,35 @@ export function readThps3Menu(
             depth--;
         }
     }
+    if (start < 0) return undefined;
     const [value] = readValue(toks, start);
-    const children = value instanceof Struct ? value.get("children") : undefined;
+    return value instanceof Struct ? value : undefined;
+}
+// Every structure of a file's tokens with `key=<value>` (names compared by checksum).
+function structsWith(toks: readonly Tok[], key: string, value: string): Struct[] {
+    const k = qb.checksum(key);
+    const v = qb.checksum(value);
+    const out: Struct[] = [];
+    toks.forEach((x, i) => {
+        if (x.t !== 0x16 || u32(x.p) !== k || toks[i + 1]?.t !== 0x07) return;
+        const y = toks[i + 2];
+        if (y?.t !== 0x16 || u32(y.p) !== v) return;
+        const s = structAround(toks, i);
+        if (s !== undefined) out.push(s);
+    });
+    return out;
+}
+
+export function readThps3Menu(
+    data: Buffer,
+    menuId: string = THPS3_MENU_ID,
+    links: Readonly<Record<string, MenuAction>> = THPS3_LINKS,
+    file: string = THPS3_MENU_QB,
+): MenuRow[] {
+    const { toks, names } = fileTokens(data, false);
+    const value = structsWith(toks, "id", menuId)[0];
+    if (value === undefined) throw new Error(`THPS3 ${file}: the menu ${menuId} not found`);
+    const children = value.get("children");
     if (!Array.isArray(children)) throw new Error(`THPS3 ${file}: ${menuId} has no children`);
     const rows: MenuRow[] = [];
     for (const c of children) {
@@ -257,9 +272,260 @@ export function readThps3Menu(
             action = "divider";
             source = "static";
         } else source = "";
-        rows.push({ text, action, source });
+        rows.push({ text, action, source, ...(typeof target === "string" ? { script: target } : {}) });
     }
     return rows;
+}
+
+// (round CAREERFE2) A THPS3 menu's way back: the script its back event handler runs (`createmenu {id=<menu>
+// eventhandlers=[{type=backeventhandler target="<script>"}]}` or `eventhandler={...}`) - in whichever of the game's
+// files makes that menu (boardselect.qb's boardshop_menu: BoardshopBackOut; mainmenu.qb's cassette_menu:
+// LevelSelectBackOut). Undefined: a menu with none, or no such menu.
+export function thps3MenuBack(scripts: string, menuId: string): string | undefined {
+    if (!fs.existsSync(scripts)) return undefined;
+    const back = qb.checksum("backeventhandler");
+    for (const file of fs.readdirSync(scripts).sort()) {
+        if (!file.toLowerCase().endsWith(".qb")) continue;
+        const { toks } = fileTokens(fs.readFileSync(`${scripts}/${file}`), false);
+        for (const menu of structsWith(toks, "id", menuId)) {
+            const handlers = [menu.get("eventhandlers"), menu.get("eventhandler")].flatMap((h) =>
+                Array.isArray(h) ? h : h === undefined ? [] : [h],
+            );
+            for (const h of handlers) {
+                if (!(h instanceof Struct)) continue;
+                const type = h.get("type");
+                const target = h.get("target");
+                if (type instanceof Name && type.value === back && typeof target === "string") return target;
+            }
+        }
+    }
+    return undefined;
+}
+
+// (round CAREERFE2) THPS3's level select (mainmenu.qb BuildCassetteMenu): a cassette per level - `createmenu
+// {type=cassettemenuelement ModelName=<the shop's cassette model> TVImageName=<the shop's TV picture>
+// LockedTVImageName=<its locked one> ... eventhandler={... params={level=<load script>}}}`. THPS3.exe's cassette menu
+// (Front::CassetteMenu, 0x00443B20) shows on the shop's TV the selected cassette's picture - its TVImageName, or its
+// LockedTVImageName while the level is locked - and hides every other cassette's two pictures and the TV's idle picture
+// (THPS3_TV_IDLE). A fact of its data, per level: its load script and its two pictures.
+export interface LevelSelectTv {
+    level: string; // its game's load script (Load_Foun)
+    tv: string;
+    tvLocked: string;
+    // (round CASSETTE) the cassette's model - its ModelName, a clump of the shop's (SkateShop.DFF; a sector of the
+    // converted shop of that name)
+    model?: string;
+}
+// The TV's idle picture the cassette menu hides while a cassette is shown (THPS3.exe 0x00443B20: the string at
+// 0x005BE77C, "ss_go_TV_THPScreen"; mainmenu.qb InitTVScreensVisibility shows it again).
+export const THPS3_TV_IDLE = "ss_go_TV_THPScreen";
+export const THPS3_LEVEL_ELEMENT = "cassettemenuelement";
+export function levelSelectTvs(game: string, scripts: string): LevelSelectTv[] {
+    if (game.toUpperCase() !== "THPS3" || !fs.existsSync(scripts)) return [];
+    const file = findCaseless(scripts, THPS3_MENU_QB);
+    if (file === null) return [];
+    const { toks, names } = fileTokens(fs.readFileSync(file), false);
+    const out: LevelSelectTv[] = [];
+    for (const s of structsWith(toks, "type", THPS3_LEVEL_ELEMENT)) {
+        const tv = nameOf(s.get("TVImageName"), names);
+        const tvLocked = nameOf(s.get("LockedTVImageName"), names);
+        const handler = s.get("eventhandler");
+        const params = handler instanceof Struct ? handler.get("params") : undefined;
+        const level = params instanceof Struct ? nameOf(params.get("level"), names) : undefined;
+        if (tv === undefined || tvLocked === undefined || level === undefined) continue; // (the park editor's)
+        const model = nameOf(s.get("ModelName"), names);
+        out.push({ level, tv, tvLocked, ...(model === undefined ? {} : { model }) });
+    }
+    return out;
+}
+
+// (round CASSETTE) THPS3's level select flies its cassettes (each element's ModelName) out of the shop's TV and back:
+// mainmenu.qb's `createmenu {type=cassettemenu id=cassette_menu ... AppearanceParams=CassetteMenuParams}`, the global
+// `CassetteMenuParams = {...}` of the same file holding what THPS3.exe's cassette menu reads (Front::CassetteMenu
+// 0x00444180 - the source node, the frames and pauses of the fan out / in and of a move sideways, the number shown, their
+// spacing and screen row, the depths past the near plane of the others and the selected one; NumFramesToFlip and Big*
+// it never reads). The depths are past the camera's near plane (THPS3.exe 0x00485910): the one the front-end level's
+// load script sets (levels.qb Load_SkateShop: `SetClippingDistances near=12`) - `near`.
+export interface LevelSelectModels {
+    look: [string, string | number][]; // (names as their text, numbers as they are)
+    near?: number;
+}
+export const THPS3_MODEL_MENU = "cassettemenu";
+export const THPS3_MODEL_LOOK_KEYS = [
+    "SourceNodeName",
+    "NumFramesToFanOut",
+    "FanOutPause",
+    "NumFramesToFanIn",
+    "FanInPause",
+    "NumVisible",
+    "XSeparation",
+    "NumFramesToMoveSideways",
+    "YCoord",
+    "UnselectedZ",
+    "SelectedZ",
+] as const;
+export const THPS3_LEVELS_QB = "levels.qb";
+export function levelSelectModels(game: string, scripts: string): LevelSelectModels | undefined {
+    if (game.toUpperCase() !== "THPS3" || !fs.existsSync(scripts)) return undefined;
+    const file = findCaseless(scripts, THPS3_MENU_QB);
+    if (file === null) return undefined;
+    const { toks, names } = fileTokens(fs.readFileSync(file), false);
+    const menu = structsWith(toks, "type", THPS3_MODEL_MENU)[0];
+    const global = nameOf(menu?.get("AppearanceParams"), names);
+    if (global === undefined) return undefined;
+    const key = qb.checksum(global);
+    const at = toks.findIndex(
+        (x, i) => x.t === 0x16 && u32(x.p) === key && toks[i + 1]?.t === 0x07 && toks[i + 2]?.t === 0x03,
+    );
+    if (at < 0) return undefined;
+    const [params] = readValue(toks, at + 2);
+    if (!(params instanceof Struct)) return undefined;
+    const look: [string, string | number][] = [];
+    for (const k of THPS3_MODEL_LOOK_KEYS) {
+        const v = params.get(k);
+        if (typeof v === "number") look.push([k, v]);
+        else if (v instanceof Name) look.push([k, nameOf(v, names)!]);
+    }
+    const near = frontEndNearPlane(game, scripts);
+    return { look, ...(near === undefined ? {} : { near }) };
+}
+// (round CASSETTE2, port decision D-95b) The look of THPS3's cassette menu's panel - mainmenu.qb's BuildCassetteMenu,
+// what the new front end draws over the models (level_models_screen): its heading's text drawer (its first text element's:
+// title) and the one most of its lines use (goals_text) - frontend.qb gives their fonts, scales and colours -, its best-medal icons in the order it makes them (gold, silver, bronze,
+// none: each iconmenuelement's PanelSprites picture and the colour struct it includes - IconColor_Gold...), and its stat
+// points' statsmenuelement's pip_spacing (a global - casmenu.qb's cas_pip_spacing - or a number). The pips' picture is
+// a fact of THPS3.exe (0x004D3180: a statsmenuelement draws panelsprites/pip.png).
+// (round CASSETTE3) The pips' colours are the statsmenuelement's own, as THPS3.exe makes and draws one: its highlight
+// struct (the element's highlight_props, else Menu_Highlight_Info - 0x004D3CF0) gives a point got its `highlight` and
+// `highlight_alpha` (0x004D3180), each of which the element's own r / g / b / a replaces (0x004D3640) - drawn so while
+// the element isn't the selected one, as here (0x004D38A0) -, and a point not got, only when the element is `ghosted`,
+// the struct's `gray` and `gray_alpha` (75 79 95 and 35 when it has none).
+export const THPS3_HIGHLIGHT_PROPS = "Menu_Highlight_Info";
+export const THPS3_PIP_GRAY: readonly number[] = [75, 79, 95, 35];
+export const THPS3_PANEL_SCRIPT = "BuildCassetteMenu";
+export const THPS3_PIP_PICTURE = "pip";
+export interface LevelSelectPanel {
+    heading: string; // the heading's text drawer (frontend.qb)
+    drawer: string; // the lines' text drawer
+    medals: { picture: string; rgba: number[] }[]; // picture: data\images\PanelSprites\<picture>.png
+    pip: string;
+    pipSpacing: number;
+    pipLit: number[]; // (round CASSETTE3) r g b a (128 full) of a point got
+    pipUnlit: number[]; // of a point not got (alpha 0: not drawn)
+}
+// The pips' colours of a statsmenuelement `stats` (THPS3_HIGHLIGHT_PROPS above).
+function pipColours(stats: Struct, globals: ReadonlyMap<number, Value>): { pipLit: number[]; pipUnlit: number[] } {
+    const props = stats.get("highlight_props");
+    const named = globals.get(props instanceof Name ? props.value : qb.checksum(THPS3_HIGHLIGHT_PROPS));
+    const struct = named instanceof Struct ? named : new Struct();
+    const vector = (key: string, fallback: readonly number[]): number[] => {
+        const v = struct.get(key);
+        return Array.isArray(v) && v.length >= 3 && v.every((x) => typeof x === "number")
+            ? (v as number[]).slice(0, 3)
+            : [...fallback];
+    };
+    const whole = (from: Struct, key: string, fallback: number): number => {
+        const v = from.get(key);
+        return typeof v === "number" ? v : fallback;
+    };
+    const highlight = [...vector("highlight", [0, 0, 0]), whole(struct, "highlight_alpha", 0)];
+    const lit = ["r", "g", "b", "a"].map((key, i) => whole(stats, key, highlight[i]!));
+    const pipUnlit = stats.has("ghosted")
+        ? [...vector("gray", THPS3_PIP_GRAY.slice(0, 3)), whole(struct, "gray_alpha", THPS3_PIP_GRAY[3]!)]
+        : [0, 0, 0, 0];
+    return { pipLit: lit.map(Math.round), pipUnlit: pipUnlit.map(Math.round) };
+}
+export function levelSelectPanel(game: string, scripts: string): LevelSelectPanel | undefined {
+    if (game.toUpperCase() !== "THPS3" || !fs.existsSync(scripts)) return undefined;
+    const file = findCaseless(scripts, THPS3_MENU_QB);
+    if (file === null) return undefined;
+    const { toks, names } = fileTokens(fs.readFileSync(file), false);
+    const script = qb.checksum(THPS3_PANEL_SCRIPT);
+    const at = toks.findIndex((x, i) => x.t === 0x23 && toks[i + 1]?.t === 0x16 && u32(toks[i + 1]!.p) === script);
+    if (at < 0) return undefined;
+    let end = at + 2;
+    while (end < toks.length && toks[end]!.t !== 0x24) end++;
+    const body = toks.slice(at + 2, end);
+    // the lines' drawer: the one most of its text elements name
+    const counts = new Map<string, number>();
+    let heading: string | undefined;
+    for (const s of structsWith(body, "Type", "textmenuelement")) {
+        const drawer = nameOf(s.get("drawer"), names);
+        if (drawer !== undefined) counts.set(drawer, (counts.get(drawer) ?? 0) + 1);
+        heading ??= drawer;
+    }
+    const drawer = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (drawer === undefined || heading === undefined) return undefined;
+    const globals = globalValues(scripts);
+    const medals: { picture: string; rgba: number[] }[] = [];
+    for (const s of structsWith(body, "Type", "iconmenuelement")) {
+        const image = s.get("image");
+        if (typeof image !== "string") continue;
+        const picture = image.replace(/^.*[\\/]/, "").replace(/\.png$/i, "");
+        let rgba: number[] | undefined;
+        for (const [key, v] of s.entries) {
+            const colour = key === null && v instanceof Name ? globals.get(v.value) : undefined;
+            if (!(colour instanceof Struct)) continue;
+            const c = ["r", "g", "b", "a"].map((k) => colour.get(k));
+            if (c.every((x) => typeof x === "number")) rgba = c as number[];
+        }
+        if (rgba !== undefined) medals.push({ picture, rgba });
+    }
+    const stats = structsWith(body, "Type", "statsmenuelement")[0];
+    const spacing = stats?.get("pip_spacing");
+    const pipSpacing = spacing instanceof Name ? globals.get(spacing.value) : spacing;
+    if (typeof pipSpacing !== "number" || stats === undefined) return undefined;
+    return { heading, drawer, medals, pip: THPS3_PIP_PICTURE, pipSpacing, ...pipColours(stats, globals) };
+}
+// Every `<name> = <value>` at the top of a scripts folder's .qb files, by name checksum (the first file's of a name).
+function globalValues(scripts: string): Map<number, Value> {
+    const out = new Map<number, Value>();
+    for (const f of fs.readdirSync(scripts).sort()) {
+        if (!f.toLowerCase().endsWith(".qb")) continue;
+        let toks: Tok[];
+        try {
+            toks = fileTokens(fs.readFileSync(`${scripts}/${f}`), false).toks;
+        } catch {
+            continue; // (a file the reader can't read: its globals left out)
+        }
+        let depth = 0;
+        for (let i = 0; i < toks.length; i++) {
+            const t = toks[i]!.t;
+            if (t === 0x23) depth++;
+            else if (t === 0x24) depth--;
+            else if (depth === 0 && t === 0x16 && toks[i + 1]?.t === 0x07 && toks[i + 2] !== undefined) {
+                const key = u32(toks[i]!.p);
+                const [v, next] = readValue(toks, i + 2);
+                if (!out.has(key)) out.set(key, v);
+                i = next - 1;
+            }
+        }
+    }
+    return out;
+}
+
+// The near plane the front-end level's load script sets: its first `SetClippingDistances near=<n>` (either branch of
+// THPS3's `if ClipPlaneEnabled`: both 12).
+function frontEndNearPlane(game: string, scripts: string): number | undefined {
+    const level = careerFrontEndLevel(game, scripts);
+    const file = level === undefined ? null : findCaseless(scripts, THPS3_LEVELS_QB);
+    if (level === undefined || file === null) return undefined;
+    const { toks } = fileTokens(fs.readFileSync(file), false);
+    const script = qb.checksum(level);
+    const at = toks.findIndex((x, i) => x.t === 0x23 && toks[i + 1]?.t === 0x16 && u32(toks[i + 1]!.p) === script);
+    if (at < 0) return undefined;
+    const command = qb.checksum("SetClippingDistances");
+    const near = qb.checksum("near");
+    for (let i = at + 2; i + 3 < toks.length && toks[i]!.t !== 0x24; i++) {
+        if (toks[i]!.t !== 0x16 || u32(toks[i]!.p) !== command) continue;
+        for (let j = i + 1; j + 2 < toks.length && j < i + 12; j++) {
+            if (toks[j]!.t !== 0x16 || u32(toks[j]!.p) !== near || toks[j + 1]!.t !== 0x07) continue;
+            const v = toks[j + 2]!;
+            if (v.t === 0x17) return v.p.readInt32LE(0);
+            if (v.t === 0x1a) return v.p.readFloatLE(0);
+        }
+    }
+    return undefined;
 }
 
 // --- THPS4 ---------------------------------------------------------------------------------------------------------
@@ -318,7 +584,7 @@ export function readThps4Menu(data: Buffer): MenuRow[] {
             const params = value.get("pad_choose_params");
             const target = params instanceof Struct ? nameOf(params.get("new_menu_script"), names) : undefined;
             if (typeof text !== "string" || target === undefined) continue;
-            rows.push({ text, action: THPS4_SCRIPTS[target.toLowerCase()], source: target });
+            rows.push({ text, action: THPS4_SCRIPTS[target.toLowerCase()], source: target, script: target });
             continue;
         }
         i++;
@@ -340,7 +606,12 @@ export function careerMenuRows(game: string, scripts: string): MenuRow[] | undef
     if (reader === undefined || !fs.existsSync(scripts)) return undefined;
     const file = findCaseless(scripts, reader.file);
     if (file === null) return undefined;
-    const rows = reader.read(fs.readFileSync(file)).filter((r) => r.action !== "levels" && r.action !== "back");
+    // (round CASSETTE: but a career whose level select is its game's 3D models keeps its Play Level row - the models'
+    // screen, levelSelectModels)
+    const models = levelSelectModels(game, scripts) !== undefined;
+    const rows = reader
+        .read(fs.readFileSync(file))
+        .filter((r) => (models || r.action !== "levels") && r.action !== "back");
     // (round T3CHEATS) THPS3's Options rows that are the career's (THPS3_OPTION_LINKS)
     const options = game.toUpperCase() === "THPS3" ? findCaseless(scripts, THPS3_OPTIONS_QB) : null;
     if (options !== null)
@@ -361,15 +632,25 @@ export const THPS4_FRONT_END = {
     script: "startup_main_menu",
     command: "level_select_change_level",
 };
-export function careerPracticeLevel(game: string, scripts: string): string | undefined {
-    if (game.toUpperCase() !== "THPS4" || !fs.existsSync(scripts)) return undefined;
-    const file = findCaseless(scripts, THPS4_FRONT_END.file);
+// (round CAREERFE) Each game's start of its front end - the statement taking the game to the level its front end runs
+// in (a fact of its scripts): THPS4's above; THPS3's mainmenu.qb start_main_menu `Request_Level level=Load_SkateShop`
+// (its main menu, career menu, level select, skater select and board shop all in its skate shop).
+export const FRONT_END_STARTS: Readonly<Record<string, { file: string; script: string; command: string }>> = {
+    THPS3: { file: THPS3_MENU_QB, script: "start_main_menu", command: "Request_Level" },
+    THPS4: THPS4_FRONT_END,
+};
+// The level a game's front end ran in (its load script's name as the game names it - Load_SkateShop), undefined for a
+// game without one (FRONT_END_STARTS).
+export function careerFrontEndLevel(game: string, scripts: string): string | undefined {
+    const start = FRONT_END_STARTS[game.toUpperCase()];
+    if (start === undefined || !fs.existsSync(scripts)) return undefined;
+    const file = findCaseless(scripts, start.file);
     if (file === null) return undefined;
     const { toks, names } = fileTokens(fs.readFileSync(file), true);
-    const script = qb.checksum(THPS4_FRONT_END.script);
+    const script = qb.checksum(start.script);
     const at = toks.findIndex((x, i) => x.t === 0x23 && toks[i + 1]?.t === 0x16 && u32(toks[i + 1]!.p) === script);
     if (at < 0) return undefined;
-    const command = qb.checksum(THPS4_FRONT_END.command);
+    const command = qb.checksum(start.command);
     const level = qb.checksum("level");
     for (let i = at + 2; i + 3 < toks.length && toks[i]!.t !== 0x24; i++) {
         if (toks[i]!.t !== 0x16 || u32(toks[i]!.p) !== command) continue;
@@ -379,6 +660,8 @@ export function careerPracticeLevel(game: string, scripts: string): string | und
     }
     return undefined;
 }
+// A career menu's Practice row skates its game's front-end level (THPS4's start_practice_run - above).
+export const careerPracticeLevel = careerFrontEndLevel;
 
 // (round CAREERPLAY) The actions that start a mode of their game in a level (Practice: THPS4's skater skating its skate
 // shop): the row's script (`source`) is the game's own start of that mode - in THPS4 it ran in the level already loaded
@@ -424,13 +707,45 @@ export function menuScreenScripts(game: string): Map<string, string> {
 // (round CAREERSHOP2) Its game's screen scripts (career_front_end.ts): its career menu's (`menu`), each action's
 // (THPS4_SCRIPTS) and its Create-a-Skater main page's (THPS4_PAGES' page for create_edit_skater_menu); undefined for a
 // game without a menu reader.
-export function frontEndScreens(game: string): { screens: Map<string, string>; casMain: string } | undefined {
+// (round CAREERFE) THPS3's: its career menu's - the script its main menu's row opening it ran (mainmenu.qb frontend_menu's
+// `link=career_menu target="SetCareerMode"`, whose MainMenuToPlayer1CamAnim plays Cam_MainMenu01_Anim) -, each row's
+// action its `target` (Play Level's Player1ToLevelSelectCamAnim, Change Board's Player1ToBoardshop...; a row without one
+// - Choose Skater, Edit Tricks - keeps the menu's place, as THPS3's did), Create-a-Skater's main page its Change
+// Appearance row's.
+export const THPS3_FRONT_MENU = { id: "frontend_menu", link: THPS3_MENU_ID };
+export function frontEndScreens(
+    game: string,
+    rows: readonly MenuRow[] = [],
+    scripts = "",
+): { screens: Map<string, string>; casMain: string; backs: Map<string, string> } | undefined {
+    if (game.toUpperCase() === "THPS3") {
+        const file = scripts ? findCaseless(scripts, THPS3_MENU_QB) : null;
+        if (file === null) return undefined;
+        const data = fs.readFileSync(file);
+        const opener = readThps3Menu(data, THPS3_FRONT_MENU.id, {}).find(
+            (r) => r.source.toLowerCase() === THPS3_FRONT_MENU.link,
+        )?.script;
+        const casMain = rows.find((r) => r.action === "appearance")?.script;
+        if (opener === undefined || casMain === undefined) return undefined;
+        const screens = new Map<string, string>([["menu", opener]]);
+        // (round CAREERFE2) and its level select's (the career's list's level lane - the rows leave it out), each screen's
+        // way back (its menu's back event handler: BoardshopBackOut, LevelSelectBackOut)
+        const all = [...rows, ...readThps3Menu(data).filter((r) => r.action === "levels")];
+        const backs = new Map<string, string>();
+        for (const r of all) {
+            if (r.action === undefined || r.script === undefined || screens.has(r.action)) continue;
+            screens.set(r.action, r.script);
+            const back = thps3MenuBack(scripts, r.source);
+            if (back !== undefined) backs.set(r.action, back);
+        }
+        return { screens, casMain, backs };
+    }
     if (game.toUpperCase() !== "THPS4") return undefined;
     const screens = new Map<string, string>([["menu", THPS4_MENU_SCRIPT]]);
     for (const [script, action] of Object.entries(THPS4_SCRIPTS)) if (!screens.has(action)) screens.set(action, script);
     const casMain = Object.entries(THPS4_PAGES).find(([, to]) => to === "create_edit_skater_menu")?.[0];
     if (casMain === undefined) return undefined;
-    return { screens, casMain };
+    return { screens, casMain, backs: new Map() };
 }
 // (round CAREERPLAY2) Its game's script for the appearance action (THPS4's skateshop_create_cas_menu), undefined none.
 export function appearanceScript(game: string): string | undefined {

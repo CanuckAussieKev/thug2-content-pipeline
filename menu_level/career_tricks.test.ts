@@ -14,9 +14,12 @@ import {
     isTrickList,
     killScripts,
     layerBlood,
+    layerEngineParticles,
+    memberCalls,
     modelScripts,
     PAUSE_KEY_HANDLER,
     padButtons,
+    particleScripts,
     pauseKeyRewrite,
     renameCalls,
     scriptDataGlobals,
@@ -246,7 +249,7 @@ function qbOf(file: string, scripts: Record<string, string[][]>): QbFile {
     const bytes: number[] = [];
     for (const [s, lines] of Object.entries(scripts)) {
         bytes.push(0x23, ...name(s), 0x01);
-        for (const line of lines) bytes.push(...line.flatMap(name), 0x01);
+        for (const line of lines) bytes.push(...line.flatMap((t) => (t === "=" ? [0x07] : name(t))), 0x01);
         bytes.push(0x24, 0x01);
     }
     bytes.push(0x00);
@@ -264,14 +267,45 @@ test("the skater layer: every script of the skater files and the shared files' k
             Car_Generic: [["Obj_MoveToNode"]],
         }),
         qbOf("levels.qb", { Killer: [["Killskater"]] }), // (not a shared level file)
-        qbOf("skater_particlesys.qb", { InitSkaterParticles: [["CreateParticleSystem"]] }), // (THPS4's: not yet)
+        qbOf("skater_particlesys.qb", { InitSkaterParticles: [["CreateParticleSystem"]] }), // (THPS4's: round SKATERUI2)
     ];
     const names = (s: Set<number>): number[] => [...s].sort((a, b) => a - b);
     const ids = (...t: string[]): number[] => t.map(checksum).sort((a, b) => a - b);
     assert.deepEqual(names(killScripts(files)), ids("Kill_Water", "Kill_Finish", "Kill_Bail"));
     assert.deepEqual(
         names(skaterLayerScripts(files)),
-        ids("Ollie", "Manual", "Nutter", "Kill_Water", "Kill_Finish", "Kill_Bail"),
+        ids("Ollie", "Manual", "Nutter", "Kill_Water", "Kill_Finish", "Kill_Bail", "InitSkaterParticles"),
+    );
+});
+
+test("the particle systems' scripts: those a skater file hands a system as emitscript= / updatescript=, and theirs (round SKATERUI2)", () => {
+    const files = [
+        qbOf("skater_particlesys.qb", {
+            InitSkaterParticles: [
+                ["CreateParticleSystem", "emitscript", "=", "sparks_emit", "updatescript", "=", "sparks_update"],
+            ],
+            sparks_on: [["SetScript", "emitscript", "=", "flames_emit"], ["ParticlesOn"]],
+            sparks_emit: [["setcolor"], ["emit"]],
+            flames_emit: [["emit_common"]],
+            emit_common: [["setlife"]],
+            sparks_update: [["setpos"]],
+            sparks_off: [["ParticlesOff"]],
+        }),
+        // (not a skater file: its systems aren't the layer's)
+        qbOf("specialitems.qb", { prop_on: [["SetScript", "emitscript", "=", "prop_emit"]], prop_emit: [["emit"]] }),
+    ];
+    const names = (s: Set<number>): number[] => [...s].sort((a, b) => a - b);
+    const ids = (...t: string[]): number[] => t.map(checksum).sort((a, b) => a - b);
+    assert.deepEqual(names(particleScripts(files)), ids("sparks_emit", "sparks_update", "flames_emit", "emit_common"));
+    // (and a skater file's script that runs a member only a particle system has: handed over by other data)
+    const members = new Map<number, readonly string[]>([
+        [checksum("setpos"), ["flexibleparticle"]],
+        [checksum("PlayAnim"), ["animblender"]],
+    ]);
+    const more = [...files, qbOf("airtricks.qb", { jets_update: [["setpos"]], jets_on: [["PlayAnim"]] })];
+    assert.deepEqual(
+        names(particleScripts(more, members)),
+        ids("sparks_emit", "sparks_update", "flames_emit", "emit_common", "jets_update"),
     );
 });
 
@@ -303,6 +337,43 @@ test("the skater model scripts: the model file's scripts that build from the par
     );
     assert.deepEqual(names(modelScripts(files)), want);
     assert.deepEqual(names(skaterLayerScripts(files)), want);
+});
+
+test("the engine particles' members: a script each running the engine's command, under THUG2's name (round T3PARTICLES)", () => {
+    const particles = {
+        members: { SparksOn: "CareerSparksOn", BloodParticlesOff: "CareerBloodParticlesOff" },
+        bones: () =>
+            new Map([
+                ["head", "bone_head"],
+                ["pelvis", "pelvis"],
+            ]),
+        textures: ["Models", "Bits", "bits.tdx"],
+    };
+    const made = layerEngineParticles("thps3_layer", "thps3", particles, new Set([checksum("BloodParticlesOff")]));
+    assert.deepEqual(made.installs, [
+        ["SkaterParticles_SparksOn", "thps3_layer_engine_SparksOn"],
+        ["BloodParticlesOff", "thps3_layer_engine_BloodParticlesOff"],
+    ]);
+    assert.ok(
+        made.ns.includes(
+            'script thps3_layer_engine_SparksOn {\n    CareerSparksOn <...> bones={head=bone_head} textures="thps3_particles"\n}\n',
+        ),
+    );
+    // a member THUG2 answers with no script: refused
+    assert.throws(() => layerEngineParticles("thps3_layer", "thps3", particles, new Set()));
+    const file = new QbFile(Buffer.alloc(0), "x.qb");
+    file.scripts.set(checksum("a"), [
+        [[0x16, Buffer.from(Uint32Array.of(checksum("SparksOn")).buffer)]],
+        [[0x16, Buffer.from(Uint32Array.of(checksum("Other")).buffer)]],
+        [[0x16, Buffer.from(Uint32Array.of(checksum("SparksOn")).buffer)]],
+    ]);
+    assert.deepEqual(
+        memberCalls([file], ["SparksOn", "SparksOff"]),
+        new Map([
+            ["SparksOn", 2],
+            ["SparksOff", 0],
+        ]),
+    );
 });
 
 test("the blood commands: THUG2's blood by THUG2's blood setting, the arguments kept (round BATCH13)", () => {
