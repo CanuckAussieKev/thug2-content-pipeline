@@ -99,6 +99,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "gravity_after_spin",
     "static_world_only",
     "exceptions_at_object_step",
+    "ped_ai_own_streams",
 ];
 
 const isNumber = (v: qb.QbValue): boolean => typeof v === "number" || v instanceof Float;
