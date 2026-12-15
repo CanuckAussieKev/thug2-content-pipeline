@@ -43,7 +43,7 @@ test("body_shape: the model's scale is the mode's x height; a bone's (weight-1) 
 
 test("the General page's menus: THPS3's keyboards, sliders and choices", () => {
     const menus = readGeneralMenus([
-        'CreateAndAttachMenu {type=keyboardcontrol id=cas_name_keyboard_control parent=x field_id=display_name max_chars=16 title_string="Enter name:"}',
+        'CreateAndAttachMenu {type=keyboardcontrol id=cas_name_keyboard_control parent=x field_id=display_name max_chars=16 title_string="Enter name:" eventhandlers=[{type=ContentsChangedEventHandler target="set_profile_data" params={field_id=display_name}} {type=ContentsChangedEventHandler target="check_for_neversoft_skaters" params={field_id=display_name}}]}',
         'CreateAndAttachMenu {type=verticalmenu id=cas_age_menu children=[{type=slidermenuelement id=s text="years" lower=5 upper=80 delta=1 eventhandlers=[{type=showeventhandler target="get_profile_data" params={field_id=age slider_id=s}}]}]}',
         'CreateAndAttachMenu {type=verticalmenu id=cas_height_menu children=[{type=slidermenuelement id=s text="inches" lower=cas_min_height upper=cas_max_height delta=1 eventhandlers=[{type=ChooseEventHandler target="reload_cas"} {type=showeventhandler params={field_id=height}}]}]}',
         'CreateAndAttachMenu {type=verticalmenu id=cas_stance_menu children=[{type=textmenuelement id=a text="Regular" eventhandlers=[{type=showeventhandler params={field_id=stance select_if=regular}} {type=IsSelectedEventHandler target="set_profile_data" params={field_id=stance value=regular}}]} {type=textmenuelement id=b text="Goofy" eventhandlers=[{type=chooseeventhandler params={field_id=stance select_if=goofy}}]}]}',
@@ -53,6 +53,7 @@ test("the General page's menus: THPS3's keyboards, sliders and choices", () => {
         field: "display_name",
         max: 16,
         title: "Enter name:",
+        changed: ["check_for_neversoft_skaters"],
     });
     assert.deepEqual(menus.get("cas_age_menu"), {
         kind: "slider",

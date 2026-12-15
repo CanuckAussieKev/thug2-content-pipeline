@@ -16,8 +16,8 @@
 //     bits (the engine maps them through the save import's goal_bits / level_flag_bits); AwardStatPoint, printf, change,
 //     PlaySound (its sound loaded first - the source's own LoadSound path, under the converted sounds' folder) THUG2's;
 //     the Doom Guy panel (do_doomguy_stuff: messages shown until the button, then the next - PANEL) as the front end's
-//     dialogs, page by page, with every line of its text; a statement for THPS3's movies screen (MOVIES - not in the port)
-//     is reported, never silently left out;
+//     dialogs, page by page, with every line of its text; a statement refreshing THPS3's movies screen (MOVIES) a
+//     printf - the career's movies screen (career_movies.ts) reads the flags as it opens;
 //   - the pause menu's Cheats (game.qb RefreshGameMenu / Refresh_EndofRunMenu: shown once CHEAT_UNLOCKED_1 - outside a
 //     network game): cheats.qb cheat_menu_create's title, cheat_menu_refresh's rows (Cheat_menu_refresh_line's cheat,
 //     unlocked flag) with Cheat_menu_maybe's texts (each cheat's On / Off text, " - Cheat Locked - "): a row toggles its
@@ -252,10 +252,10 @@ function translateScript(
             default:
                 break;
         }
-        if (MOVIES.has(n.toLowerCase())) {
-            unported.push(`${nameOf(script)}: ${n} - THPS3's movies screen (Options' movies) isn't in the port`);
-            return `printf ${q(`THPS3's ${n}: its movies screen isn't in the port`)}`;
-        }
+        // (round T3CHEATS3: the movies screen is the career's - career_movies.ts - made from the flags each time it
+        // opens: THPS3's refresh of it, open behind the cheat keyboard, has nothing to refresh here)
+        if (MOVIES.has(n.toLowerCase()))
+            return `printf ${q(`THPS3's ${n}: the movies screen reads its flags as it opens`)}`;
         if (file.scripts.has(c) && args.length === 0) return own(c);
         throw new Error(`${nameOf(script)}: the statement ${n} isn't one the cheats' translation knows`);
     };

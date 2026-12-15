@@ -14,8 +14,9 @@
 // round(height_scale x 72), Weight "%d pounds" of round(weight_scale x 180) - "---" for a pro -, Trick Style
 // Street / All-around / Vert, Stance Regular / Goofy, Push Style Never Mongo / Always Mongo / Mongo on Switch (VALUE_TEXT).
 // A height or weight stored is inches x 1/72 / pounds x 1/180 (0x004BBEF0), the body made again
-// (career_cas_thps3_body.ts). THPS3's name check (check_for_neversoft_skaters) does nothing in THPS3
-// (give_neversoft_skaters = 0): not run. The rows a pro can't change: LOCKED_ROWS (the row-enabled script).
+// (career_cas_thps3_body.ts). THPS3's name check (check_for_neversoft_skaters - its Neversoft names once the weeatdirt
+// code set give_neversoft_skaters): run on the name entered (round T3CHEATS3, career_cas_thps3.ts neversoftNs). The
+// rows a pro can't change: LOCKED_ROWS (the row-enabled script).
 
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { bodyShapeScript } from "./career_cas_thps3_body.ts";
@@ -33,7 +34,8 @@ export interface Choice {
     onSelect: boolean; // set as the selection lands on it
 }
 export type GeneralMenu =
-    | { kind: "keyboard"; field: string; max: number; title: string }
+    // (round T3CHEATS3) changed: the scripts its other ContentsChangedEventHandlers run (check_for_neversoft_skaters)
+    | { kind: "keyboard"; field: string; max: number; title: string; changed: string[] }
     | {
           kind: "slider";
           field: string;
@@ -60,8 +62,18 @@ export function readGeneralMenus(lines: readonly string[]): Map<string, GeneralM
         if (type.toLowerCase() === "keyboardcontrol") {
             const field = pick(line, "field_id");
             const max = Number(pick(line, "max_chars"));
+            // (the handlers besides set_profile_data: THPS3 runs them as the text changes, the typed string given)
+            const changed = [...line.matchAll(/type=ContentsChangedEventHandler target="([^"]+)"/gi)]
+                .map((m) => m[1]!)
+                .filter((t) => t.toLowerCase() !== "set_profile_data");
             if (field !== undefined && Number.isFinite(max))
-                out.set(id.toLowerCase(), { kind: "keyboard", field, max, title: pick(line, "title_string") ?? "" });
+                out.set(id.toLowerCase(), {
+                    kind: "keyboard",
+                    field,
+                    max,
+                    title: pick(line, "title_string") ?? "",
+                    changed,
+                });
             continue;
         }
         // (a vertical menu: its children, each from its `{type=` on)
@@ -254,6 +266,7 @@ export function generalNs(
     locks: Readonly<Record<string, readonly string[]>>,
     rowEnabled: string,
     titles: { locked: string; open: string },
+    changedScripts: ReadonlyMap<string, string> = new Map(), // (round T3CHEATS3) a keyboard's changed script -> the port's
 ): string {
     const values =
         `script ${valuesScript(id)} {\n` +
@@ -399,7 +412,15 @@ export function generalNs(
             .filter((r) => r.menu.kind === "keyboard")
             .map(
                 (r) =>
-                    `    if (<text_to_change> = ${r.menu.field}) {\n        SetSkaterProfileInfo player=<CurrentSkaterProfileIndex> params={${r.menu.field}=<string>}\n    }\n`,
+                    `    if (<text_to_change> = ${r.menu.field}) {\n        SetSkaterProfileInfo player=<CurrentSkaterProfileIndex> params={${r.menu.field}=<string>}\n` +
+                    // (round T3CHEATS3) THPS3's other handlers of the keyboard (its Neversoft names), on the text typed -
+                    // run once it's entered: THUG2's keyboard tells nothing as the text changes
+                    (r.menu.kind === "keyboard" ? r.menu.changed : [])
+                        .map((t) => changedScripts.get(t.toLowerCase()))
+                        .filter((t): t is string => t !== undefined)
+                        .map((t) => `        ${t} string=<string>\n`)
+                        .join("") +
+                    "    }\n",
             )
             .join("") +
         `    destroy_onscreen_keyboard\n    ${generalScript(id)} focus=<focus>\n}\n`;
