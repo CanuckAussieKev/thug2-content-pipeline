@@ -144,7 +144,17 @@ export interface CareerRig {
     animSet: string;
     rig: SkaterRig;
     shopIdle?: string; // (round T3CAS6) its skate shop's skater script (SKATER_RIGS)
+    // (round SKATERUI2) the scripts its game's engine ran for a skater member (SKATER_RIGS: THPS4's SparksOn -> sparks_on)
+    memberScripts?: Readonly<Record<string, string>>;
 }
+// (round SKATERUI2) The scripts THUG2's engine runs for those skater members (src/game/rider/rider.cpp: SparksOn /
+// SparksOff and Rider::sparks_on / sparks_off - 0x0057FFE0 / 0x00580000 - run SkaterParticles_SparksOn / _SparksOff).
+// A career whose game's engine ran a script of its own for the member has that script installed under THUG2's name
+// while it runs (`layer`), so the member - and THUG2's engine's own calls - run its game's.
+export const THUG2_MEMBER_SCRIPTS: Readonly<Record<string, string>> = {
+    SparksOn: "SkaterParticles_SparksOn",
+    SparksOff: "SkaterParticles_SparksOff",
+};
 // (round T3CAS6) THUG2's Create-a-Skater skater's idle (CasAI's loop, made a script of its own by ported_careers.ts
 // addCareerMenuReturnCas): while a career whose game has a skate-shop skater script runs, that script runs under it
 export const CAS_SKATER_IDLE = "cas_skater_idle";
@@ -244,11 +254,13 @@ function triggerKinds(v: QbValue, out: Set<number>): void {
 // (round CAREERSKATER) The source game's skater layer: the files whose scripts are the skater itself - its trick and
 // state scripts (tricks, air / ground / manual / lip / wall / loop tricks, grind scripts, the trick lists' files) and
 // its bails (the career audit's skater categories, tools/career_audit.ts CATEGORIES) - by file name, as the games name
-// them. Not (yet) its particles and special items (THPS4's skater_particlesys / specialitems): their scripts drive
-// THPS4's particle system and prop morphs, which THUG2's engine hasn't (CreateParticleSystem, the flexible particle's
-// members, DoMorph) - an engine question, not a script install.
+// them. (round SKATERUI2, D-101) And its skater particles (THPS4's skater_particlesys.qb: the skater's sparks, blood
+// and splash systems, made by InitSkaterParticles - THUG2's engine runs that script by name at the skater's reset -
+// and driven by its skater scripts): their commands are THPS4's particle commands, which the engine answers for the
+// careers (CAREER_ENGINE_COMMANDS; src/game/skate/career_particles.h). Not (yet) its special items (specialitems.qb:
+// prop morphs - DoMorph - and the props' use of those systems; D-44).
 export const SKATER_LAYER_FILES =
-    /^(tricks|airtricks|groundtricks|manualtricks|liptricks|walltricks|looptricks|grindscripts|grindlist|alltricks|protricks|skater_misc|skater_procanim|bails|skater_m_bails)\.qb$/i;
+    /^(tricks|airtricks|groundtricks|manualtricks|liptricks|walltricks|looptricks|grindscripts|grindlist|alltricks|protricks|skater_misc|skater_procanim|bails|skater_m_bails|skater_particlesys)\.qb$/i;
 // The level designers' shared script files (every level may call them): their skater kills are the skater layer's
 // too (killScripts).
 export const SHARED_LEVEL_FILES =
@@ -259,6 +271,17 @@ export const SHARED_LEVEL_FILES =
 export const CAREER_ENGINE_COMMANDS: readonly string[] = [
     "SetExceptionThatPreservesBalanceTrick", // balance_trick.cpp (THPS3.exe 0x004B1752, THPS4.exe 0x004D455B)
     "IsGrind", // ported_career.cpp (THPS3.exe 0x004B1EA5, THPS4.exe 0x004D4E15)
+    // (round SKATERUI2, D-101) THPS4's particle commands - career_particles.cpp (THPS4.exe 0x005105A0-0x00510AF6, its
+    // command table's whole particle family; SetParticleSysVisibility, the one other, was a stub in THPS4's PC build -
+    // "STUBBED: ScriptSetParticleSysVisibility" - and no skater script calls it)
+    "CreateParticleSystem",
+    "SetScript",
+    "DestroyParticleSystem",
+    "EmptyParticleSystem",
+    "ParticleExists",
+    "ShouldEmitParticles",
+    "ParticlesOn",
+    "ParticlesOff",
 ];
 // (round BATCH13) The source games' blood commands (THPS3's / THPS4's skater members BloodOn / BloodOff - THPS3.exe
 // 0x004B26F0 is BloodOff: the blood-on-bone bit cleared): the user's decision 2026-12-14 - THUG2's blood in their place,
@@ -380,6 +403,60 @@ export function modelScripts(files: readonly qb.QbFile[]): Set<number> {
 // ModelFinalize, ModelResetScale...) are the steps. In the skater's context they were left out: a model never cleared
 // or finished.
 export const MODEL_BUILDER = scriptPort.addContext("modelbuilder", new Set(["object class 00648920"]), new Set());
+
+// (round SKATERUI2) Who runs a particle system's scripts: the system itself. THPS4's CreateParticleSystem / SetScript
+// (THPS4.exe 0x005105A0 / 0x00510760) bind emitscript= and updatescript= with the system as their object, and the
+// system's update (0x00469A60) runs them every frame; in the career THUG2's flexibleparticle object answers them
+// (src/game/skate/career_particles.cpp). In the skater's context their members - setpos, setcolor, emit,
+// SetEmitTarget... - were left out: sparks with no colour, no place and no particles.
+export const PARTICLE_SYSTEM = scriptPort.addContext(
+    "particlesystem",
+    new Set(["flexibleparticle", "compositeobject", "object", scriptPort.BASE]),
+    new Set(),
+);
+const PARTICLE_SCRIPT_KEYS = new Set(["emitscript", "updatescript"].map(qb.checksum));
+
+// (round SKATERUI2) The source game's skater layer's particle-system scripts: every script a statement of its skater
+// files hands a system as emitscript= / updatescript=, every script of them that runs a member only a particle system
+// has (`members`: THUG2's member -> components; THPS4's jump jets' update_jumpjets and the special items' props' emit
+// scripts - chad_sparks_emit, jango_laser_emit, laser_update - are handed over by other files' data, emitscript=<Particles>),
+// and the files' scripts those name. From the statements - no script is named.
+export function particleScripts(
+    files: readonly qb.QbFile[],
+    members: ReadonlyMap<number, readonly string[]> = new Map(),
+): Set<number> {
+    const own = new Map<number, Set<number>>();
+    const out = new Set<number>();
+    for (const f of files) {
+        if (!SKATER_LAYER_FILES.test(path.basename(f.name))) continue;
+        for (const [k, v] of f.scripts) {
+            const named = scriptNames(v);
+            own.set(k, named);
+            if (
+                [...named].some((n) => members.get(n)?.every((c) => c === "flexibleparticle") && members.get(n)?.length)
+            )
+                out.add(k);
+            for (const line of v)
+                for (let i = 0; i + 2 < line.length; i++) {
+                    const [t, p] = line[i]!;
+                    if (t !== 0x16 || !PARTICLE_SCRIPT_KEYS.has(p.readUInt32LE(0))) continue;
+                    const [eq] = line[i + 1]!;
+                    const [vt, vp] = line[i + 2]!;
+                    if (eq === 0x07 && vt === 0x16) out.add(vp.readUInt32LE(0));
+                }
+        }
+    }
+    const todo = [...out];
+    while (todo.length) {
+        for (const n of own.get(todo.pop()!) ?? [])
+            if (own.has(n) && !out.has(n)) {
+                out.add(n);
+                todo.push(n);
+            }
+    }
+    for (const n of [...out]) if (!own.has(n)) out.delete(n);
+    return out;
+}
 
 // (round CAREERSKATER) The scripts of the source game's skater layer: every script its skater files define, its
 // skater kills and (round SKINDARK) its skater model scripts.
@@ -919,6 +996,7 @@ export function buildTrickSet(
     // may also be an animation's or a flag's: only the definition is renamed).
     const layerScripts = skaterLayerScripts(files);
     const model = modelScripts(files);
+    const particle = particleScripts(files, t2.members); // (round SKATERUI2)
     const defined = new Map(renamed);
     const layer = new Map<number, number>();
     for (const s of [...layerScripts].sort((a, b) => a - b)) {
@@ -972,6 +1050,17 @@ export function buildTrickSet(
         names.set(qb.checksum(name), name);
         defined.set(s, qb.checksum(name));
         layer.set(s, qb.checksum(name));
+    }
+    // (round SKATERUI2) the scripts its game's engine ran for a skater member, installed under THUG2's script for that
+    // member (THUG2_MEMBER_SCRIPTS) - brought (the layer's, or the set's own) like any other
+    for (const [member, own] of Object.entries(career?.memberScripts ?? {})) {
+        const thug2Script = THUG2_MEMBER_SCRIPTS[member];
+        const k = qb.checksum(own);
+        if (thug2Script === undefined)
+            throw new Error(`career tricks: THUG2's script for the member ${member} isn't known`);
+        if (!roots.has(k)) continue;
+        names.set(qb.checksum(thug2Script), thug2Script);
+        layer.set(qb.checksum(thug2Script), defined.get(k) ?? k);
     }
     const noInit = `${id}_set_${FRONT_END_SKATER_INIT}`;
     const shopRuns = shopIdle !== undefined && roots.has(shopIdle);
@@ -1031,7 +1120,8 @@ export function buildTrickSet(
                 auditPart: "career tricks",
                 rewrites,
             });
-            // (round SKINDARK: the model scripts as THUG2's model builder runs them - MODEL_BUILDER)
+            // (round SKINDARK: the model scripts as THUG2's model builder runs them - MODEL_BUILDER; round SKATERUI2: the
+            // particle systems' scripts as the system runs them - PARTICLE_SYSTEM)
             return [
                 tr,
                 tr.run(
@@ -1039,7 +1129,13 @@ export function buildTrickSet(
                         .filter((s) => tr.canBring(s))
                         .map((s) => [
                             s,
-                            modeRoots.has(s) ? scriptPort.NONE : model.has(s) ? MODEL_BUILDER : scriptPort.SKATER,
+                            modeRoots.has(s)
+                                ? scriptPort.NONE
+                                : model.has(s)
+                                  ? MODEL_BUILDER
+                                  : particle.has(s)
+                                    ? PARTICLE_SYSTEM
+                                    : scriptPort.SKATER,
                         ]),
                 ),
             ];

@@ -274,11 +274,21 @@ export const SKATER_RIGS: Readonly<
             animSet: string;
             rig: (install: string, thug2: string) => SkaterRig;
             shopIdle?: string; // (round T3CAS6) its skate shop's skater script (career_tricks.ts CareerRig)
+            // (round SKATERUI2) the scripts its engine's skater members ran, by member (career_tricks.ts CareerRig)
+            memberScripts?: Readonly<Record<string, string>>;
         }
     >
 > = {
     THPS3: { install: "thps3", animSet: thps3Skater.ANIM_SET, rig: thps3Skater.rig, shopIdle: "SkateShopDummyAI" },
-    THPS4: { install: "thps4", animSet: thps4Skater.SKATER_SET, rig: thps4Skater.rig },
+    // (THPS4.exe's skater member switch 0x004D08E0: SparksOn runs the script sparks_on - 0x004D4A49 -, SparksOff
+    // sparks_off - 0x004D1E29; its skater's update ends them off a rail the same way, 0x004CCF80. THPS3.exe's sparks
+    // are its engine's own: no script)
+    THPS4: {
+        install: "thps4",
+        animSet: thps4Skater.SKATER_SET,
+        rig: thps4Skater.rig,
+        memberScripts: { SparksOn: "sparks_on", SparksOff: "sparks_off" },
+    },
 };
 
 // A retargeted clip as THUG2's file (frames -> seconds).

@@ -716,6 +716,7 @@ export function addMoves(
                           animSet: rigOf.animSet,
                           rig: rigOf.rig(install, game),
                           ...(rigOf.shopIdle === undefined ? {} : { shopIdle: rigOf.shopIdle }),
+                          ...(rigOf.memberScripts === undefined ? {} : { memberScripts: rigOf.memberScripts }),
                       };
             // (round BATCH9: the career's levels' converted scripts - each career level's folder's .qb: the level's
             // own and its career .qb - for the clips of the skater states they send the skater into; career_qb is a

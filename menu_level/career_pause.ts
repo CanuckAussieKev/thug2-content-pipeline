@@ -161,6 +161,10 @@ export interface PauseLists {
     // the game's EDIT TRICKS item, when it has one in the menu mid-run, edits there (THPS3's AddLine "Edit Tricks" is the
     // trick editor, whatever the run): THUG2's classic mode only views the tricks mid-run (edit_tricks_menu_can_edit)
     edit_tricks_mid_run?: boolean;
+    // (round SKATERUI2, D-100) whether its pause screens showed the player's skater: the new front end stands him beside
+    // a pause list only in a career whose game did (its entry's pause_skater=0 when not - the engine's
+    // new_frontend.cpp update_skater)
+    skater: boolean;
 }
 
 // THPS3 (game.qb): RefreshGameMenu - Continue, Retry, Edit Tricks, View Goals List and Reset Level Goals (a career level
@@ -173,8 +177,13 @@ export interface PauseLists {
 // level=load_skateshop - its skate shop, the career's front end) (its Set / Goto Custom Restart are in YOUR OPTIONS);
 // skateshop.qb skateshop_practice_pause_menu, in its practice - Continue, Quit Practice (View Models and Options only
 // `if ! cd`: Neversoft's development items, as the debug items above).
+// Neither game drew the skater beside those menus: the scripts that make them (THPS3's game.qb RefreshGameMenu /
+// Refresh_EndofRunMenu, THPS4's gamemenu.qb create_pause_menu, skateshop.qb skateshop_practice_pause_menu) make menu
+// items only - no 3D element (THPS4's Element3D is made only by its park editor, goal and skutils scripts; THPS3's
+// scripts make none).
 export const PAUSE_LISTS: Readonly<Record<string, PauseLists>> = {
     THPS3: {
+        skater: false,
         edit_tricks_mid_run: true,
         pause: [
             "continue",
@@ -201,6 +210,7 @@ export const PAUSE_LISTS: Readonly<Record<string, PauseLists>> = {
         ],
     },
     THPS4: {
+        skater: false,
         pause: [
             "continue",
             "career_goal_items",
@@ -243,7 +253,8 @@ export function pauseEntryText(game: string): string {
     const end = lists.end_run !== undefined ? ` end_run_pause=[${pauseArray(lists.end_run)}]` : "";
     const edits = lists.edit_tricks_mid_run ? " tricks_mid_run=1" : "";
     const practice = lists.practice !== undefined ? ` practice_pause=[${pauseArray(lists.practice)}]` : "";
-    return ` pause=[${pauseArray(lists.pause)}]${end}${practice}${edits}`;
+    const skater = lists.skater ? "" : " pause_skater=0";
+    return ` pause=[${pauseArray(lists.pause)}]${end}${practice}${edits}${skater}`;
 }
 
 // (round CAREERRULES) EDIT STATS marked at the top of the menu while stat points the career's THUG2 Physics rule gave
