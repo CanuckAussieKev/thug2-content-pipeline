@@ -1396,8 +1396,13 @@ async function main(): Promise<number> {
         write(careers.length ? addCareerPauseMenu(pauseMenu) : pauseMenu, "scripts/game/menu/gamemenu_pause.qb");
         if (careers.length) {
             // (EDIT TRICKS mid-run in a career whose source menu edits there)
+            // (round B19FIX: and its way back to the career's menu that opened it - ported_careers.ts
+            // addCareerScreenReturns)
             write(
-                addEditTricksMidRun(decompile(prxFile(qbScripts, EDIT_TRICKS_QB), "edit_tricks_menu.qb")),
+                portedCareers.addCareerScreenReturnsIn(
+                    addEditTricksMidRun(decompile(prxFile(qbScripts, EDIT_TRICKS_QB), "edit_tricks_menu.qb")),
+                    EDIT_TRICKS_QB,
+                ),
                 EDIT_TRICKS_QB,
             );
         }
@@ -1409,7 +1414,11 @@ async function main(): Promise<number> {
             careerMenus.addCareerRules(
                 careerMenus.addResetLevelGoals(
                     careerMenus.scopeYourOptions(
-                        decompile(prxFile(qbScripts, careerMenus.YOUR_OPTIONS_QB), "gamemenu.qb"),
+                        // (round B19FIX: its screens' ways back to a career's menu - set_pro_skater)
+                        portedCareers.addCareerScreenReturnsIn(
+                            decompile(prxFile(qbScripts, careerMenus.YOUR_OPTIONS_QB), "gamemenu.qb"),
+                            careerMenus.YOUR_OPTIONS_QB,
+                        ),
                     ),
                 ),
             ),
@@ -1419,10 +1428,16 @@ async function main(): Promise<number> {
         // C4GOALS: a ported career that owns its stats on career rules, THPS4's, gets classic's screen).
         write(
             // (round T3CAS5: and its way back to a career Create-a-Skater's pages - ported_careers.ts addCasStatsReturn)
-            portedCareers.addCasStatsReturn(
-                careerMenus.scopeStatsMenu(
-                    careerMenus.addStatFloor(decompile(prxFile(qbScripts, careerMenus.STATS_QB), "gamemenu_stats.qb")),
+            // (round B19FIX: and back to the career's menu that opened it - ported_careers.ts addCareerScreenReturns)
+            portedCareers.addCareerScreenReturnsIn(
+                portedCareers.addCasStatsReturn(
+                    careerMenus.scopeStatsMenu(
+                        careerMenus.addStatFloor(
+                            decompile(prxFile(qbScripts, careerMenus.STATS_QB), "gamemenu_stats.qb"),
+                        ),
+                    ),
                 ),
+                careerMenus.STATS_QB,
             ),
             careerMenus.STATS_QB,
         );
