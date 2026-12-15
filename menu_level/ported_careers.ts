@@ -3234,6 +3234,22 @@ export const REPLAY_SCRIPTS = String.raw`script ported_career_view_goals_item {
         add_roundbar_menu_item text="VIEW GOALS" id=menu_view_goals pad_choose_script=ported_career_view_goals_menu pad_choose_params={retry_script=<retry_script>}
     }
 }
+// (round T4GOALS2) One goal's item, its params read in a script of its own: GoalManager_GetGoalParams adds every
+// parameter of the goal to the script's, and a goal's params can hold a name twice (THPS4's pro challenges: the
+// generic view_goals_text "Gaps5 goal" under their own) - read in the list's loop, what one goal left (RemoveParameter
+// takes one) became the next goals' text (Alcatraz's three minigames, which have none, listed as "Gaps5 goal").
+script ported_career_view_goals_add {
+    GoalManager_GetGoalParams Name=<replay_goal>
+    if ! GotParam view_goals_text {
+        return
+    }
+    if PortedCareer_CanReplayGoal Name=<replay_goal> {
+        add_roundbar_menu_item text=<view_goals_text> id=<replay_goal> pad_choose_script=ported_career_view_goals_choose pad_choose_params={replay_goal=<replay_goal> retry_script=<retry_script>}
+    } else {
+        add_roundbar_menu_item text=<view_goals_text> id=<replay_goal> not_focusable
+    }
+    return replay_added=1
+}
 script ported_career_view_goals_menu {
     if ObjectExists id=current_menu_anchor {
         DestroyScreenElement id=current_menu_anchor
@@ -3250,17 +3266,11 @@ script ported_career_view_goals_menu {
     replay_shown = 0
     if (<replay_count> > 0) {
         while {
-            replay_goal = ((<GoalList> [<replay_at>]).goalId)
-            GoalManager_GetGoalParams Name=<replay_goal>
-            if GotParam view_goals_text {
-                if PortedCareer_CanReplayGoal Name=<replay_goal> {
-                    add_roundbar_menu_item text=<view_goals_text> id=<replay_goal> pad_choose_script=ported_career_view_goals_choose pad_choose_params={replay_goal=<replay_goal> retry_script=<retry_script>}
-                } else {
-                    add_roundbar_menu_item text=<view_goals_text> id=<replay_goal> not_focusable
-                }
+            ported_career_view_goals_add replay_goal=((<GoalList> [<replay_at>]).goalId) retry_script=<retry_script>
+            if GotParam replay_added {
                 replay_shown = (<replay_shown> + 1)
+                RemoveParameter replay_added
             }
-            RemoveParameter view_goals_text
             replay_at = (<replay_at> + 1)
         } repeat <replay_count>
     }
