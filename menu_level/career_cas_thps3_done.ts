@@ -25,6 +25,15 @@ import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { PAGE_FOCUS, pageHead } from "./career_cas_thps3_general.ts";
 
 export const DONE_ROWS = "cas_done_children";
+// (round T3LOAD3) A yes/no dialog of THPS3's opens on its first line that can be chosen (LaunchSimpleMenu's lines - a
+// vertical menu's first selectable line; only a menu whose show script picks another differs: game.qb Select_No, casmenu.qb
+// create_new_warning_on_show); memcard.qb's overwrite questions list Yes first, so they open on Yes. THUG2's
+// create_snazzy_dialog_box opens on its "No" (dialogbox.qb create_dialog_button: id no_button), so a dialog ported from
+// THPS3 names its first button and moves the focus there, as THPS3 had it.
+export const FIRST_LINE = "thps3_dialog_first_line";
+export const FIRST_LINE_FOCUS =
+    "    FireEvent type=unfocus target=dialog_box_vmenu\n" +
+    `    FireEvent type=focus target=dialog_box_vmenu data={child_id=${FIRST_LINE}}\n`;
 // THPS3's targets the port runs (casmenu.qb's target name -> what it does here)
 export const DONE_TARGETS: Readonly<Record<string, "save" | "back">> = {
     _editcurrentsavecas: "save",
@@ -174,7 +183,8 @@ export function doneNs(id: string, rows: readonly DoneRow[], pageTitle: string, 
         "    GetTextElementString id=keyboard_current_string\n    destroy_onscreen_keyboard\n" +
         "    if PortedCareer_CasFileExists name=<string> {\n" +
         "        dialog_box_exit\n" +
-        `        create_snazzy_dialog_box {title="Overwrite" text="Overwrite previous save?" text_dims=(400.0, 0.0) no_bg pad_back_script=${saveScript(id)} pad_back_params={typed=<string>} buttons=[{font=small text="Yes" pad_choose_script=${writeScript(id)} pad_choose_params={name=<string>}} {font=small text="No" pad_choose_script=${saveScript(id)} pad_choose_params={typed=<string>}}]}\n` +
+        `        create_snazzy_dialog_box {title="Overwrite" text="Overwrite previous save?" text_dims=(400.0, 0.0) no_bg pad_back_script=${saveScript(id)} pad_back_params={typed=<string>} buttons=[{font=small text="Yes" id=${FIRST_LINE} pad_choose_script=${writeScript(id)} pad_choose_params={name=<string>}} {font=small text="No" pad_choose_script=${saveScript(id)} pad_choose_params={typed=<string>}}]}\n` +
+        FIRST_LINE_FOCUS.replaceAll(/^/gm, "    ") +
         "    } else {\n" +
         `        ${filesScript(id)} name=<string>\n` +
         "    }\n}\n" +
@@ -196,7 +206,8 @@ export function doneNs(id: string, rows: readonly DoneRow[], pageTitle: string, 
         "    roundbar_menu_finish build_pause_parts=0\n}\n" +
         `script ${replaceScript(id)} {\n` +
         dialogOff +
-        `    create_snazzy_dialog_box {title="Overwrite" text="Overwrite previous file?" text_dims=(400.0, 0.0) no_bg pad_back_script=${filesScript(id)} pad_back_params={name=<name>} buttons=[{font=small text="Yes" pad_choose_script=${writeScript(id)} pad_choose_params={name=<name> replace=<file>}} {font=small text="No" pad_choose_script=${filesScript(id)} pad_choose_params={name=<name>}}]}\n` +
+        `    create_snazzy_dialog_box {title="Overwrite" text="Overwrite previous file?" text_dims=(400.0, 0.0) no_bg pad_back_script=${filesScript(id)} pad_back_params={name=<name>} buttons=[{font=small text="Yes" id=${FIRST_LINE} pad_choose_script=${writeScript(id)} pad_choose_params={name=<name> replace=<file>}} {font=small text="No" pad_choose_script=${filesScript(id)} pad_choose_params={name=<name>}}]}\n` +
+        FIRST_LINE_FOCUS +
         "}\n" +
         `script ${writeScript(id)} {\n` +
         `    ${messageScript(id)} title="Saving..." text="Saving data.\\\\nPlease wait." busy\n` +

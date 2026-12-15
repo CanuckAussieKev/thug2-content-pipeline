@@ -9,6 +9,7 @@ import {
     addCareerPauseItems,
     addCasSkaterIdle,
     addCasStatsReturn,
+    addDeckLock,
     addHud,
     addShopSkaterScripts,
     addSkaterSelectLoad,
@@ -24,6 +25,7 @@ import {
     type Career,
     careersGlobal,
     casFilesText,
+    DECK_LOCKED_TEXT,
     foreignBindings,
     gapMenuChanged,
     mainMenuQuitReturn,
@@ -1173,5 +1175,21 @@ test("the skater select's Load Skater in a ported career is its game's Load Skat
     assert.match(
         levels,
         /script ported_career_skater_load \{[\s\S]*?if StructureContains structure=\(ported_careers \[<c>\]\) cas_files \{\n\s+if ! StructureContains structure=\(ported_careers \[<c>\]\.cas_files\) select_load \{\n\s+return[\s\S]*?ported_career_load_menu/,
+    );
+});
+
+// (round T3LOAD3) THPS3's locked decks: an option with deck_bit is shown, not choosable, named Locked
+test("addDeckLock: an option with deck_bit asks PortedCareer_DeckUnlocked before its row is added (T3LOAD3)", () => {
+    const text =
+        "script edit_skater_possibly_add_cas_item {\n    cas_item_is_visible <...>\n" +
+        "            GetUpperCaseString <frontend_desc> \n            add_roundbar_menu_item {\n" +
+        "                text=<UpperCaseString> \n            }\n}\nscript other {\n}\n";
+    const out = addDeckLock(text);
+    assert.match(
+        out,
+        new RegExp(
+            "if GotParam deck_bit \\{\\n {16}if ! PortedCareer_DeckUnlocked bit=<deck_bit> \\{\\n {20}<not_focusable> = not_focusable\\n" +
+                ` {20}<frontend_desc> = "${DECK_LOCKED_TEXT}"\\n {16}\\}\\n {12}\\}\\n {12}GetUpperCaseString`,
+        ),
     );
 });

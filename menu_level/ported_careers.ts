@@ -3435,15 +3435,18 @@ function insertAfterOnce(text: string, anchor: string, insert: string, file: str
 // unlock_flag (THPS3's SKATER_UNLOCKED_MAUL...: its game's flag, by name - the career's flags keep its game's flags by
 // their names, as its save import does) is the career's flag of that name while a career runs (PortedCareer_GetFlag),
 // THUG2's global flag otherwise - the skater select's lock (select_skater_menu_add_hmenu_items) and an option's
-// (mainmenu_cas.qb cas_item_is_visible).
+// (mainmenu_cas.qb cas_item_is_visible). (round T3LOAD3) Neither is asked while THPS3's AllSkatersUnlocked global is set
+// (THPS3.exe 0x0041FE30, 0x004B6720 - PortedCareer_AllSkatersUnlocked; nothing in THPS3 sets it, so it never is).
 const SKATER_LOCK = "        if ! GetGlobalFlag flag=(<unlock_flag> + 0) {\n";
 const SKATER_LOCK_CAREER =
     "        <locked> = 0\n        if PortedCareer_Active {\n            if ! PortedCareer_GetFlag flag=<unlock_flag> {\n" +
-    "                <locked> = 1\n            }\n        } else {\n            if ! GetGlobalFlag flag=(<unlock_flag> + 0) {\n" +
+    "                if ! PortedCareer_AllSkatersUnlocked {\n                    <locked> = 1\n                }\n" +
+    "            }\n        } else {\n            if ! GetGlobalFlag flag=(<unlock_flag> + 0) {\n" +
     "                <locked> = 1\n            }\n        }\n        if (<locked> = 1) {\n";
 const OPTION_LOCK = "        if GetGlobalFlag flag=<unlock_flag> {\n";
 const OPTION_LOCK_CAREER =
     "        <unlocked> = 0\n        if PortedCareer_Active {\n            if PortedCareer_GetFlag flag=<unlock_flag> {\n" +
+    "                <unlocked> = 1\n            }\n            if PortedCareer_AllSkatersUnlocked {\n" +
     "                <unlocked> = 1\n            }\n        } else {\n            if GetGlobalFlag flag=<unlock_flag> {\n" +
     "                <unlocked> = 1\n            }\n        }\n        if (<unlocked> = 1) {\n";
 function replaceOnce(text: string, from: string, to: string, file: string): string {
@@ -3522,10 +3525,28 @@ export function addShopSkaterScripts(text: string): string {
     const init = `script ${FRONT_END_SKATER_INIT} {\n    SkaterInit <...>\n}\n`;
     return text.replace(all, `${head}${indent}${SHOP_SKATER_IDLE} <...>\n${end}${own}${init}`);
 }
+// (round T3LOAD3) A deck its game's deck menu shows locked (THPS3.exe 0x004469B0: LockedDeckTexture, the deck's own
+// picture not shown; choosing it refused - 0x00447970) is listed locked: the row there, not choosable, its name not
+// shown. An option's deck_bit (career_cas_thps3.ts deckBitsOf) is tested by PortedCareer_DeckUnlocked - the skater's
+// DeckFlags, or the game's AllDecksUnlocked global (0x004474F0); true outside a career whose decks lock.
+const CAS_ITEM_ADD =
+    /(script edit_skater_possibly_add_cas_item \{\n(?:(?!\nscript )[\s\S])*?\n)( *)(GetUpperCaseString <frontend_desc> ?\n *add_roundbar_menu_item \{\n)/;
+export const DECK_LOCKED_TEXT = "Locked";
+export function addDeckLock(text: string): string {
+    const m = CAS_ITEM_ADD.exec(text);
+    if (m === null) exitWith("mainmenu_cas.qb: edit_skater_possibly_add_cas_item's add_roundbar_menu_item not found");
+    const [all, head, i, add] = m;
+    const lock =
+        `${i}if GotParam deck_bit {\n${i}    if ! PortedCareer_DeckUnlocked bit=<deck_bit> {\n` +
+        `${i}        <not_focusable> = not_focusable\n${i}        <frontend_desc> = "${DECK_LOCKED_TEXT}"\n` +
+        `${i}    }\n${i}}\n`;
+    return text.replace(all, `${head}${lock}${i}${add}`);
+}
 export function addCareerMenuReturnCas(text: string): string {
     text = addCasSkaterIdle(text);
     text = addFrontEndInit(text, "CasAI", "mainmenu_cas.qb");
     text = replaceOnce(text, OPTION_LOCK, OPTION_LOCK_CAREER, "mainmenu_cas.qb");
+    text = addDeckLock(text);
     return insertAfterOnce(text, CAS_EXIT_ANCHOR, CAS_EXIT_RETURN, "mainmenu_cas.qb");
 }
 

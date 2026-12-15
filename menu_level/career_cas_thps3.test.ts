@@ -6,6 +6,7 @@ import * as zlib from "node:zlib";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import {
     boardshopRows,
+    deckBitsOf,
     deckUsers,
     editScriptsNs,
     evalMeshes,
@@ -288,6 +289,26 @@ test("a deck set's users: every skater an entry of its deck pictures names (T3CA
     assert.equal(deckUsers(undefined, names).size, 0);
 });
 
+// (round T3LOAD3) a deck's bit in its skater's DeckFlags: its place among the entries with that skater's flag
+test("deckBitsOf: the n-th entry of a skater's decks is bit n, counted per skater (T3LOAD3)", () => {
+    const names = new Map<number, string>();
+    const name = (n: string): qb.Name => {
+        names.set(qb.checksum(n), n);
+        return new qb.Name(qb.checksum(n));
+    };
+    const deck = (flag: string): qb.Struct => new qb.Struct([[null, name(flag)]]);
+    const decks = new Map([
+        ["hawk", ["Hawk"]],
+        ["custom", ["Custom"]],
+    ]);
+    const arr = [deck("hawk"), deck("custom"), deck("hawk"), deck("other"), deck("hawk")];
+    const bits = deckBitsOf(arr, decks, names);
+    assert.deepEqual(
+        arr.map((o) => bits.get(o)),
+        [0, 0, 1, undefined, 2],
+    );
+});
+
 // (round T3LOAD) a saved skater file's looks: each body's parts by THPS3's category, THPS3's info fields and special slots
 test("source_looks: THPS3's categories as the set's parts per body, its roster's info fields (T3LOAD)", () => {
     const k = (n: string): qb.Name => new qb.Name(qb.checksum(n));
@@ -378,6 +399,12 @@ test("the Done page: cas_done_children's rows, their targets run, Save changes' 
     assert.match(ns, /title="THPS3 files"/);
     assert.match(ns, /add_roundbar_menu_item text="Create new" pad_choose_script=thps3_cas_save_write/);
     assert.match(ns, /title="Overwrite" text="Overwrite previous file\?"[^\n]*replace=<file>/);
+    // (round T3LOAD3) both overwrite questions open on Yes, THPS3's first line
+    assert.equal(ns.match(/text="Yes" id=thps3_dialog_first_line /g)?.length, 2);
+    assert.equal(
+        ns.match(/FireEvent type=focus target=dialog_box_vmenu data=\{child_id=thps3_dialog_first_line\}/g)?.length,
+        2,
+    );
     assert.match(ns, /"Space needed: %k KB" k=<needed_kb>/);
     assert.match(ns, /"Free space: %k KB" k=<free_kb>/);
     assert.match(ns, /if PortedCareer_SaveCas name=<name> replace=<replace> \{/);

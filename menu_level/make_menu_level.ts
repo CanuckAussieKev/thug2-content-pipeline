@@ -90,6 +90,7 @@ import { countOf, replaceFirst } from "./level_select.ts";
 import * as loadingArtGames from "./loading_art_games.ts"; // (the ported levels' own loading pictures)
 import * as loadingSelect from "./loading_select.ts"; // (every level's loading screen = its level select picture)
 import { mainMenuScripts, PrxScripts } from "./main_menu.ts"; // (the standard main menu's scripts, made from the game's)
+import { countNegations } from "./negation_audit.ts"; // (no script calls a name NOT: NeverScript negates with !)
 import * as netLevels from "./net_levels.ts"; // (the online level table: net_levels.txt)
 import * as netValues from "./net_values.ts"; // (the script values only the overlay has: net_values.txt)
 import * as overlayNames from "./overlay_names.ts"; // (the level files' names against the start files')
@@ -1017,6 +1018,10 @@ async function main(): Promise<number> {
             const target = path.join(out, ...name.split(/[\\/]/));
             fs.mkdirSync(path.dirname(target), { recursive: true });
             ns(tool, "-c", file, "-o", target, "-targetGame", "thug2");
+            // (`NOT` is no keyword of NeverScript: `if NOT X` would compile to a call of a script NOT, which never
+            // negates - every script this tool writes passes here, so none may hold one; round T3LOAD3)
+            const nots = countNegations(fs.readFileSync(target)).notNames;
+            if (nots) exitWith(`${target}: ${nots} name(s) NOT - NeverScript negates with !, not NOT`);
             print("wrote", target);
         };
 

@@ -414,6 +414,28 @@ export function deckUsers(info: qb.QbValue | undefined, names: ReadonlyMap<numbe
     return out;
 }
 
+// (round T3LOAD3) Each deck option's bit in its skater's DeckFlags: its place among the options with the same deck flag
+// (a skater's name - DeckMenuInfo's CanBeUsedBy), counted over every entry as THPS3.exe 0x00446C40 counts them.
+export function deckBitsOf(
+    arr: readonly qb.QbValue[],
+    decks: ReadonlyMap<string, string[]>,
+    names: ReadonlyMap<number, string>,
+): Map<qb.QbValue, number> {
+    const seen = new Map<string, number>();
+    const out = new Map<qb.QbValue, number>();
+    for (const o of arr) {
+        if (!(o instanceof qb.Struct)) continue;
+        const flag = flagsOf(o)
+            .map((f) => qb.nameText(f, names).toLowerCase())
+            .find((f) => decks.has(f));
+        if (flag === undefined) continue;
+        const n = seen.get(flag) ?? 0;
+        seen.set(flag, n + 1);
+        out.set(o, n);
+    }
+    return out;
+}
+
 const nsString = (s: string): string => `"${s.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 const nsLocal = (s: string): string => `%${nsString(s)}`;
 const nsName = (s: string): string => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(s) ? s : `\`${s.replaceAll("`", "")}\``);
@@ -735,6 +757,13 @@ export function buildThps3CasSet(
             const meshes = new Set<string>();
             // (round T3CAS4) the materials the part's colour reaches in its multicolour options (madeLines)
             const partTinted = new Set<string>();
+            // (round T3LOAD3) a deck's bit in its skater's DeckFlags: THPS3's deck menu shows a set's decks as the
+            // entries of shared_boardsdown with the skater's flag, in order (THPS3.exe 0x00446C40), the n-th locked
+            // unless DeckFlags has bit n or AllDecksUnlocked is set (0x004469B0 / 0x004474F0)
+            const deckBits =
+                deckPart !== undefined && c.name.toLowerCase() === deckPart
+                    ? deckBitsOf(arr, decks, src.names)
+                    : undefined;
             for (const o of arr) {
                 if (!(o instanceof qb.Struct)) continue;
                 const desc = textOf(o.get("desc"));
@@ -893,6 +922,8 @@ export function buildThps3CasSet(
                 if (deckPart !== undefined && c.name.toLowerCase() === deckPart) {
                     const users = flags.map((f) => decks.get(f.toLowerCase())).find((u) => u !== undefined);
                     if (users !== undefined) tail.push(`only_with=[${users.map(nsName).join(", ")}]`);
+                    const bit = deckBits?.get(o);
+                    if (bit !== undefined) tail.push(`deck_bit=${bit}`);
                 }
                 const unlock = o.get("UnlockFlag");
                 if (unlock instanceof qb.Name) tail.push(`unlock_flag=${nsName(qb.nameText(unlock.value, src.names))}`);
