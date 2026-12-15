@@ -16,6 +16,9 @@
 //   - THPS4: gamemenu.qb's generic_menu_up_or_down_sound (`up` / `down`), generic_menu_pad_choose_sound,
 //     generic_menu_pad_back_sound, generic_menu_scroll_sideways_sound - the names THUG2's menus call too - and the
 //     sound its dialog boxes come in with (dialogbox.qb animate_dialog_box_in: a screen coming up).
+//   - (round B19FIX) A choice refused - what THUG2's menus voice with generic_menu_buzzer_sound: THPS3's exe plays it
+//     itself, not a script (ROLE_EXE_SOUNDS): the deck menu's locked deck chosen (THPS3.exe 0x00447970, `PlaySound
+//     bodysmackA` at 100 / 100, pitch 100). THPS4 has no such sound (no buzzer in gamemenu.qb): the house's.
 //   Each is the script's `PlaySound <name> vol= pitch=`; its file is the `LoadSound "<path>"` of skater_sfx.qb whose
 //   last part is <name> (with that LoadSound's own vol= / pitch=). Written as sounds\<game>\menu\<game>_<name>.snd - a
 //   name of its own: the game finds a sound by its file name's checksum, and THUG2 loads several of these names itself
@@ -29,8 +32,8 @@ import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
 import { drawerFontScale, drawerFonts, nativeFont } from "./ported_career_hud.ts";
 
 // The moments a menu makes a sound (the engine's style::Role): the highlight moving up / down, a choice, Back, a
-// value changed sideways, a screen coming up.
-export const ROLES = ["up", "down", "choose", "back", "sideways", "open"] as const;
+// value changed sideways, a screen coming up, a choice refused.
+export const ROLES = ["up", "down", "choose", "back", "sideways", "open", "refuse"] as const;
 export type Role = (typeof ROLES)[number];
 
 export interface SkinSound {
@@ -212,6 +215,17 @@ const ROLE_SCRIPTS: Readonly<Record<string, Partial<Record<Role, RoleScript>>>> 
         open: { file: "dialogbox.qb", script: "animate_dialog_box_in" },
     },
 };
+// The roles a game's exe voices itself (no script plays them): the sound's name - loaded by skater_sfx.qb as the
+// scripts' are - and the play's volume and pitch, with the address that plays it.
+interface RoleExeSound {
+    sound: string;
+    vol: number;
+    pitch: number;
+    at: string;
+}
+const ROLE_EXE_SOUNDS: Readonly<Record<string, Partial<Record<Role, RoleExeSound>>>> = {
+    THPS3: { refuse: { sound: "bodysmackA", vol: 100, pitch: 100, at: "THPS3.exe 0x00447970" } },
+};
 // Where a game's sound files are under its data folder.
 const SOUND_ROOT: Readonly<Record<string, readonly string[]>> = {
     THPS3: ["data", "sounds"],
@@ -303,14 +317,19 @@ export function careerSkin(game: string, install: string | undefined): CareerSki
     const loads = sfx === null ? new Map() : loadSounds(sfx);
     for (const role of ROLES) {
         const at = ROLE_SCRIPTS[g]![role];
-        if (at === undefined) continue;
-        const file = script(at.file);
-        const guard = at.guard === undefined ? 0 : qb.checksum(at.guard);
-        const play = file === null ? undefined : plays(file, at.script).find((p) => p.guard === guard);
-        if (play === undefined) {
-            skin.report.push(`${g} menu skin: ${at.script} plays nothing for ${role} - the house's`);
-            continue;
-        }
+        const exe = ROLE_EXE_SOUNDS[g]?.[role];
+        let play: { sound: string; vol: number; pitch: number } | undefined;
+        if (at !== undefined) {
+            const file = script(at.file);
+            const guard = at.guard === undefined ? 0 : qb.checksum(at.guard);
+            play = file === null ? undefined : plays(file, at.script).find((p) => p.guard === guard);
+            if (play === undefined) {
+                skin.report.push(`${g} menu skin: ${at.script} plays nothing for ${role} - the house's`);
+                continue;
+            }
+        } else if (exe !== undefined) {
+            play = { sound: exe.sound, vol: exe.vol, pitch: exe.pitch };
+        } else continue;
         const load = loads.get(play.sound.toLowerCase());
         const wav =
             load === undefined

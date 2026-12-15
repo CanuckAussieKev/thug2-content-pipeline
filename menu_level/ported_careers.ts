@@ -2619,13 +2619,13 @@ script ported_career_quit_to_menu {
     }
     menu_confirm_quit title="QUIT?" text=<text> text_dims=(400.0, 0.0) yes_script=ported_career_quit_to params={to=<to>}
 }
+// (round B19FIX) Every ported career's Quit leaves its level for the career's own front end, the career kept - THPS4's
+// Quit went to its skate shop's menus; THPS3's career menu is in THUG2's front end (ported_career_quit_to)
 script ported_career_quit_confirm {
     ported_career_active_index
     if GotParam index {
-        if StructureContains structure=(ported_careers [<index>]) front_end {
-            menu_confirm_quit yes_script=ported_career_quit_to params={to=menu}
-            return
-        }
+        menu_confirm_quit yes_script=ported_career_quit_to params={to=menu}
+        return
     }
     menu_confirm_quit
 }
@@ -2643,15 +2643,27 @@ script ported_career_quit_to {
         // (round CAREERSHOP: a career with its game's front-end level quits there - THPS4's quits went to its skate
         // shop (gamemenu.qb level_select_change_level_quit level=load_skateshop): its menu, skater select or shop opens
         // over it, the career kept going - ported_career_front_end_menu)
+        // (round B19FIX: by the career's own level change, as its menu's levels load - its game mode kept.
+        // level_select_change_level_quit makes the game THUG2's career mode (SetGameType career), which ends the ported
+        // career with the level, so its front-end level came up in THUG2's free skate with no menu. Its front-end level
+        // already loaded - THPS4's Quit Practice in the skate shop - is loaded again: the menu opens as it loads)
         if StructureContains structure=(ported_careers [<index>]) front_end {
-            level = (ported_careers [<index>].front_end)
             change ported_career_menu_career=(ported_careers [<index>].career)
             change ported_career_menu_back=newfe_career_menu
             change ported_career_menu_focus=none
             change ported_career_front_end_pending=1
+            dialog_box_exit
+            SpawnScript level_select_change_level params={level=(ported_careers [<index>].front_end) chose_same_level_script=ported_career_front_end_reload}
+            return
         }
     }
     level_select_change_level_quit level=<level>
+}
+script ported_career_front_end_reload {
+    ported_career_active_index
+    if GotParam index {
+        really_change_level level=(ported_careers [<index>].front_end)
+    }
 }
 script ported_career_quit_return {
     to = (ported_career_after_quit)
@@ -3898,6 +3910,41 @@ export function addCareerMenuReturnSkateshop(text: string): string {
     const at = register >= 0 ? register + 1 : text.length;
     return text.slice(0, at) + MENU_GLOBALS + text.slice(at);
 }
+// (round B19FIX) A screen's way back to the front end: THUG2's screens decide where they go back to by
+// `if LevelIs Load_MainMenu` - in THUG2's front end its menu (launch_ss_menu), else the pause menu or YOUR OPTIONS. A
+// career's menu in its game's front-end level (THPS4's skate shop) is no Load_MainMenu, so a screen its row opened
+// (Edit Stats, Edit Tricks) went back to the level's pause menu. By rule: every such test whose front-end branch goes
+// back to the front end's menu gets, before it, the career's way back while the career's menu opened the screen
+// (ported_career_menu_open) outside THUG2's front end - its menu again. In THUG2's front end (THPS3's career menu)
+// the front-end branch runs as it did (launch_ss_menu returns to the career's menu: LAUNCH_SS_RETURN).
+const FRONT_END_TEST = /^( *)if LevelIs load_mainmenu ?\{ ?\n/gim;
+const careerMenuReturn = (i: string): string =>
+    `${i}if (ported_career_menu_open = 1) {\n${i}    if ! LevelIs Load_MainMenu {\n` +
+    `${i}        ported_career_menu_reopen\n${i}        return\n${i}    }\n${i}}\n`;
+// The text with the career's way back before each front-end test that goes back to the front end's menu (a statement
+// launch_ss_menu in its block), and how many.
+export function addCareerScreenReturns(text: string): { text: string; count: number } {
+    const at: { start: number; indent: string }[] = [];
+    for (const m of text.matchAll(FRONT_END_TEST)) {
+        const open = m.index + m[0].lastIndexOf("{");
+        let depth = 0;
+        let end = open;
+        for (; end < text.length; end++) {
+            if (text[end] === "{") depth++;
+            else if (text[end] === "}" && --depth === 0) break;
+        }
+        if (/^ *launch_ss_menu\b/m.test(text.slice(open, end))) at.push({ start: m.index, indent: m[1]! });
+    }
+    for (const { start, indent } of at.reverse())
+        text = text.slice(0, start) + careerMenuReturn(indent) + text.slice(start);
+    return { text, count: at.length };
+}
+// The same, where the file must have at least one (a screen a career's menu opens).
+export function addCareerScreenReturnsIn(text: string, file: string): string {
+    const out = addCareerScreenReturns(text);
+    if (out.count === 0) exitWith(`${file}: no LevelIs Load_MainMenu test going back to launch_ss_menu found`);
+    return out.text;
+}
 // (round T3CAS5) A career Create-a-Skater's Stats page (THPS3's - career_cas_thps3.ts STATS_SCRIPT) opens the career's
 // stats screen (create_classic_stats_menu, as its pause menu's EDIT STATS) with Create-a-Skater's screen put away
 // (ported_career_cas_stats); the screen's way out (gamemenu_stats.qb stats_menu_exit) brings Create-a-Skater's pages back
@@ -3957,20 +4004,34 @@ export function addShopSkaterScripts(text: string): string {
     const boardOff = `script ${FRONT_END_SKATER_BOARD_OFF} {\n    SwitchOffBoard\n}\n`;
     return text.replace(all, `${head}${indent}${SHOP_SKATER_IDLE} <...>\n${end}${own}${init}${boardOff}`);
 }
-// (round T3LOAD3) A deck its game's deck menu shows locked (THPS3.exe 0x004469B0: LockedDeckTexture, the deck's own
-// picture not shown; choosing it refused - 0x00447970) is listed locked: the row there, not choosable, its name not
-// shown. An option's deck_bit (career_cas_thps3.ts deckBitsOf) is tested by PortedCareer_DeckUnlocked - the skater's
-// DeckFlags, or the game's AllDecksUnlocked global (0x004474F0); true outside a career whose decks lock.
+// (round T3LOAD3, B19FIX) A deck its game's deck menu shows locked is listed as its game listed it (THPS3.exe
+// 0x004469B0: the row there and reachable, LockedDeckTexture in place of the deck's own picture - here "Locked" in place
+// of its name; choosing it refused - 0x00447970: the refusal sound, nothing put on - here THUG2's refusal,
+// generic_menu_buzzer_sound, which the career's skin voices with its game's sound, career_skin.ts "refuse"). The row
+// keeps the id its own name gives it (add_roundbar_menu_item's: the choose script mangled with the row's text), so
+// locked rows don't share one - two elements under one id left the tracker pointing at a freed one when the page went
+// (round B19FIX's crash). An option's deck_bit (career_cas_thps3.ts deckBitsOf) is tested by PortedCareer_DeckUnlocked -
+// the skater's DeckFlags, or the game's AllDecksUnlocked global (0x004474F0); true outside a career whose decks lock.
 const CAS_ITEM_ADD =
     /(script edit_skater_possibly_add_cas_item \{\n(?:(?!\nscript )[\s\S])*?\n)( *)(GetUpperCaseString <frontend_desc> ?\n *add_roundbar_menu_item \{\n)/;
 export const DECK_LOCKED_TEXT = "Locked";
+export const DECK_REFUSED_SCRIPT = "generic_menu_buzzer_sound";
 export function addDeckLock(text: string): string {
     const m = CAS_ITEM_ADD.exec(text);
     if (m === null) exitWith("mainmenu_cas.qb: edit_skater_possibly_add_cas_item's add_roundbar_menu_item not found");
     const [all, head, i, add] = m;
+    const j = `${i}        `;
     const lock =
         `${i}if GotParam deck_bit {\n${i}    if ! PortedCareer_DeckUnlocked bit=<deck_bit> {\n` +
-        `${i}        <not_focusable> = not_focusable\n${i}        <frontend_desc> = "${DECK_LOCKED_TEXT}"\n` +
+        `${j}GetUpperCaseString <frontend_desc>\n` +
+        `${j}FormatText checksumName=temp_id "%s" s=<UpperCaseString>\n` +
+        `${j}MangleChecksums a=cas_add_item b=<temp_id>\n` +
+        `${j}GetUpperCaseString "${DECK_LOCKED_TEXT}"\n` +
+        `${j}add_roundbar_menu_item {\n` +
+        `${j}    text=<UpperCaseString>\n${j}    id=<mangled_id>\n` +
+        `${j}    pad_choose_script=${DECK_REFUSED_SCRIPT}\n${j}    pad_choose_sound=nullscript\n` +
+        `${j}    rgba=<rgba>\n${j}    scale_highlight_text=0\n${j}    scale=0.85\n` +
+        `${j}}\n${j}return cas_item_was_added=1\n` +
         `${i}    }\n${i}}\n`;
     return text.replace(all, `${head}${lock}${i}${add}`);
 }
