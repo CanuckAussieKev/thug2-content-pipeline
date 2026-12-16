@@ -11,6 +11,7 @@ import {
     addCasSkaterIdle,
     addCasStatsReturn,
     addDeckLock,
+    addFrontEndHudGate,
     addHud,
     addShopSkaterScripts,
     addSkaterSelectLoad,
@@ -78,6 +79,11 @@ const LEVELS = `script load_level {
     if gotparam goals_script {
         <goals_script>
     }
+    if GameModeEquals is_classic {
+        if ! (<load_script> = Load_Mainmenu) {
+            AddGoal_TimedScorerun 
+        } 
+    } 
 }
 __register_checksums__ a b
 `;
@@ -191,6 +197,11 @@ test("Levels: the career .qb before preselect_random_parts, the goals dispatch b
     const text = addToLevels(LEVELS, [CAREER]);
     assert.ok(text.indexOf("ported_career_level_qb load_script") < text.indexOf("preselect_random_parts"));
     assert.ok(text.indexOf("ported_career_level_goals load_script") < text.indexOf("if gotparam goals_script"));
+    // (round T3SHOP: the career's front end down at each load, up again in its front-end level - no timed run there)
+    assert.ok(
+        text.indexOf("change ported_career_front_end_up=0") < text.indexOf("ported_career_level_goals load_script"),
+    );
+    assert.match(text, /\n {12}if \(ported_career_front_end_up = 0\) \{\n {16}AddGoal_TimedScorerun\n {12}\}\n/);
     assert.ok(text.indexOf("ported_careers = [") < text.indexOf("__register_checksums__"));
     assert.match(text, /script ported_career_goal_won \{/);
     // (the career's level list is global: the pause menus open it in a level - C3FIX)
@@ -1326,4 +1337,13 @@ test("addCareerScreenReturns: front-end exits go back to the career's menu outsi
         /UpdateSkaterStats player=0\n {4}if \(ported_career_menu_open = 1\) \{\n {8}if ! LevelIs Load_MainMenu \{\n {12}ported_career_menu_reopen\n {12}return\n {8}\}\n {4}\}\n {4}if LevelIs Load_MainMenu \{/,
     );
     assert.doesNotMatch(out.text.slice(out.text.indexOf("script other")), /ported_career_menu_open/);
+});
+
+test("no HUD shown in a career's front end (round T3SHOP)", () => {
+    const text = 'script show_panel_stuff {\n    printf "x" \n} \n';
+    assert.equal(
+        addFrontEndHudGate(text),
+        'script show_panel_stuff {\n    if (ported_career_front_end_up = 1) {\n        hide_panel_stuff\n        return\n    }\n    printf "x" \n} \n',
+    );
+    assert.throws(() => addFrontEndHudGate("script other {\n}\n"));
 });

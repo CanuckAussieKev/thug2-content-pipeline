@@ -1911,6 +1911,11 @@ script ported_career_mode_level {
         if StructureContains structure=(ported_careers [<index>]) front_end {
             if ((ported_careers [<index>].front_end) = <load_script>) {
                 change ported_career_front_end_pending=0
+                // (round T3SHOP) the level is the career's front end, no level played: no run starts in it (its timed
+                // run, the classic intro, the stats reminder) and no HUD shows - as its game's front end, which ran in
+                // the game mode SkateShop (THPS3's and THPS4's gamemode.qb mode_skateshop: is_frontend=1,
+                // default_time_limit=0, no score)
+                change ported_career_front_end_up=1
                 change ported_career_run_started=0
                 SpawnScript ported_career_front_end_menu
                 return
@@ -2447,6 +2452,7 @@ script ported_career_front_end_menu {
         wait 1 gameframe
     } repeat
     printf "ported career: its menu over its game's front-end level"
+    hide_panel_stuff // (round T3SHOP: no HUD in the career's front end - addToPanelStuff)
     // (round CAREERSHOP4) The skater made the front end's shop skater before any screen opens: the level's start leaves
     // it skating (its physics running), and every screen of the career's front end keeps the skater where its own
     // scripts put it - none pauses its physics. Both games did this on reaching their shop's menus: THPS4's skate shop
@@ -3396,7 +3402,11 @@ const QB_DISPATCH = `    if GameModeEquals is_ported_career {
     }
 `;
 const GOALS_ANCHOR = "    if gotparam goals_script {\n";
-const GOALS_DISPATCH = `    if GameModeEquals is_ported_career {
+const TIMED_RUN = /^( *)AddGoal_TimedScorerun *\n/gm;
+// (round T3SHOP) Every level's load first takes down the career's front end (ported_career_front_end_up); a career's
+// front-end level loaded for its menus puts it back up (ported_career_mode_level).
+const GOALS_DISPATCH = `    change ported_career_front_end_up=0
+    if GameModeEquals is_ported_career {
         ported_career_level_goals load_script=<load_script>
         goals_script = nullscript
     }
@@ -3431,6 +3441,14 @@ export function addToLevels(text: string, careers: readonly Career[]): string {
     if (qbAt.length !== 1) exitWith("Levels.qb: load_level's `preselect_random_parts` not found once");
     text = text.slice(0, qbAt[0]!.index) + QB_DISPATCH + text.slice(qbAt[0]!.index);
     text = replaceFirst(text, GOALS_ANCHOR, GOALS_DISPATCH + GOALS_ANCHOR);
+    // (round T3SHOP) classic's timed run (load_level's AddGoal_TimedScorerun, skipped in THUG2's front end -
+    // Load_Mainmenu) not added in a career's front end either: no run there, as its game's front end
+    const timed = [...text.matchAll(TIMED_RUN)];
+    if (timed.length !== 1) exitWith("Levels.qb: load_level's AddGoal_TimedScorerun not found once");
+    text = text.replace(
+        TIMED_RUN,
+        (_m, i: string) => `${i}if (ported_career_front_end_up = 0) {\n${i}    AddGoal_TimedScorerun\n${i}}\n`,
+    );
     // (round CAREERFE: every career's front-end level - THPS3's skate shop too, which is no practice level)
     text = withFrontEndMenus(text, new Set(careers.flatMap((c) => careerFrontEndOf.get(c) ?? [])));
     // (round CAREERMOVES: each career's trick set and its scripts)
@@ -4047,7 +4065,18 @@ function addHudHeads(text: string, careers: readonly Career[], file: string): st
     }
     return text;
 }
+// (round T3SHOP) The HUD stays hidden in a career's front end (ported_career_front_end_up): its game's front end showed
+// none. THUG2 shows it as a skater is made (the engine's show_panel_stuff) and after a screen (show_all_hud_items' score
+// and goal points - under the panel's container, which hides them with it).
+const SHOW_PANEL_HEAD = /^script show_panel_stuff \{ *\n/gm;
+const SHOW_PANEL_GATE = "    if (ported_career_front_end_up = 1) {\n        hide_panel_stuff\n        return\n    }\n";
+export function addFrontEndHudGate(text: string): string {
+    const show = [...text.matchAll(SHOW_PANEL_HEAD)];
+    if (show.length !== 1) exitWith("panelstuff.qb: show_panel_stuff not found once");
+    return text.replace(SHOW_PANEL_HEAD, (m) => m + SHOW_PANEL_GATE);
+}
 export function addToPanelStuff(text: string, careers: readonly Career[]): string {
+    if (careers.some((c) => careerFrontEndOf.has(c))) text = addFrontEndHudGate(text);
     if (careers.some((c) => c.cash !== undefined)) {
         const head = [...text.matchAll(GOAL_POINTS_HEAD)];
         if (head.length !== 1) exitWith("panelstuff.qb: update_goal_points_display's head not found once");
@@ -4325,7 +4354,7 @@ const MENU_GLOBALS =
     "ported_career_menu_open = 0\nported_career_menu_career = none\nported_career_menu_back = none\n" +
     "ported_career_after_quit = none\nported_career_after_quit_career = none\n" +
     "ported_career_menu_focus = none\nported_career_cas_stats_open = 0\nported_career_menu_start = 0\n" +
-    "ported_career_front_end_pending = 0\nported_career_run_started = 0\n" +
+    "ported_career_front_end_pending = 0\nported_career_run_started = 0\nported_career_front_end_up = 0\n" +
     // (round CAREERFE2) the screen the career's menu was left for (its way back: front_end_place from=) and the lane of
     // the career's list focused (0 none yet, 1 its levels, 2 its rows - ported_career_level_focus)
     "ported_career_front_end_from = {}\nported_career_front_end_lane = 0\n";

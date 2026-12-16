@@ -366,6 +366,9 @@ export function addStatFloor(text: string, required = true): string {
 export const GAMEFLOW_QB = "scripts\\game\\gameflow.qb";
 const START_RUN_HEAD = "script GameFlow_StartRun {\n";
 const STATS_REMINDER_SCRIPT = String.raw`script ported_career_stats_reminder {
+    if (ported_career_front_end_up = 1) {
+        return
+    }
     if PortedCareer_StatsToSet {
         if (<points> = 1) {
             reminder_text = "1 STAT POINT TO SET - PAUSE TO EDIT STATS"
@@ -396,6 +399,15 @@ export function addStatsReminder(text: string, required = true): string {
     const r = resets[0]!;
     const at2 = after + r.index + r[0].length;
     text = `${text.slice(0, at2)}${r[1]}change ported_career_run_started=1\n${text.slice(at2)}`;
+    // (round T3SHOP) classic's run (its intro cameras, which start the timed run) not started in a career's front end
+    // (ported_career_front_end_up), as THUG2's front end (Load_MainMenu) starts none
+    const intro = /^( *)classic_mode_play_intro_cams *\n/gm;
+    if ([...text.matchAll(intro)].length !== 1)
+        return required ? exitWith("gameflow.qb: classic_mode_play_intro_cams' call not found once") : text;
+    text = text.replace(
+        intro,
+        (_m, i: string) => `${i}if (ported_career_front_end_up = 0) {\n${i}    classic_mode_play_intro_cams\n${i}}\n`,
+    );
     const register = text.indexOf("\n__register_checksums__");
     const tail = register >= 0 ? register + 1 : text.length;
     return text.slice(0, tail) + STATS_REMINDER_SCRIPT + text.slice(tail);
