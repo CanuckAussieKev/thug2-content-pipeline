@@ -1241,6 +1241,7 @@ function panelTail(): string[] {
 // THPS4's HUD pictures (data\images\PanelSprites\<name>img.dat, its create_panel_stuff's textures) and fonts
 // (data\fonts\<name>fnt.dat).
 const THPS4_PICTURES = [
+    "cash_goal",
     "balancemeter",
     "balancearrow_glow",
     "score_small",
@@ -1251,6 +1252,36 @@ const THPS4_PICTURES = [
     "switch_icon",
 ];
 const THPS4_FONTS = ["small", "newtrickfont", "newtimerfont"];
+
+// (round PHYS24) A profile's script with no THUG2 script of that name: what the career's game's pause leaves of the HUD
+// after THUG2's create_pause_menu has hidden it (career_pause.ts runs it; no hand-over head is written for it).
+export const PAUSE_HUD = "ported_career_pause_hud";
+
+// THPS4's goal_utilities.qb GoalManager_ShowGoalPoints / GoalManager_HideGoalPoints, as they are (the cash the career's).
+const THPS4_SHOW_GOAL_POINTS = `    if CustomParkMode editing {
+        return
+    }
+    if InMultiplayerGame {
+        return
+    }
+    if GameModeEquals is_singlesession {
+        return
+    }
+    if GameModeEquals is_freeskate {
+        return
+    }
+    DoScreenElementMorph id=cash_goal_sprite alpha=1
+    PortedCareer_GetCash
+    FormatText TextName=cash "%i" i=<cash>
+    SetScreenElementProps id=cash_text text=<cash>
+    DoScreenElementMorph id=cash_text alpha=1
+    GoalManager_GetNumberOfGoalPoints total
+    FormatText TextName=goal_points "%i" i=<goal_points>
+    SetScreenElementProps id=goal_points_text text=<goal_points>
+    DoScreenElementMorph id=goal_points_text alpha=1`;
+const THPS4_HIDE_GOAL_POINTS = `    DoScreenElementMorph id=cash_goal_sprite alpha=0
+    DoScreenElementMorph id=cash_text alpha=0
+    DoScreenElementMorph id=goal_points_text alpha=0`;
 const thps4Name = (name: string): string => `thps4_${name}`;
 
 export interface Thps4Files {
@@ -1448,10 +1479,60 @@ export function thps4Profile(files: Thps4Files): HudProfile {
             just: "[center center]",
             rgba: "[128 128 128 0]",
         }),
-        ...hiddenThug2Parts(new Set(["goal_points_text", "generic_sponsor_logo", "the_run_timer"])),
+        // (round PHYS24, port decision D-113) THPS4's goal-points panel: the cash_goal picture with the cash and the
+        // goal points on it - THPS4's own ids, which its GoalManager_ShowGoalPoints / HideGoalPoints (below, and the
+        // career's translated goal scripts) show and hide. In the player's panel (THPS4: root_window, at the same
+        // place - the panel is the screen's size at 0, 0), so THUG2's destroy_panel_stuff takes them with it.
+        // THUG2's own goal_points_text (its create_panel_stuff's, scale 0) is THPS4's element: not made beside it.
+        ...element({
+            type: "spriteelement",
+            parent: "player1_panel_container",
+            id: "cash_goal_sprite",
+            texture: thps4Name("cash_goal"),
+            scale: "1",
+            just: "[left top]",
+            pos: "(464.0, 28.0)",
+            alpha: "0",
+            rgba: "[128 128 128 128]",
+            z_priority: "-10",
+        }),
+        ...element({
+            type: "textelement",
+            parent: "player1_panel_container",
+            id: "cash_text",
+            font: thps4Name("small"),
+            text: '" "',
+            scale: "0.75",
+            pos: "(546.0, 28.0)",
+            just: "[left top]",
+            rgba: "[51 72 105 128]",
+        }),
+        ...element({
+            type: "textelement",
+            parent: "player1_panel_container",
+            id: "goal_points_text",
+            font: thps4Name("small"),
+            pos: "(562.0, 43.0)",
+            just: "[left top]",
+            scale: "0.75",
+            rgba: "[127 102 0 128]",
+            text: '" "',
+        }),
+        ...hiddenThug2Parts(new Set(["generic_sponsor_logo", "the_run_timer"])),
         ...panelTail(),
     );
     profile.scripts.set("create_panel_stuff", create.join("\n"));
+    // (D-113) THPS4's GoalManager_ShowGoalPoints / HideGoalPoints (goal_utilities.qb) in place of THUG2's (which grew
+    // from them but lost the cash): every caller of THUG2's - its menus, its pause's show_all_hud_items (whose last
+    // step is THPS4's exit_pause_menu rule: shown with no goal active, else hidden), the engine's goal points - shows and
+    // hides THPS4's panel. Its cash is the career's (GoalManager_GetCash -> PortedCareer_GetCash, as the converter's).
+    profile.scripts.set("GoalManager_ShowGoalPoints", THPS4_SHOW_GOAL_POINTS);
+    profile.scripts.set("GoalManager_HideGoalPoints", THPS4_HIDE_GOAL_POINTS);
+    // (D-113b) THPS4's pause (gamemenu.qb handle_start_pressed, create_pause_menu) never touched the panel - only its
+    // exit_pause_menu did (above); THUG2's create_pause_menu hides the whole HUD (hide_all_hud_items). The career's
+    // pause list (career_pause.ts) runs this after that: the panel as THPS4 left it - shown with no goal active
+    // (goal_start hid it, goal_deactivate showed it again).
+    profile.scripts.set(PAUSE_HUD, "    if ! GoalManager_HasActiveGoals {\n        GoalManager_ShowGoalPoints\n    }");
     // THPS4's balance meter colours (its do_show_balance_meter), not THUG2's theme's
     profile.scripts.set(
         "do_show_balance_meter",

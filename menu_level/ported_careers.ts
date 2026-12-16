@@ -94,7 +94,14 @@ import {
 } from "./career_tricks.ts";
 import * as compSteps from "./comp_steps.ts";
 import { countOf, replaceFirst } from "./level_select.ts";
-import { FIRST_GAP_MESSAGE, type HudProfile, hudEntry, hudScripts, picturesFolder } from "./ported_career_hud.ts";
+import {
+    FIRST_GAP_MESSAGE,
+    type HudProfile,
+    hudEntry,
+    hudScripts,
+    PAUSE_HUD,
+    picturesFolder,
+} from "./ported_career_hud.ts";
 
 export const CAREERS_FOLDER = "careers";
 export const GAME_MODES_QB = "scripts\\gamemodes\\gamemode.qb";
@@ -103,8 +110,16 @@ export const TIMED_SCORE_RUN_QB = "scripts\\game\\goals\\goal_timed_score_run.qb
 export const COMPETITION_QB = "scripts\\game\\goals\\goal_competition.qb";
 export const PANEL_STUFF_QB = "scripts\\game\\menu\\panelstuff.qb";
 export const GAP_MENU_QB = "scripts\\game\\menu\\gap_menu.qb";
-// (round FONT2) The file of each THUG2 HUD script a HUD profile has its own of that isn't in panelstuff.qb.
-const HUD_SCRIPT_FILES: Readonly<Record<string, string>> = { [FIRST_GAP_MESSAGE]: GAP_MENU_QB };
+export const GOAL_UTILITIES_QB = "scripts\\game\\goal_utilities.qb";
+// (round FONT2) The file of each THUG2 HUD script a HUD profile has its own of that isn't in panelstuff.qb (round PHYS24:
+// THPS4's GoalManager_ShowGoalPoints / HideGoalPoints - goal_utilities.qb; "" a profile script no THUG2 script hands
+// over to - PAUSE_HUD, run by the career's pause list).
+const HUD_SCRIPT_FILES: Readonly<Record<string, string>> = {
+    [FIRST_GAP_MESSAGE]: GAP_MENU_QB,
+    GoalManager_ShowGoalPoints: GOAL_UTILITIES_QB,
+    GoalManager_HideGoalPoints: GOAL_UTILITIES_QB,
+    [PAUSE_HUD]: "",
+};
 const hudScriptFile = (script: string): string => HUD_SCRIPT_FILES[script] ?? PANEL_STUFF_QB;
 // The game modes a career runs in (career-framework.md): career mode's rules (THPS4: free roam, goals from the pros)
 // or classic's (two-minute runs - THPS3, CAREER3's R3). Both have is_ported_career=1.
@@ -1684,13 +1699,17 @@ export function careersGlobal(careers: readonly Career[]): string {
 // file; the last icon of the level says "All cash cleared in this level!" as THPS4's does. ported_career_new_level_accept:
 // the Change Level of THPS4's "You have enough goal points to go to a new level." dialog (goal_new_level_unlocked): the
 // career's level list, its Back handing the goal's flow back (the goal waits for goal_new_level_unlocked_done).
-// (round C4POLISH) ported_career_goal_points_panel: THPS4's HUD for the goal points and the cash (panelstuff.qb: its cash_goal
-// sprite at (464, 28), the cash number at (546, 28) and the goal points at (562, 43), small font, scale 0.75, shown /
-// hidden by alpha), made by update_goal_points_display's career-with-money branch (addToPanelStuff) in place of THUG2's
-// roundbar. (round C4GOALUI) Two channels hide it, as in THPS4: a goal's (thps4_GoalManager_HideGoalPoints at goal_start,
-// ShowGoalPoints at goal_deactivate - `goal`, kept in the sprite's goal_hidden tag) and THUG2's HUD-wide GoalManager_Hide /
-// ShowPoints (menus, the pause, a restored HUD: plain hide / show); a plain show never shows it while a goal has it hidden -
-// THPS4's ShowPoints doesn't touch the cash panel, so the goal's text at the top right (panel_message_goal) never meets it.
+// (round C4POLISH; round PHYS24, port decisions D-113 / D-113b) ported_career_goal_points_panel: the career-with-money
+// branch of update_goal_points_display (addToPanelStuff), which THUG2's HUD-wide GoalManager_ShowPoints / HidePoints
+// call - it no longer shows or hides anything itself: THPS4's goal-points panel (cash_goal_sprite, cash_text,
+// goal_points_text) is its HUD profile's (ported_career_hud.ts: made by its create_panel_stuff, shown and hidden only by
+// THPS4's own GoalManager_ShowGoalPoints / HideGoalPoints - THPS4's ShowPoints / HidePoints never touched it). `create`
+// (the end of create_panel_stuff, where THUG2's bar is made shown) loads the cash sound and shows THPS4's panel by its
+// own rule (GoalManager_ShowGoalPoints when no goal is active): THUG2 makes the panel after the level's load script has
+// run GoalManager_ShowGoalPoints (levels.qb), where THPS4's panel was there already and so shown at the level's start.
+// `refresh` / need_text put the career's cash and goal points in the panel's numbers (whether shown or not).
+// ported_career_show_cash (the engine's, after PortedCareer_AddCash) is THPS4's GoalManager_AddCash's (THPS4.exe
+// 0x004EF880: GoalManager_ShowGoalPoints run when no goal is active).
 // THPS4's picture is the overlay's images\PanelSprites\thps4_cash_goal (ported_career_hud.ts). The cash sound
 // (Shared\Goals\Cash, which THUG2 has but loads nowhere) is loaded with it. The icons' messages are THPS4's: its small
 // font (THUG2's create_panel_message defaults to its testtitle) and its goal_message_got_money / _money2 styles.
@@ -2068,6 +2087,9 @@ script ported_career_goal_won {
 }
 script ported_career_show_cash {
     update_goal_points_display refresh
+    if ! GoalManager_HasActiveGoals {
+        GoalManager_ShowGoalPoints
+    }
 }
 script ported_career_open_by_goals {
     if PortedCareer_GetFlag flag=<flag> {
@@ -3206,88 +3228,14 @@ script ported_career_shop_skaters {
 }
 script ported_career_goal_points_panel {
     if GotParam kill {
-        if ScreenElementExists id=ported_career_cash_sprite {
-            DestroyScreenElement id=ported_career_cash_sprite
-        }
-        if ScreenElementExists id=ported_career_cash_text {
-            DestroyScreenElement id=ported_career_cash_text
-        }
-        if ScreenElementExists id=ported_career_points_text {
-            DestroyScreenElement id=ported_career_points_text
-        }
         return
     }
     if GotParam create {
-        if ScreenElementExists id=ported_career_cash_sprite {
-            return
-        }
-        LoadTexture "PanelSprites/thps4_cash_goal"
         ported_career_load_cash_sound
-        SetScreenElementLock id=root_window off
-        CreateScreenElement {
-            type=spriteelement
-            parent=root_window
-            id=ported_career_cash_sprite
-            texture=thps4_cash_goal
-            scale=1
-            just=[left top]
-            pos=(464.0, 28.0)
-            alpha=0
-            rgba=[128 128 128 128]
-            z_priority=-10
+        if ! GoalManager_HasActiveGoals {
+            GoalManager_ShowGoalPoints
         }
-        CreateScreenElement {
-            type=textelement
-            parent=root_window
-            id=ported_career_cash_text
-            font=small
-            text=" "
-            scale=0.75
-            pos=(546.0, 28.0)
-            just=[left top]
-            rgba=[51 72 105 128]
-        }
-        CreateScreenElement {
-            type=textelement
-            parent=root_window
-            id=ported_career_points_text
-            font=small
-            text=" "
-            scale=0.75
-            pos=(562.0, 43.0)
-            just=[left top]
-            rgba=[127 102 0 128]
-        }
-        need_text = 1
-    }
-    if ! ScreenElementExists id=ported_career_cash_sprite {
         return
-    }
-    if GotParam goal {
-        if GotParam hide {
-            ported_career_cash_sprite:SetTags goal_hidden=1
-        }
-        if GotParam show {
-            ported_career_cash_sprite:SetTags goal_hidden=0
-        }
-    }
-    if GotParam show {
-        ported_career_cash_sprite:GetTags
-        if GotParam goal_hidden {
-            if (<goal_hidden> = 1) {
-                RemoveParameter show
-            }
-        }
-    }
-    if GotParam show {
-        DoScreenElementMorph id=ported_career_cash_sprite alpha=1
-        DoScreenElementMorph id=ported_career_cash_text alpha=1
-        DoScreenElementMorph id=ported_career_points_text alpha=1
-    }
-    if GotParam hide {
-        DoScreenElementMorph id=ported_career_cash_sprite alpha=0
-        DoScreenElementMorph id=ported_career_cash_text alpha=0
-        DoScreenElementMorph id=ported_career_points_text alpha=0
     }
     if GotParam need_text {
         ported_career_goal_points_texts
@@ -3297,12 +3245,15 @@ script ported_career_goal_points_panel {
     }
 }
 script ported_career_goal_points_texts {
+    if ! ScreenElementExists id=cash_text {
+        return
+    }
     PortedCareer_GetCash
     GoalManager_GetNumberOfGoalPoints total
     FormatText TextName=cash_text "%i" i=<cash>
     FormatText TextName=points_text "%i" i=<goal_points>
-    SetScreenElementProps id=ported_career_cash_text text=<cash_text>
-    SetScreenElementProps id=ported_career_points_text text=<points_text>
+    SetScreenElementProps id=cash_text text=<cash_text>
+    SetScreenElementProps id=goal_points_text text=<points_text>
 }
 script ported_career_cash_icon {
     if PortedCareer_GetFlag flag=<flag> {
@@ -4108,6 +4059,11 @@ export function addToPanelStuff(text: string, careers: readonly Career[]): strin
 export const gapMenuChanged = (careers: readonly Career[]): boolean => hudScriptsIn(careers, GAP_MENU_QB).length > 0;
 export const addToGapMenu = (text: string, careers: readonly Career[]): string =>
     addHudHeads(text, careers, GAP_MENU_QB);
+// (round PHYS24) goal_utilities.qb with the heads of the profiles' scripts in it (THPS4's goal-points panel).
+export const goalUtilitiesChanged = (careers: readonly Career[]): boolean =>
+    hudScriptsIn(careers, GOAL_UTILITIES_QB).length > 0;
+export const addToGoalUtilities = (text: string, careers: readonly Career[]): string =>
+    addHudHeads(text, careers, GOAL_UTILITIES_QB);
 
 // A ported career's level changes (gamemenu_levelselect.qb). THUG2's level select is never opened in a ported career:
 // launch_level_select_menu - every way to it in a level, the pause menu's CHANGE LEVEL (the end of a classic run's

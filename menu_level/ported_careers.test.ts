@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
-import type { HudProfile } from "./ported_career_hud.ts";
+import { type HudProfile, PAUSE_HUD } from "./ported_career_hud.ts";
 import {
     addCareerPauseExitMusic,
     addCareerPauseItems,
@@ -19,6 +19,7 @@ import {
     addToFrontEnd,
     addToGameModes,
     addToGapMenu,
+    addToGoalUtilities,
     addToLevelSelect,
     addToLevels,
     addToPanelStuff,
@@ -30,6 +31,7 @@ import {
     DECK_REFUSED_SCRIPT,
     foreignBindings,
     gapMenuChanged,
+    goalUtilitiesChanged,
     mainMenuQuitReturn,
     PAUSE_EXIT_MUSIC_SCRIPT,
     perSkaterNs,
@@ -768,11 +770,25 @@ test("cash: the career's goal_cash, the goal points bar shown for it", () => {
     );
     assert.match(text, /pos = \(0\.0, 80\.0\)/); // (THUG2's story career: as it was)
     const panel = addToLevels(LEVELS, [cash]);
-    assert.match(panel, /texture=thps4_cash_goal\n/);
-    assert.match(panel, /pos=\(464\.0, 28\.0\)/);
-    assert.match(panel, /pos=\(546\.0, 28\.0\)/);
-    assert.match(panel, /pos=\(562\.0, 43\.0\)/);
+    // (round PHYS24, D-113: the panel's elements are the THPS4 HUD profile's, under THPS4's ids; the branch THUG2's
+    // HUD-wide show / hide reach makes nothing - it loads the cash sound, puts the numbers in, and when the panel is made
+    // shows it by THPS4's rule)
+    const branch = /script ported_career_goal_points_panel \{\n([\s\S]*?)\n\}\n/.exec(panel)![1]!;
+    assert.doesNotMatch(branch, /CreateScreenElement|DoScreenElementMorph/);
+    assert.match(
+        branch,
+        /GotParam create \{\n {8}ported_career_load_cash_sound\n {8}if ! GoalManager_HasActiveGoals \{\n {12}GoalManager_ShowGoalPoints\n {8}\}\n {8}return/,
+    );
+    assert.match(
+        panel,
+        /SetScreenElementProps id=cash_text text=<cash_text>\n {4}SetScreenElementProps id=goal_points_text/,
+    );
     assert.match(panel, /LoadSound "Shared\\\\Goals\\\\Cash" FLAG_PERM NOREVERB/);
+    // (THPS4's GoalManager_AddCash: the panel shown when no goal is active)
+    assert.match(
+        panel,
+        /script ported_career_show_cash \{\n {4}update_goal_points_display refresh\n {4}if ! GoalManager_HasActiveGoals \{\n {8}GoalManager_ShowGoalPoints\n/,
+    );
     assert.match(panel, /font_face=small/);
     assert.throws(() => addToPanelStuff("script other {\n}\n", [cash]));
 });
@@ -944,6 +960,40 @@ test("addHud: a career of a game with a HUD profile gets its hud entry, its scri
         "script create_panel_stuff {\n    if PortedCareer_HudScript name=create_panel_stuff {\n        <hud_script> <...>\n        return\n    }\n    CreateScreenElement {\n    }\n}\n",
     );
     assert.throws(() => addToPanelStuff("script other {\n}\n", [career]));
+});
+
+test("addHud: THPS4's goal-points scripts go to goal_utilities.qb, the pause's has no head (PHYS24, D-113)", () => {
+    const profile: HudProfile = {
+        game: "THPS4",
+        pictures: new Map(),
+        fonts: new Map(),
+        scripts: new Map([
+            ["create_panel_stuff", "    printf 'made'"],
+            ["GoalManager_ShowGoalPoints", "    printf 'show'"],
+            ["GoalManager_HideGoalPoints", "    printf 'hide'"],
+            [PAUSE_HUD, "    printf 'pause'"],
+        ]),
+        entry: "{game=THPS4}",
+    };
+    const career: Career = { ...CAREER, id: "thps4b", game: "THPS4" };
+    addHud([career], () => profile);
+    assert.equal(goalUtilitiesChanged([career]), true);
+    assert.equal(goalUtilitiesChanged([{ ...CAREER }]), false);
+    const utilities = "script GoalManager_HideGoalPoints {\n}\nscript GoalManager_ShowGoalPoints {\n}\n";
+    const headed = addToGoalUtilities(utilities, [career]);
+    assert.match(
+        headed,
+        /script GoalManager_HideGoalPoints \{\n {4}if PortedCareer_HudScript name=GoalManager_HideGoalPoints/,
+    );
+    assert.match(
+        headed,
+        /script GoalManager_ShowGoalPoints \{\n {4}if PortedCareer_HudScript name=GoalManager_ShowGoalPoints/,
+    );
+    // (panelstuff.qb: only create_panel_stuff - no head for the pause's script, which no THUG2 script is)
+    const panel = addToPanelStuff("script create_panel_stuff {\n}\n", [career]);
+    assert.doesNotMatch(panel, new RegExp(PAUSE_HUD));
+    assert.match(careersGlobal([career]), new RegExp(`${PAUSE_HUD}=ported_career_hud_thps4_${PAUSE_HUD}`));
+    assert.throws(() => addToGoalUtilities("script other {\n}\n", [career]));
 });
 
 test("addHud: a profile's first-gap message goes to gap_menu.qb, not panelstuff.qb (FONT2)", () => {

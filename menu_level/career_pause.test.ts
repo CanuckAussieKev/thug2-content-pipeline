@@ -116,3 +116,10 @@ test("EDIT TRICKS mid-run: THPS3's item edits, asked of the career", () => {
     assert.ok(out.indexOf("script ported_career_edits_mid_run") < out.indexOf("__register_checksums__"));
     assert.equal(addEditTricksMidRun("script x {\n}\n", false), "script x {\n}\n");
 });
+
+test("the builder gives the HUD what the career's game's pause left of it (PHYS24, D-113b)", () => {
+    assert.match(
+        pauseScripts(),
+        /pause \{\n {8}if PortedCareer_HudScript name=ported_career_pause_hud \{\n {12}<hud_script>\n {8}\}\n {8}items = /,
+    );
+});
