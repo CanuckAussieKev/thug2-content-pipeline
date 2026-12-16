@@ -85,6 +85,7 @@ import * as careerSkin from "./career_skin.ts";
 import { addDemoMenu } from "./demo_menu.ts"; // (the pause menu's DEMOS: the game's src/devtools/demo.h)
 import * as frontendArt from "./frontend_art.ts"; // (the new front end's text-free versions of them)
 import * as frontendLevels from "./frontend_levels.ts"; // (the game's new front end: frontend\levels.json)
+import * as homeFrontEnd from "./home_front_end.ts"; // (round FEHOME: THUG2's front end in THPS4's skate shop)
 import { contentsChangedKeyboard, partyModKeyboard, partyModScripts, qwertyKeyboard } from "./keyboard_qwerty.ts"; // (the on-screen keyboard's QWERTY layout)
 import * as levelMap from "./level_map.ts"; // (maps of the levels with no place, in place of the globe)
 import * as levelSelect from "./level_select.ts"; // (the level select's sections, stars and signs)
@@ -1221,12 +1222,38 @@ async function main(): Promise<number> {
             }
             print(`scenic art: ${placeholderLoads.length} levels on the placeholder picture`);
         }
+        // (round FEHOME) THUG2's front end at home in THPS4's skate shop when it's converted (home_front_end.ts)
+        const homeEntry = portedLevels
+            .loadManifest(game)
+            ?.levels.find((e) => e.level.toLowerCase() === homeFrontEnd.HOME_LEVEL);
+        const homeMissing =
+            homeEntry === undefined
+                ? [`no converted ${homeFrontEnd.HOME_LEVEL}`]
+                : homeFrontEnd.missingFromLevel(
+                      path.join(game, homeEntry.staging ?? "", "levels", homeFrontEnd.HOME_LEVEL),
+                  );
+        const home = homeMissing.length === 0;
         const overlayLevels = (text: string): string => {
             text = addSkateshopLevel(text);
             text = ported ? portedLevels.addToLevels(text, ported) : text;
             text = portedCareers.addToLevels(text, careers);
+            if (home) text = homeFrontEnd.addHomeFrontEnd(text).text;
             return loadingArt ? loadingArtGames.applyLoadingScreens(text, loadingArt.art) : text;
         };
+        const overlayLoadingScreens = (text: string): string =>
+            home ? homeFrontEnd.addHomeLoadingScreens(text).text : text;
+        if (home) {
+            const levelsNow = portedCareers.addToLevels(
+                ported ? portedLevels.addToLevels(addSkateshopLevel(levels), ported) : addSkateshopLevel(levels),
+                careers,
+            );
+            for (const line of homeFrontEnd.addHomeFrontEnd(levelsNow).lines) print(`home front end: ${line}`);
+            const loading = homeFrontEnd.addHomeLoadingScreens(
+                decompile(prxFile(qbScripts, homeFrontEnd.LOADING_SCREENS_QB), "loading_screens.qb"),
+            );
+            for (const line of loading.lines) print(`home front end: ${line}`);
+            write(loading.text, homeFrontEnd.LOADING_SCREENS_QB);
+        } else print(`home front end: not made (${homeMissing.join(", ")}) - THUG2's main-menu level kept`);
         let levelsWithShop = overlayLevels(levels);
         // Every level's loading screen is its level select picture (loading_select.ts): images\loadscrn_sel_<load>__<original>
         // .img.xbx, named in its loading_screen ([features] level_select_loading_screens=0: the game loads the original).
@@ -1606,6 +1633,7 @@ async function main(): Promise<number> {
                     tool,
                     new Map([
                         ["scripts\\game\\levels.qb", overlayLevels],
+                        [homeFrontEnd.LOADING_SCREENS_QB, overlayLoadingScreens],
                         [portedCareers.GAME_MODES_QB, overlayGameModes],
                         [portedCareers.CLASSIC_MENU_QB, overlayClassicMenu],
                         [portedCareers.TIMED_SCORE_RUN_QB, overlayTimedScoreRun],
