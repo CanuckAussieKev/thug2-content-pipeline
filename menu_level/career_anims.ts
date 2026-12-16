@@ -276,7 +276,6 @@ export const SKATER_RIGS: Readonly<
             install: "thps3" | "thps4";
             animSet: string;
             rig: (install: string, thug2: string) => SkaterRig;
-            shopIdle?: string; // (round T3CAS6) its skate shop's skater script (career_tricks.ts CareerRig)
             // (round SKATERUI2) the scripts its engine's skater members ran, by member (career_tricks.ts CareerRig)
             memberScripts?: Readonly<Record<string, string>>;
             // (round T3PARTICLES) the skater particles its engine made itself (EngineParticles)
@@ -291,7 +290,6 @@ export const SKATER_RIGS: Readonly<
         install: "thps3",
         animSet: thps3Skater.ANIM_SET,
         rig: thps3Skater.rig,
-        shopIdle: "SkateShopDummyAI",
         engineParticles: {
             members: {
                 SparksOn: "CareerSparksOn",

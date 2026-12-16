@@ -27,6 +27,7 @@ import {
     scriptDataGlobals,
     shortTriggers,
     skaterLayerScripts,
+    splitSkaterInit,
     THUG2_TRIGGERS,
     triggerGlobals,
     withKeyedRepeats,
@@ -504,4 +505,55 @@ test("a skater file's script a converted level defines is the layer's, not left 
         [...levelOwnScripts(files, levels)].sort((a, b) => a - b),
         [checksum("SK3_KillSkater"), checksum("Zoo_Lion_Walk")].sort((a, b) => a - b),
     );
+});
+
+test("splitSkaterInit (round SHOPCAM): a shop skater script's first SkaterInit a script of its own, the rest its idle", () => {
+    const name = (n: string): Buffer => {
+        const b = Buffer.alloc(5);
+        b[0] = 0x16;
+        b.writeUInt32LE(checksum(n) >>> 0, 1);
+        return b;
+    };
+    const nl = Buffer.from([0x01]);
+    const code = Buffer.concat([
+        Buffer.from([0x23]),
+        name("SkateshopAI"),
+        nl,
+        name("SkaterInit"),
+        name("NoEndRun"),
+        name("ReturnControl"),
+        nl,
+        name("BlinkEyes"),
+        nl,
+        Buffer.from([0x24]),
+    ]);
+    const split = splitSkaterInit(code, checksum("thps4_set_front_end_skater_init"));
+    assert.ok(split);
+    assert.deepEqual(
+        split.init,
+        Buffer.concat([
+            Buffer.from([0x23]),
+            name("thps4_set_front_end_skater_init"),
+            nl,
+            name("SkaterInit"),
+            name("NoEndRun"),
+            name("ReturnControl"),
+            nl,
+            Buffer.from([0x24]),
+        ]),
+    );
+    assert.deepEqual(
+        split.idle,
+        Buffer.concat([Buffer.from([0x23]), name("SkateshopAI"), nl, name("BlinkEyes"), nl, Buffer.from([0x24])]),
+    );
+    // a script that doesn't begin with one (THPS3's SkateShopDummyAI): none
+    const plain = Buffer.concat([
+        Buffer.from([0x23]),
+        name("SkateShopDummyAI"),
+        nl,
+        name("BlinkEyes"),
+        nl,
+        Buffer.from([0x24]),
+    ]);
+    assert.equal(splitSkaterInit(plain, checksum("x")), undefined);
 });

@@ -321,7 +321,8 @@ export interface LevelSelectTv {
 export const THPS3_TV_IDLE = "ss_go_TV_THPScreen";
 export const THPS3_LEVEL_ELEMENT = "cassettemenuelement";
 export function levelSelectTvs(game: string, scripts: string): LevelSelectTv[] {
-    if (game.toUpperCase() !== "THPS3" || !fs.existsSync(scripts)) return [];
+    if (game.toUpperCase() !== "THPS3") return levelSelectSigns(scripts).tvs;
+    if (!fs.existsSync(scripts)) return [];
     const file = findCaseless(scripts, THPS3_MENU_QB);
     if (file === null) return [];
     const { toks, names } = fileTokens(fs.readFileSync(file), false);
@@ -337,6 +338,82 @@ export function levelSelectTvs(game: string, scripts: string): LevelSelectTv[] {
         out.push({ level, tv, tvLocked, ...(model === undefined ? {} : { model }) });
     }
     return out;
+}
+
+// (round SHOPCAM) A level select that shows the focused level's picture as an object of its front-end level, by its
+// scripts: a statement removing every object of a prefix (`kill prefix="<p>"`) followed by one making the object a level's
+// entry names (`create name=<key>` - <key> a parameter: the focused entry's), and, in the same script, the prefix removed
+// then one object made by its name (`create name=<object>`: the locked level's). Each level's picture is the value under
+// <key> of the structures naming its load script (`level=<load script>`). THPS4's gamemenu.qb level_select_menu_focus
+// (`if LevelIs load_skateshop`): Cab_sign_ removed, the entry's taxi_id made - its level_select_menu_level_info rows
+// `{... level=load_sch taxi_id=Cab_sign_1_College}` -, a locked level Cab_sign_11_Locked: the taxi's roof sign the
+// level select's camera (SS_LevelSelect) looks at. Its own commands (Kill / Create) show and hide them; none found: [].
+export interface LevelSelectSigns {
+    tvs: LevelSelectTv[];
+    hide: string;
+    show: string;
+}
+export function levelSelectSigns(scripts: string): LevelSelectSigns {
+    const none: LevelSelectSigns = { tvs: [], hide: "Kill", show: "Create" };
+    if (!scripts || !fs.existsSync(scripts)) return none;
+    const KILL = qb.checksum("kill");
+    const CREATE = qb.checksum("create");
+    const PREFIX = qb.checksum("prefix");
+    const NAME = qb.checksum("name");
+    const files = fs
+        .readdirSync(scripts)
+        .filter((f) => f.toLowerCase().endsWith(".qb"))
+        .sort()
+        .map((f) => fileTokens(fs.readFileSync(`${scripts}/${f}`), true));
+    // (a statement: its tokens between line ends)
+    const lines = (toks: readonly Tok[]): Tok[][] => {
+        const out: Tok[][] = [[]];
+        for (const x of toks) {
+            if (x.t === 0x01 || x.t === 0x02) out.push([]);
+            else out.at(-1)!.push(x);
+        }
+        return out.filter((l) => l.length);
+    };
+    const keyed = (l: readonly Tok[], command: number, key: number): number | undefined =>
+        l[0]?.t === 0x16 && u32(l[0].p) === command && l[1]?.t === 0x16 && u32(l[1].p) === key && l[2]?.t === 0x07
+            ? 3
+            : undefined;
+    let key: number | undefined;
+    let locked: number | undefined;
+    for (const { toks } of files) {
+        const ls = lines(toks);
+        for (let i = 0; i + 1 < ls.length; i++) {
+            if (keyed(ls[i]!, KILL, PREFIX) === undefined) continue;
+            const v = ls[i]![3];
+            if (v?.t !== 0x1b && v?.t !== 0x1c) continue;
+            const at = keyed(ls[i + 1]!, CREATE, NAME);
+            if (at === undefined) continue;
+            const made = ls[i + 1]!.slice(at);
+            if (made[0]?.t === 0x2d && made[1]?.t === 0x16 && made.length === 2) key ??= u32(made[1].p);
+            else if (made[0]?.t === 0x16 && made.length === 1 && key !== undefined) locked ??= u32(made[0].p);
+        }
+        if (key !== undefined && locked !== undefined) break;
+    }
+    if (key === undefined || locked === undefined) return none;
+    const level = qb.checksum("level");
+    const byLevel = new Map<string, LevelSelectTv>();
+    for (const { toks, names } of files) {
+        toks.forEach((x, i) => {
+            if (x.t !== 0x16 || u32(x.p) !== key || toks[i + 1]?.t !== 0x07 || toks[i + 2]?.t !== 0x16) return;
+            const s = structAround(toks, i);
+            const load = s?.entries.find(([k]) => k === level)?.[1];
+            const tv = s?.entries.find(([k]) => k === key)?.[1];
+            const loadName = nameOf(load, names);
+            const tvName = nameOf(tv, names);
+            if (loadName === undefined || tvName === undefined || byLevel.has(loadName.toLowerCase())) return;
+            byLevel.set(loadName.toLowerCase(), {
+                level: loadName,
+                tv: tvName,
+                tvLocked: nameOf(new Name(locked), names) ?? `0x${locked.toString(16)}`,
+            });
+        });
+    }
+    return { ...none, tvs: [...byLevel.values()] };
 }
 
 // (round CASSETTE) THPS3's level select flies its cassettes (each element's ModelName) out of the shop's TV and back:

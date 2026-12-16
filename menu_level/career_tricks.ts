@@ -149,7 +149,7 @@ export interface LayerMessages {
 export interface CareerRig {
     animSet: string;
     rig: SkaterRig;
-    shopIdle?: string; // (round T3CAS6) its skate shop's skater script (SKATER_RIGS)
+    shopIdle?: string; // (round T3CAS6) its skate shop's skater script (round SHOPCAM: ported_careers.ts shopSkaterScript)
     // (round SKATERUI2) the scripts its game's engine ran for a skater member (SKATER_RIGS: THPS4's SparksOn -> sparks_on)
     memberScripts?: Readonly<Record<string, string>>;
     // (round T3PARTICLES) the skater particles its game's engine made itself (SKATER_RIGS: THPS3's)
@@ -210,7 +210,8 @@ export const CAS_SKATER_IDLE = "cas_skater_idle";
 // (round T3CAS7) and the skate shop's (SkateshopAI's idle after its placement, made a script of its own by
 // ported_careers.ts addShopSkaterScripts: the skater select's skater, the shop's) - the same script under it; and THUG2's
 // front end's skater init (SkateshopAI's and CasAI's `SkaterInit ... ReturnControl`, a script of its own): while such a
-// career runs, none - the source game's shop skater was given no SkaterInit (THPS3 mainmenu.qb reset_skateshop_skater:
+// career runs, its shop skater script's own (round SHOPCAM: splitSkaterInit - THPS4's SkateshopAI begins with one), or
+// none when that script has none - THPS3's shop skater was given no SkaterInit (mainmenu.qb reset_skateshop_skater:
 // MakeSkaterGoto SkateShopDummyAI), and its game's SkaterInit, the layer's, takes the skater (THPS3's ends in Idle and
 // Goto OnGroundAI - the skater select's skater pushed along on the floor)
 export const SHOP_SKATER_IDLE = "shop_skater_idle";
@@ -227,6 +228,39 @@ export const FRONT_END_SKATER_BOARD_OFF = "front_end_skater_board_off";
 // runs, the source game's own script of the name if its game had one (THPS4's skateshop.qb has), else none - THPS3's
 // skater select played no line on choosing (promenu.qb: PlayChooseSkaterSound on moving between pros, go_back on choose)
 export const SHOP_SKATER_GO = "SkateshopGO";
+
+// (round SHOPCAM) The source game's shop skater script split as THUG2's own is (ported_careers.ts addShopSkaterScripts:
+// SkateshopAI's first statement, `SkaterInit ... ReturnControl`, a call of front_end_skater_init; its physics paused
+// after it; its idle a script of its own): a script whose first statement is a SkaterInit (THPS4's SkateshopAI -
+// `SkaterInit NoEndRun ReturnControl NoAnims`, which unpauses the skater's physics) gives that statement, as a script
+// of its own named `initName`, to front_end_skater_init, and the rest to the idle. Its statements keep their order; THUG2's
+// pause comes between them, where THUG2's SkateshopAI has it - run whole after that pause, its SkaterInit set the skater's
+// physics going again and the skater rolled round the shop. A script without one (THPS3's SkateShopDummyAI): undefined.
+// `code` is a compiled script (0x23, its name, its statements, 0x24); THUG2's random weights.
+export function splitSkaterInit(code: Buffer, initName: number): { idle: Buffer; init: Buffer } | undefined {
+    const toks = [...qb.tokens(code, true)];
+    if (toks[0]?.[1] !== 0x23 || toks[1]?.[1] !== 0x16) return undefined;
+    let first = 2;
+    while (toks[first] !== undefined && (toks[first]![1] === 0x01 || toks[first]![1] === 0x02)) first++;
+    const head = toks[first];
+    if (head?.[1] !== 0x16 || head[2].readUInt32LE(0) !== qb.checksum("SkaterInit")) return undefined;
+    let end = first;
+    while (toks[end] !== undefined && toks[end]![1] !== 0x01 && toks[end]![1] !== 0x02 && toks[end]![1] !== 0x24) end++;
+    const close = toks.findIndex(([, t]) => t === 0x24);
+    if (toks[end] === undefined || close < 0) return undefined;
+    const from = head[0];
+    const to = toks[end]![1] === 0x24 ? toks[end]![0] : (toks[end + 1]?.[0] ?? toks[end]![0]); // (with its line's end)
+    const name = Buffer.alloc(4);
+    name.writeUInt32LE(initName >>> 0);
+    const init = Buffer.concat([
+        Buffer.from([0x23, 0x16]),
+        name,
+        code.subarray(toks[2]![0], from), // (the line ends before it)
+        code.subarray(from, to),
+        code.subarray(toks[close]![0]), // (the script's end)
+    ]);
+    return { idle: Buffer.concat([code.subarray(0, from), code.subarray(to)]), init };
+}
 
 const isStruct = (v: QbValue | undefined): v is Struct => v instanceof Struct;
 const params = (s: Struct): Struct | undefined => {
@@ -1117,7 +1151,16 @@ export function buildTrickSet(
     // by ProfileEquals) brought as the layer's are, and installed as THUG2's cas_skater_idle while the career runs - the
     // career's Create-a-Skater skater idles as its game's shop skater did
     const shopIdle = career?.shopIdle === undefined ? undefined : qb.checksum(career.shopIdle);
-    if (shopIdle !== undefined && scripts.has(shopIdle)) roots.add(shopIdle);
+    if (shopIdle !== undefined && scripts.has(shopIdle)) {
+        roots.add(shopIdle);
+        // (round SHOPCAM: one THUG2 has a script of the name of - THPS4's SkateshopAI - brought under the layer's name
+        // as SHOP_SKATER_GO's is below; THUG2's of the name ran in its place)
+        if (t2.scripts.has(shopIdle) && !defined.has(shopIdle)) {
+            const name = `${id}_set_${nameText(shopIdle, names)}`;
+            names.set(qb.checksum(name), name);
+            defined.set(shopIdle, qb.checksum(name));
+        }
+    }
     // (round T3CAS8: its skater select's reaction on choosing - SHOP_SKATER_GO - its game's own when it had one, brought
     // and installed as the layer's are)
     const shopGo = qb.checksum(SHOP_SKATER_GO);
@@ -1295,6 +1338,21 @@ export function buildTrickSet(
         leftOut = [...tr.leftOut].sort((a, b) => b[1] - a[1]);
         translatedOut = out;
     }
+    // (round SHOPCAM) the shop skater script's own SkaterInit, its first statement, front_end_skater_init's
+    // (splitSkaterInit); none: front_end_skater_init does nothing (noInit)
+    const ownInit = `${id}_set_shop_skater_init`;
+    let initOwn = false;
+    if (shopRuns && shopIdle !== undefined) {
+        const key = defined.get(shopIdle) ?? shopIdle;
+        const code = translatedOut.get(key);
+        const split = code === undefined ? undefined : splitSkaterInit(code, qb.checksum(ownInit));
+        if (split !== undefined) {
+            names.set(qb.checksum(ownInit), ownInit);
+            translatedOut.set(key, split.idle);
+            translatedOut.set(qb.checksum(ownInit), split.init);
+            initOwn = true;
+        }
+    }
 
     // (round T4SKIN) the source game's data globals the brought scripts read that THUG2 has none of: with the set, closed
     // over the globals they name - a name only the source game defines resolves to nothing otherwise. THPS4's grinds
@@ -1390,7 +1448,7 @@ export function buildTrickSet(
     // (round CAREERSKATER) the layer's install: each of THUG2's names its translated script
     const installs = rideEnd.installs;
     if (shopRuns) {
-        installs.push([qb.checksum(FRONT_END_SKATER_INIT), qb.checksum(noInit)]);
+        installs.push([qb.checksum(FRONT_END_SKATER_INIT), qb.checksum(initOwn ? ownInit : noInit)]);
         installs.push([qb.checksum(FRONT_END_SKATER_BOARD_OFF), qb.checksum(noInit)]);
     }
     if (shopGoNone) installs.push([shopGo, qb.checksum(noInit)]);
@@ -1444,11 +1502,13 @@ export function buildTrickSet(
             },
             anims: animCounts,
             modeStarts: {
+                // (round SHOPCAM: under the layer's name, or the set's own - the shop skater script, run by name)
                 brought: [...modeStarts, ...skaterStarts].filter((n) =>
-                    translatedOut.has(layer.get(qb.checksum(n)) ?? qb.checksum(n)),
+                    translatedOut.has(layer.get(qb.checksum(n)) ?? defined.get(qb.checksum(n)) ?? qb.checksum(n)),
                 ),
                 notBrought: [...modeStarts, ...skaterStarts].filter(
-                    (n) => !translatedOut.has(layer.get(qb.checksum(n)) ?? qb.checksum(n)),
+                    (n) =>
+                        !translatedOut.has(layer.get(qb.checksum(n)) ?? defined.get(qb.checksum(n)) ?? qb.checksum(n)),
                 ),
             },
             engineParticles: (() => {

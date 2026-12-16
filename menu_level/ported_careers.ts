@@ -36,6 +36,7 @@ import {
     addCasPlaceHook,
     addSelectLogoHook,
     addShopPlaceHooks,
+    calledPlace,
     casAnimScripts,
     type FrontEndExtras,
     type FrontEndLayer,
@@ -50,10 +51,12 @@ import {
     asksSkater,
     careerFrontEndLevel,
     careerMenuRows,
+    FRONT_END_STARTS,
     frontEndScreens,
     type LevelSelectModels,
     type LevelSelectTv,
     levelSelectModels,
+    levelSelectSigns,
     levelSelectTvs,
     RUNS as MENU_RUNS,
     type MenuRow,
@@ -748,7 +751,9 @@ export function addMoves(
                     : {
                           animSet: rigOf.animSet,
                           rig: rigOf.rig(install, game),
-                          ...(rigOf.shopIdle === undefined ? {} : { shopIdle: rigOf.shopIdle }),
+                          ...((shop) => (shop === undefined ? {} : { shopIdle: shop }))(
+                              shopSkaterScript(career.game, scripts),
+                          ),
                           ...(rigOf.memberScripts === undefined ? {} : { memberScripts: rigOf.memberScripts }),
                           ...(rigOf.engineParticles === undefined ? {} : { engineParticles: rigOf.engineParticles }),
                       };
@@ -899,17 +904,36 @@ function levelModelsText(career: Career): string {
 const careerLevelTv = new WeakMap<Career, Map<string, LevelSelectTv>>();
 const sourceWeights = (game: string): boolean => qb.RANDOM_WEIGHTS[game.toLowerCase() as qb.QbGame] ?? false;
 
+// (round SHOPCAM) Its game's shop skater script - what stood its skater in its front-end level: the script its career
+// menu's screen sends the first player's skater to (THPS4's create_ss_menu: MakeSkaterGoto SkateshopAI - each pro's own
+// idles), else the one its front end's start does (FRONT_END_STARTS; THPS3's start_main_menu > reset_skateshop_skater:
+// MakeSkaterGoto skater=0 SkateShopDummyAI). Undefined for a game with neither. It runs as THUG2's shop and
+// Create-a-Skater skater idles (career_tricks.ts SHOP_SKATER_IDLE). Was a hand entry for THPS3 alone (SKATER_RIGS
+// shopIdle): THPS4's skater stood in THUG2's idle, Ped_M_Idle1.
+export function shopSkaterScript(game: string, scripts: string): string | undefined {
+    const screens = frontEndScreens(game, careerMenuRows(game, scripts) ?? [], scripts);
+    if (screens === undefined) return undefined;
+    const source = readSourceScripts(scripts, sourceWeights(game));
+    const menu = screens.screens.get("menu");
+    const start = FRONT_END_STARTS[game.toUpperCase()]?.script;
+    const gotoOf = (s: string | undefined): string | undefined =>
+        s === undefined ? undefined : calledPlace(source, qb.checksum(s), new Set()).goto;
+    return gotoOf(menu) ?? gotoOf(start);
+}
+
 // (round CAREERFE2) The scripts of its game its front end's screens send the skater to (career_front_end.ts
-// frontEndGotos: THPS3's MoveToCounter, Player1MoveBack) and its shop skater script (SKATER_RIGS shopIdle: THPS3's
-// SkateShopDummyAI) - brought with the career's skater scripts, as its menu's mode starts are.
+// frontEndGotos: THPS3's MoveToCounter, Player1MoveBack) and its shop skater script (shopSkaterScript: THPS3's
+// SkateShopDummyAI, THPS4's SkateshopAI) - brought with the career's skater scripts, as its menu's mode starts are.
 function frontEndSkaterScripts(game: string, scripts: string): string[] {
     const screens = frontEndScreens(game, careerMenuRows(game, scripts) ?? [], scripts);
     if (screens === undefined) return [];
     const source = readSourceScripts(scripts, sourceWeights(game));
-    const shop = SKATER_RIGS[game.toUpperCase()]?.shopIdle;
+    const shop = shopSkaterScript(game, scripts);
     return [
-        ...frontEndGotos(source, [...screens.screens.values(), ...screens.backs.values()]),
-        ...(shop === undefined ? [] : [shop]),
+        ...new Set([
+            ...frontEndGotos(source, [...screens.screens.values(), ...screens.backs.values()]),
+            ...(shop === undefined ? [] : [shop]),
+        ]),
     ];
 }
 
@@ -930,6 +954,7 @@ function frontEndExtras(
     // (round CAREERFE2's game run; SetRollingFriction 10000 doesn't hold it). It runs as the shop skater's idle
     // (career_tricks.ts shop_skater_idle) - a question for the user.)
     const tvs = levelSelectTvs(career.game, scripts);
+    const signs = levelSelectSigns(scripts);
     const byLevel = new Map<string, LevelSelectTv>();
     for (const tv of tvs) {
         const entry = manifest.find(
@@ -951,9 +976,17 @@ function frontEndExtras(
     return {
         backs,
         brought,
+        ...((shop) => (shop === undefined ? {} : { shop }))(shopSkaterScript(career.game, scripts)),
         ...(start.length ? { start } : {}),
+        // (round SHOPCAM: a level select showing its levels' pictures as objects its scripts make and remove -
+        // career_menu.ts levelSelectSigns, THPS4's taxi signs - with its own commands; THPS3's TV with its idle picture)
         ...(tvs.length
-            ? { tvs: { shown: [...new Set(tvs.flatMap((t) => [t.tv, t.tvLocked]))], idle: THPS3_TV_IDLE } }
+            ? {
+                  tvs: {
+                      shown: [...new Set(tvs.flatMap((t) => [t.tv, t.tvLocked]))],
+                      ...(signs.tvs.length ? { hide: signs.hide, show: signs.show } : { idle: THPS3_TV_IDLE }),
+                  },
+              }
             : {}),
         ...(anims.length ? { casAnims: anims } : {}),
     };

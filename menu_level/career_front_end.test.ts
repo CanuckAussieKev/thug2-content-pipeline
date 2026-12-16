@@ -359,3 +359,51 @@ test("addSelectLogoHook (port decision D-97): THUG2's logo sprite on its skater 
     const layer = frontEndLayer("t3", thps3Like(), new Map([["menu", "Menu"]]), "Menu");
     assert.match(layer.ns, /\n {4}front_end_select_logo=t3_front_end_none\n/);
 });
+
+test("screenPlace (round SHOPCAM): its literal Kill / Create kept in order, none under a switch's case", () => {
+    const src = source(
+        {
+            create_ss_menu: [
+                "PlaySkaterCamAnim name=SS_SkaterChoosing play_hold",
+                "kill name=SSO_Fence05",
+                "create name=SSO_Fence02",
+            ],
+            practice: ["kill name=TRG_SS_PedPro", "SWITCH", "kill name=TRG_SS_PedProTony", "ENDSWITCH"],
+        },
+        [],
+    );
+    // (a switch and its end: tokens 0x3c / 0x3d)
+    const practice = src.lines.get(qb.checksum("practice"))!;
+    practice[1] = [[0x3c, Buffer.alloc(0)]];
+    practice[3] = [[0x3d, Buffer.alloc(0)]];
+    assert.deepEqual(screenPlace(src.lines.get(qb.checksum("create_ss_menu")), src.names).shows, [
+        "Kill name=SSO_Fence05",
+        "Create name=SSO_Fence02",
+    ]);
+    assert.deepEqual(screenPlace(practice, src.names).shows, ["Kill name=TRG_SS_PedPro"]);
+});
+
+test("frontEndLayer (round SHOPCAM): a skater select its game gave no place has its menu's (OPENED_FROM)", () => {
+    const src = source({ menu_script: ["PlaySkaterCamAnim name=Cam_Menu play_hold"] }, []);
+    const layer = frontEndLayer("thps3", src, new Map([["menu", "menu_script"]]), "cas_main");
+    assert.match(
+        layer.ns,
+        /if ChecksumEquals a=<screen> b=skater \{\n {8}KillSkaterCamAnim all\n {8}PlaySkaterCamAnim name=Cam_Menu play_hold\n {4}\}/,
+    );
+    assert.match(layer.ns, /b=selectSkater \{\n {12}clip = Cam_Menu/);
+    // its own place kept when it has one
+    const own = source(
+        { menu_script: ["PlaySkaterCamAnim name=Cam_Menu play_hold"], select: ["PlaySkaterCamAnim name=Cam_Select"] },
+        [],
+    );
+    const layer2 = frontEndLayer(
+        "thps4",
+        own,
+        new Map([
+            ["menu", "menu_script"],
+            ["skater", "select"],
+        ]),
+        "cas_main",
+    );
+    assert.match(layer2.ns, /b=skater \{\n {8}KillSkaterCamAnim all\n {8}PlaySkaterCamAnim name=Cam_Select\n/);
+});

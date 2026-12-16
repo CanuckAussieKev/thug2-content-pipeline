@@ -1,11 +1,16 @@
 // A ported career's own menu rows (career_menu.ts, round T3CAS4).
 
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { test } from "node:test";
+import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import {
     ASKS_SKATER,
     appearanceScript,
     asksSkater,
+    levelSelectSigns,
     type MenuRow,
     menuReport,
     menuRowsNs,
@@ -107,4 +112,52 @@ test("CAREERUI2: the skater select's Back goes to the career's while a career sc
         /script select_skater_menu_back \{\n {4}if \(ported_career_menu_open = 1\) \{\n {8}callback = ported_career_select_back\n/,
     );
     assert.match(out, /ported_career_menu_start = 0\n/);
+});
+
+test("levelSelectSigns (round SHOPCAM): a prefix removed then the entry's object made, the locked one by name", () => {
+    const names: Buffer[] = [];
+    const name = (n: string): Buffer => {
+        const b = Buffer.alloc(5);
+        b[0] = 0x16;
+        b.writeUInt32LE(qb.checksum(n) >>> 0, 1);
+        const entry = Buffer.alloc(5);
+        entry[0] = 0x2b;
+        entry.writeUInt32LE(qb.checksum(n) >>> 0, 1);
+        names.push(entry, Buffer.from(`${n}\0`, "latin1"));
+        return b;
+    };
+    const str = (t: string): Buffer => {
+        const b = Buffer.alloc(5);
+        b[0] = 0x1b;
+        b.writeUInt32LE(t.length + 1, 1);
+        return Buffer.concat([b, Buffer.from(`${t}\0`, "latin1")]);
+    };
+    const nl = Buffer.from([0x01]);
+    const eq = Buffer.from([0x07]);
+    const code = Buffer.concat([
+        Buffer.from([0x23]),
+        name("level_select_menu_focus"),
+        nl,
+        ...[name("kill"), name("prefix"), eq, str("Cab_sign_"), nl],
+        ...[name("create"), name("name"), eq, Buffer.from([0x2d]), name("taxi_id"), nl],
+        ...[name("kill"), name("prefix"), eq, str("Cab_sign_"), nl],
+        ...[name("create"), name("name"), eq, name("Cab_sign_11_Locked"), nl],
+        Buffer.from([0x24]),
+        nl,
+        ...[Buffer.from([0x03]), name("level"), eq, name("load_sch"), name("taxi_id"), eq, name("Cab_sign_1_College")],
+        Buffer.from([0x04]),
+        nl,
+    ]);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "signs-"));
+    try {
+        fs.writeFileSync(path.join(dir, "gamemenu.qb"), Buffer.concat([code, ...names, Buffer.from([0x00])]));
+        assert.deepEqual(levelSelectSigns(dir), {
+            tvs: [{ level: "load_sch", tv: "Cab_sign_1_College", tvLocked: "Cab_sign_11_Locked" }],
+            hide: "Kill",
+            show: "Create",
+        });
+    } finally {
+        fs.rmSync(dir, { recursive: true });
+    }
+    assert.deepEqual(levelSelectSigns("").tvs, []);
 });

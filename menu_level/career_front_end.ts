@@ -88,6 +88,15 @@ export const THUG2_SCREEN_CAMERAS: Readonly<Record<string, "menu" | "skater" | "
     selectSkater: "skater",
     Deck: "board",
 };
+// (round SHOPCAM) The screen of the career's front end each of THUG2's screens opens over, its place kept when the
+// career's game gave that screen none of its own: the skater select opens from the career menu (THPS3's Choose Skater -
+// a row of its career menu with no target, its camera the menu's Cam_MainMenu01_Anim), the Deck page from
+// Create-a-Skater's main page (its clip: the camera script's default). Without it a skater select with no place of
+// its game's played no camera at all - the career's start (ported_careers.ts: front_end_place screen=skater) left the
+// skater's own camera behind his back.
+export const OPENED_FROM: Readonly<Record<string, string>> = {
+    skater: "menu",
+};
 
 // A screen's place in its game: the node its skater is put at and the camera clip played (undefined: none).
 export interface ScreenPlace {
@@ -182,10 +191,19 @@ const GOTO = qb.checksum("MakeSkaterGoto");
 // (round CAREERFE2) its statements showing or hiding the level's objects; (round COMBINEDFE, port decision D-96) and
 // THPS3's skater rotation switches - its career menu's camera script turns it on (MainMenuToPlayer1CamAnim), its level
 // select's and board shop's off (the engine's front_end_rotation.cpp) - kept in order with them
+// (round SHOPCAM) and its statements making and removing the level's objects by name - `Kill` / `Create name= | prefix=`:
+// THPS4's career menu (skateshop.qb create_ss_menu) took the fence piece SSO_Fence05 away and put SSO_Fence02 up, which
+// its practice run turned back (start_practice_run_skater) - kept in order with the rest
 const SHOW = new Map(
-    ["Visible", "Invisible", "EnableSkaterRotation", "DisableSkaterRotation", "ResetSkaterRotation"].map(
-        (n) => [qb.checksum(n), n] as const,
-    ),
+    [
+        "Visible",
+        "Invisible",
+        "Kill",
+        "Create",
+        "EnableSkaterRotation",
+        "DisableSkaterRotation",
+        "ResetSkaterRotation",
+    ].map((n) => [qb.checksum(n), n] as const),
 );
 const PROFILE_IS = qb.checksum("CurrentSkaterProfileIs");
 const NAME_KEY = qb.checksum("name");
@@ -213,10 +231,18 @@ function walkPlace(
 ): void {
     const text = (k: number): string => names.get(k) ?? `#"0x${k.toString(16)}"`;
     // the open ifs: whether each skips its if branch / its else branch (the first player's profile)
-    const ifs: { skipIf: boolean; skipElse: boolean; inElse: boolean }[] = [];
+    // (round SHOPCAM: and whether each is a test the port can't answer - anything but the profile's, or a switch's
+    // case: a statement showing, hiding, making or removing objects under one is not the screen's place - THPS4's
+    // practice start removed only the chosen pro's double, `switch <name> case Hawk kill name=TRG_SS_PedProTony`, its
+    // secret shop closed its van's doors only if they were open)
+    const ifs: { skipIf: boolean; skipElse: boolean; inElse: boolean; unknown: boolean }[] = [];
     const skipped = (): boolean => ifs.some((f) => (f.inElse ? f.skipElse : f.skipIf));
+    let switches = 0;
+    const undecided = (): boolean => switches > 0 || ifs.some((f) => f.unknown);
     for (const line of lines ?? []) {
         const head = line[0]?.[0];
+        if (head === 0x3c) switches++;
+        else if (head === 0x3d) switches = Math.max(0, switches - 1);
         if (head === 0x25) {
             // if [CurrentSkaterProfileIs <n>]
             const profile =
@@ -227,6 +253,7 @@ function walkPlace(
                 skipIf: profile !== undefined && profile !== FIRST_PROFILE,
                 skipElse: profile !== undefined && profile === FIRST_PROFILE,
                 inElse: false,
+                unknown: profile === undefined,
             });
             continue;
         }
@@ -244,15 +271,20 @@ function walkPlace(
         const showAt = line.findIndex(([t, p]) => t === 0x16 && SHOW.has(u32(p)));
         if (showAt === 0) {
             const args: string[] = [];
+            // (round SHOPCAM) a value not written out - a parameter's (<taxi_id>), an expression - leaves the statement
+            // no object of its own: not the screen's place (THPS4's level select's `create name=<taxi_id>` is its TV's)
+            let literal = true;
             for (let i = 1; i < line.length; i++) {
                 const [t, p] = line[i]!;
                 if (t === 0x16 && line[i + 1]?.[0] === 0x07) {
                     const v = valueText(line[i + 2], names);
                     if (v !== undefined) args.push(`${text(u32(p))}=${v}`);
+                    else literal = false;
                     i += 2;
                 } else if (t === 0x16) args.push(text(u32(p)));
             }
-            out.shows = [...(out.shows ?? []), `${SHOW.get(u32(line[0]![1]))} ${args.join(" ")}`.trim()];
+            if (literal && !undecided())
+                out.shows = [...(out.shows ?? []), `${SHOW.get(u32(line[0]![1]))} ${args.join(" ")}`.trim()];
             continue;
         }
         if (at < 0) {
@@ -338,9 +370,12 @@ export interface FrontEndLayer {
 //     is left (front_end_cas_exit), its back script's clip.
 export interface FrontEndExtras {
     backs?: ReadonlyMap<string, string>;
+    shop?: string; // (round SHOPCAM) its shop skater script (ported_careers.ts shopSkaterScript)
     start?: readonly string[];
     brought?: ReadonlySet<string>;
-    tvs?: { shown: readonly string[]; idle: string };
+    // (round SHOPCAM: its game's own commands hiding and showing them - THPS4's Kill / Create, THPS3's Invisible / Visible
+    // (the default) -, and the TV's idle picture when it had one)
+    tvs?: { shown: readonly string[]; idle?: string; hide?: string; show?: string };
     casAnims?: readonly { show: string; back: string; reload?: string }[];
 }
 
@@ -356,6 +391,14 @@ export function frontEndLayer(
     const placeOf = (script: string): ScreenPlace => calledPlace(source, qb.checksum(script), new Set());
     const places = new Map([...screens].map(([screen, script]) => [screen, placeOf(script)] as const));
     const report: string[] = [];
+    // (round SHOPCAM) THUG2's screens its game gave no place of their own: the place of the screen they open over
+    // (OPENED_FROM), a copy - the menu's own way back (backs) stays the menu's
+    for (const [screen, from] of Object.entries(OPENED_FROM)) {
+        const p = places.get(from);
+        if (places.has(screen) || p === undefined) continue;
+        places.set(screen, { ...p, nodeFlags: [...p.nodeFlags], clipFlags: [...p.clipFlags] });
+        report.push(`career ${id}: its ${screen} screen - none of its game's, its ${from} screen's place kept`);
+    }
     const notBrought = new Set<string>();
     const moveLine = (p: ScreenPlace, on: string): string =>
         p.node === undefined
@@ -367,6 +410,9 @@ export function frontEndLayer(
             : `    KillSkaterCamAnim all\n    PlaySkaterCamAnim name=${p.clip}${p.clipFlags.map((f) => ` ${f}`).join("")}\n`;
     const gotoLine = (p: ScreenPlace): string => {
         if (p.goto === undefined) return "";
+        // (round SHOPCAM: its shop skater script - the career's shop skater idle, run as each screen opens
+        // (ported_careers.ts ported_career_front_end_skater) - already the skater's)
+        if (extras.shop !== undefined && p.goto.toLowerCase() === extras.shop.toLowerCase()) return "";
         if (!extras.brought?.has(p.goto.toLowerCase())) {
             notBrought.add(p.goto);
             return "";
@@ -387,7 +433,7 @@ export function frontEndLayer(
     let body = "";
     for (const [screen, p] of places) {
         const own = placeLines(p);
-        report.push(`career ${id}: its ${screen} screen (${screens.get(screen)}): ${describe(p)}`);
+        report.push(`career ${id}: its ${screen} screen (${screens.get(screen) ?? "-"}): ${describe(p)}`);
         // (round CAREERFE2) the menu opened again from a screen with a way back of its game's: that way back's place
         let backs = "";
         if (screen === "menu")
@@ -426,12 +472,15 @@ export function frontEndLayer(
     ns += `script ${name("none")} {\n}\n`;
     // (round CAREERFE2) its level select's TV
     if (extras.tvs !== undefined) {
-        const hide = [extras.tvs.idle, ...extras.tvs.shown].map((n) => `    Invisible name=${n}\n`).join("");
+        const { idle, hide = "Invisible", show = "Visible" } = extras.tvs;
+        const hidden = [...(idle === undefined ? [] : [idle]), ...extras.tvs.shown]
+            .map((n) => `    ${hide} name=${n}\n`)
+            .join("");
         ns +=
-            `script ${name("level_tv")} {\n${hide}    if GotParam tv {\n        if (<open> = 1) {\n` +
-            "            Visible name=<tv>\n        } else {\n            Visible name=<tv_locked>\n        }\n    }\n}\n";
+            `script ${name("level_tv")} {\n${hidden}    if GotParam tv {\n        if (<open> = 1) {\n` +
+            `            ${show} name=<tv>\n        } else {\n            ${show} name=<tv_locked>\n        }\n    }\n}\n`;
         report.push(
-            `career ${id}: its level select's TV - ${extras.tvs.shown.length} pictures, idle ${extras.tvs.idle}`,
+            `career ${id}: its level select's TV - ${extras.tvs.shown.length} pictures, idle ${idle ?? "none"}, ${hide} / ${show}`,
         );
     }
     // its Create-a-Skater camera
