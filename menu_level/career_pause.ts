@@ -17,6 +17,7 @@
 // gaps and restarts, which neither source menu has a place for.
 
 import { exitWith } from "thug2-level-converter-core/lib/cli.ts";
+import { PAUSE_HUD } from "./ported_career_hud.ts";
 
 export const PAUSE_BUILDER = "ported_career_pause_menu";
 export const END_COMPETITION_SCRIPT = "ported_career_comp_end_competition";
@@ -277,7 +278,9 @@ const STATS_REMINDER_ITEM = String.raw`script ported_career_stats_reminder_item 
 }
 `;
 
-// The scripts: the builder, every item, End Competition.
+// The scripts: the builder, every item, End Competition. (round PHYS24, D-113b) The builder first gives the career's HUD
+// what its game's pause left of it (its HUD profile's PAUSE_HUD, when it has one - THPS4's goal-points panel): THUG2's
+// create_pause_menu has hidden the whole HUD just before (hide_all_hud_items).
 export function pauseScripts(): string {
     const items = Object.entries(ITEMS)
         .map(([item, body]) => `script ${scriptOf(item)} {\n${body}}\n`)
@@ -289,6 +292,9 @@ export function pauseScripts(): string {
         return
     }
     if StructureContains structure=(ported_careers [<index>]) pause {
+        if PortedCareer_HudScript name=${PAUSE_HUD} {
+            <hud_script>
+        }
         items = ((ported_careers [<index>]).pause)
         if ${END_OF_RUN} {
             if StructureContains structure=(ported_careers [<index>]) end_run_pause {

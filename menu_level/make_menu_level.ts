@@ -1288,6 +1288,17 @@ async function main(): Promise<number> {
                     portedCareers.GAP_MENU_QB,
                 );
             }
+            if (portedCareers.goalUtilitiesChanged(careers)) {
+                // (round PHYS24: THUG2's GoalManager_ShowGoalPoints / HideGoalPoints - a career whose game had its own
+                // goal-points panel runs its profile's)
+                write(
+                    portedCareers.addToGoalUtilities(
+                        decompile(prxFile(qbScripts, portedCareers.GOAL_UTILITIES_QB), "goal_utilities.qb"),
+                        careers,
+                    ),
+                    portedCareers.GOAL_UTILITIES_QB,
+                );
+            }
             print(`Ported careers: ${careers.map((c) => `${c.id} (${c.levels.length} levels)`).join(", ")}`);
         }
         write(skateshopNodes(shop), "levels/skateshop/skateshop.qb");
