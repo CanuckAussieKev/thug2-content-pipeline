@@ -356,7 +356,9 @@ export const CAREER_ENGINE_COMMANDS: readonly string[] = [
     "IsGrind", // ported_career.cpp (THPS3.exe 0x004B1EA5, THPS4.exe 0x004D4E15)
     // (round COMBINEDFE, port decision D-96) THPS3's front-end skater rotation and profile test - front_end_rotation.cpp
     // (THPS3.exe 0x00418450, 0x004184A0, 0x004184F0, 0x004182D0) - and its skater's shadow switches - the shadow
-    // component's members (THPS3.exe 0x004AB380 / 0x004AB2F0): its board shop's walk to the counter and back
+    // component's members (THPS3.exe 0x004AB380 / 0x004AB2F0): its board shop's walk to the counter and back. (round
+    // SHOPCAM4) THPS4's SkaterInit calls EnableSkaterRotation too; its facing was never drawn - the engine faces the
+    // skater only in a career whose game drew it (career_front_end.ts FRONT_END_ROTATION_DRAWN)
     "EnableSkaterRotation",
     "DisableSkaterRotation",
     "ResetSkaterRotation",

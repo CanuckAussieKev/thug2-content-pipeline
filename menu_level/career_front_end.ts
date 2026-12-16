@@ -60,6 +60,20 @@ export const FRONT_END_HOOKS = {
 } as const;
 // (port decision D-97) THUG2's logo picture its skater select draws
 export const THUG2_SELECT_LOGO = "thug_2";
+
+// (round SHOPCAM4) Whether the source game drew the facing EnableSkaterRotation gives its front-end skater - the engine
+// faces him only in such a career's front end (the career entry's front_end_rotation=1; src/game/skate/
+// front_end_rotation.h). Both games' scripts call it (THPS3 its career menu, THPS4 tricks.qb SkaterInit) and both
+// exes face the skater to his Player restart's heading plus the angle each frame. A game not listed: not drawn.
+export const FRONT_END_ROTATION_DRAWN: Readonly<Record<string, string>> = {
+    // the facing written into the skater's own matrix (THPS3.exe 0x00436DE0: +0x354), the one drawn
+    THPS3: "THPS3.exe 0x00436DE0 faces the skater's drawn matrix (+0x354), each frame in its front end (0x00436920)",
+    // (THPS4: not drawn - 0x004F7BB0 writes the skater object's matrix +0x554, which the skater's physics update sets
+    // from its own every frame, 0x004C9F71: its shop skater faces the way Obj_MoveToNode ... Orient puts him, turned
+    // by L1 / R1 - the skater's Rotate, 0x004C5970)
+};
+export const frontEndRotationDrawn = (game: string): boolean =>
+    FRONT_END_ROTATION_DRAWN[game.toUpperCase()] !== undefined;
 // THUG2's scripts the career's lends in whole: its Create-a-Skater camera and its spinning main menu's geometry.
 export const CAS_CAMERA = "cas_setup_rotating_camera";
 export const SPIN_MENU_VISIBLE = "spin_menu_visible";

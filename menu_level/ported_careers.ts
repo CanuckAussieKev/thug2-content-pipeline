@@ -42,6 +42,7 @@ import {
     type FrontEndLayer,
     frontEndGotos,
     frontEndLayer,
+    frontEndRotationDrawn,
     frontEndStart,
     readSourceScripts,
     type SourceScripts,
@@ -1543,7 +1544,11 @@ export function careersGlobal(careers: readonly Career[]): string {
             (frontEndLevel === undefined ? "" : ` front_end=${frontEndLevel}`);
         // (round CAREERSHOP2: front_end_layer - its screens' places in that level, career_front_end.ts)
         const frontEndLayerGlobal = careerFrontEnd.get(career)?.global;
-        const frontEndLayerText = frontEndLayerGlobal === undefined ? "" : ` front_end_layer=${frontEndLayerGlobal}`;
+        // (round SHOPCAM4: front_end_rotation - its game drew EnableSkaterRotation's facing, career_front_end.ts
+        // FRONT_END_ROTATION_DRAWN)
+        const frontEndLayerText =
+            (frontEndLayerGlobal === undefined ? "" : ` front_end_layer=${frontEndLayerGlobal}`) +
+            (frontEndLevel !== undefined && frontEndRotationDrawn(career.game) ? " front_end_rotation=1" : "");
         const skaterProfile = skaterProfileText(career.skater_profile);
         const saveImport = saveImportText(career.save_import); // (round SAVEIMPORT)
         const casFiles = casSet === undefined ? "" : casFilesText(career.cas_files); // (round T3LOAD)
