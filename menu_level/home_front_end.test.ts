@@ -64,6 +64,8 @@ test("level_Mainmenu moves into the shop level and keeps what makes it THUG2's f
     assert.match(menu, new RegExp(`front_end_layer=${HOME_LAYER}`));
     assert.match(menu, /node_names=\{trg_playerrestart=TRG_SS_Appearance SS_player_restart=TRG_SS_Appearance\}/);
     assert.match(menu, /front_end_backdrop=1/);
+    // (round FEHOME3) its first view: the main-menu camera's clip
+    assert.match(menu, /first_view="levels\\\\thps4_skateshop\\\\SS_MenuCam\.ska"/);
     // the layer's scripts before the checksums, the shop's own setup run first, every THUG2 clip name loaded
     const scripts = text.slice(text.indexOf(`${HOME_LAYER} = {`), text.indexOf("__register_checksums__"));
     assert.match(scripts, /script home_front_end_setup \{\n {4}thps4_skateshop_ported_setup \n/);
@@ -97,7 +99,8 @@ script load_level_handle_loading_screen {
 }
 `;
     const { text } = addHomeLoadingScreens(src);
-    assert.match(text, /Displayloadingscreen blank \n/);
+    // (round FEHOME3) the start-up's picture: the frame kept - the first view comes up over it
+    assert.match(text, /script startup_loading_screen \{\n {4}if IsXbox \{\n {8}Displayloadingscreen freeze \n/);
     assert.ok(!text.includes('"loadscrn"'));
     assert.match(
         text,

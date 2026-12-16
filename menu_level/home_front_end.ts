@@ -22,11 +22,16 @@
 //     career_moves.cpp place_front_end_layer) - the skater put at the Edit Skater spot, Create-a-Skater's camera THPS4's
 //     Edit Skater clips, the spinning menu's camera THPS4's main-menu camera, THUG2's main-menu lights and geometry none.
 // front_end_backdrop=1 has the new front end draw its screens over the level (lightly dimmed) instead of its art.
+// (round FEHOME3, D-129) first_view="<the main-menu camera's clip>": the shop is the very first thing the game draws -
+// the engine loads its scenes at start-up as resident scenes and draws them from that clip's first frame, then keeps
+// that frame up while the rest of the start-up loads behind it (src/game/skate/resident_front_end.h show_first_view).
 //
-// No splash: the game's first load (THUG2's start-up picture, loading_screens.qb startup_loading_screen's "loadscrn",
-// then the main menu's loading picture) shows a blank loading screen instead - the loading console over black - and
-// the menus come up over the shop. Later loads of the front end (quitting a level) keep the frame up before them
-// until the shop's first frame - no loading picture (round FEHOME2, D-130).
+// No splash: the game's start-up screen (THUG2's start-up picture, loading_screens.qb startup_loading_screen's
+// "loadscrn") is the frame kept (DisplayLoadingScreen freeze - nothing drawn: the shop's first view comes up over it,
+// no picture and no loading console before it); the main menu's first load is then a soft switch onto the first view's
+// scenes. Without a first view (the game started into a level) that first load shows a blank loading screen, the
+// loading console over black. Later loads of the front end (quitting a level) keep the frame up before them until the
+// shop's first frame - no loading picture, no console (round FEHOME2, D-130; FEHOME3).
 //
 // The cameras and nodes are THPS4's own, named in its scripts:
 //   SS_MenuCam - its main menu's camera: the Player1 restart's trigger script (thps4_skateshop.qb TRG_SS_Skater01Script
@@ -202,6 +207,7 @@ export function addHomeFrontEnd(levelsText: string): HomeFrontEnd {
         .join(" ");
     const added = [
         `    setup_script=${SETUP} `,
+        `    first_view="levels\\\\${HOME_LEVEL}\\\\${HOME_MENU_CLIP}.ska" `,
         `    front_end_layer=${HOME_LAYER} `,
         `    node_names={${nodes}} `,
         `    front_end_backdrop=1 `,
@@ -218,11 +224,12 @@ export function addHomeFrontEnd(levelsText: string): HomeFrontEnd {
     return { text, lines };
 }
 
-// loading_screens.qb (NeverScript): a front_end_backdrop level loads with no picture - the game's first load
-// (startup_loading_screen's start-up picture, "loadscrn", and the level's first load) a blank loading screen; every
-// later load of it (round FEHOME2, D-130: quitting a level to the main menu) the frame up before the change kept
-// (DisplayLoadingScreen freeze, the original's own) until the shop's first frame - no loading picture (the park
-// editor's parked screen as before). Unchanged when its statements aren't found once each.
+// loading_screens.qb (NeverScript): the start-up and a front_end_backdrop level load with no picture - the start-up's
+// picture (startup_loading_screen's "loadscrn") the frame kept (round FEHOME3: the first view comes up over it), the
+// level's first load a blank loading screen (a soft switch onto the first view's scenes shows none; without one, black
+// with the loading console); every later load of it (round FEHOME2, D-130: quitting a level to the main menu) the frame
+// up before the change kept (DisplayLoadingScreen freeze, the original's own) until the shop's first frame - no
+// loading picture (the park editor's parked screen as before). Unchanged when its statements aren't found once each.
 export function addHomeLoadingScreens(text: string): { text: string; lines: string[] } {
     const startup = /(^ *)Displayloadingscreen "loadscrn" *$/gim;
     const found = [...text.matchAll(startup)];
@@ -234,7 +241,7 @@ export function addHomeLoadingScreens(text: string): { text: string; lines: stri
                 `loading_screens.qb: ${found.length !== 1 ? `startup_loading_screen's "loadscrn" found ${found.length} times` : "no load_level_handle_loading_screen"} - the splash kept`,
             ],
         };
-    text = text.replace(startup, "$1Displayloadingscreen blank ");
+    text = text.replace(startup, "$1Displayloadingscreen freeze ");
     const at = text.search(/^script load_level_handle_loading_screen \{ *\n/im) + handle[0].length;
     const first =
         "    if GotParam front_end_backdrop {\n" +
@@ -254,7 +261,7 @@ export function addHomeLoadingScreens(text: string): { text: string; lines: stri
     return {
         text,
         lines: [
-            "loading_screens.qb: the front end's loads show no picture (the first blank, the later ones the frame kept)",
+            "loading_screens.qb: the start-up and the front end's loads show no picture (the start-up's screen and the later loads the frame kept, a first load without the first view blank)",
         ],
     };
 }
