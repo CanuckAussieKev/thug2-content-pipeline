@@ -326,6 +326,9 @@ test("frontEndLayer (round CAREERFE2): ways back, the level's start, the TV, the
         layer.ns,
         /script t3_front_end_level_tv \{\n {4}Invisible name=tv_idle\n {4}Invisible name=tv_a\n {4}Invisible name=tv_a_l\n/,
     );
+    // (round SHOPCAM3, D-116) the picture shown the screen's focus
+    assert.match(layer.ns, /Visible name=<tv>\n {12}FrontEnd_FocusNode name=<tv>\n/);
+    assert.match(layer.ns, /Visible name=<tv_locked>\n {12}FrontEnd_FocusNode name=<tv_locked>\n/);
     assert.match(
         layer.ns,
         /b=Head \{\n {12}clip = Cam_Head01\n {12}if ChecksumEquals a=\(t3_front_end_cas_show\) b=Head \{\n {16}clip = Cam_HeadStatic01/,

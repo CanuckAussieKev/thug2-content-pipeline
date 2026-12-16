@@ -124,6 +124,7 @@ export interface CasSet {
     names: string[]; // the set's fields
     files: Map<string, Buffer>; // overlay path (with /) -> bytes
     report: string[];
+    owned?: string[]; // (round SHOPCAM3) buildCasSet's `owned` texts, their texture strings the set's files
     counts: {
         globals: number;
         parts: number; // part arrays
@@ -628,6 +629,9 @@ export function buildCasSet(
     // (round CAREERPLAY2) its game's script for its menu's Create-a-Skater row (career_menu.ts appearanceScript: THPS4's
     // skateshop_create_cas_menu) - a brought script's call of it enters the career's Create-a-Skater in its game's screen
     appearance?: string,
+    // (round SHOPCAM3) the career's other NeverScript (its trick set's - the skater and shop scripts brought with it):
+    // the texture files they name are the set's own too, as the set's scripts' (CasSet.owned: the texts rewritten)
+    owned: readonly string[] = [],
 ): CasSet {
     const source = readSource(folder, decompile, rig.install);
     // the scripts the set names: THUG2's where it has one, else the source game's translated
@@ -858,6 +862,9 @@ export function buildCasSet(
             ownTextures(compileScripts(out, names)) +
             (screen !== undefined && out.has(qb.checksum(portNames.screen)) ? screenScripts(portNames) : "");
     }
+    // (round SHOPCAM3: THPS4's SkateshopAI's blink - Obj_ReplaceTexture dest="textures/scuffs/cs_nh_eyelid_wht", a file
+    // THUG2's data hasn't: loaded as nothing and copied from, the game crashed on the skater select)
+    const ownedNs = owned.map(ownTextures);
     for (const rel of [...textures].sort()) {
         const parts2 = rel.split("/");
         const dir = findCaseless(data, "textures", ...parts2.slice(0, -1));
@@ -911,7 +918,7 @@ export function buildCasSet(
                 ? `; of the brought, only named by its scripts (round CAREERPLAY - menu rows' scripts): ${followed.map(nameText).sort().join(" ")}`
                 : ""),
     ];
-    return { global, ns, names: fields.map(([n]) => n), files, report, counts: stats };
+    return { global, ns, names: fields.map(([n]) => n), files, report, counts: stats, owned: ownedNs };
 }
 
 // (round CAREERPLAY) The scripts a compiled script names as values: an event handler's `{pad_<event> <name>}` and every

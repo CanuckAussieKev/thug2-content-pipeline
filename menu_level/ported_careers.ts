@@ -1126,7 +1126,10 @@ export function addCas(
                       // (round CAREERPLAY2: its menu's Create-a-Skater row's script - a brought call of it enters the CAS in
                       // its game's screen)
                       appearanceScript(career.game),
+                      // (round SHOPCAM3: the textures its trick set's scripts name - the shop skater's blink - its own too)
+                      tricks === undefined ? [] : [tricks.ns],
                   );
+        if (tricks !== undefined && set.owned?.length) tricks.ns = set.owned[0]!;
         careerCas.set(career, set);
         report.push(`career ${career.id}: its Create-a-Skater - ${set.report.join("; ")}`);
     }
@@ -2699,6 +2702,7 @@ script ported_career_row_focus {
     if (ported_career_front_end_lane = 1) {
         change ported_career_front_end_lane=2
         front_end_place screen=menu from=levels
+        FrontEnd_FocusNode
     }
     change ported_career_front_end_lane=2
 }

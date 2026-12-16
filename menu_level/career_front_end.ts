@@ -31,6 +31,10 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 
+// (round SHOPCAM3, D-116) NOT ORIGINAL - the engine's command naming the screen's focus object (a node; none: the skater
+// again - src/game/skate/front_end_models.h focus_side): the new front end's panels keep the side it stands on clear.
+export const FOCUS_NODE = "FrontEnd_FocusNode";
+
 // THUG2's front-end statements made scripts of their own (FRONT_END_HOOKS' names) and the role of each - the screen of
 // the career's game whose statements the career's script of that name holds:
 //   menu: its career menu's (the skater where its menu shows it); appearance: its Create-a-Skater's; none: nothing.
@@ -470,7 +474,8 @@ export function frontEndLayer(
     ns += `script ${name("menu_skater")} {\n${moveLine(menu, "")}}\n`;
     ns += `script ${name("cas_skater")} {\n${moveLine(appearance, "")}}\n`;
     ns += `script ${name("none")} {\n}\n`;
-    // (round CAREERFE2) its level select's TV
+    // (round CAREERFE2) its level select's TV; (round SHOPCAM3, D-116) the picture shown the screen's focus - the new
+    // front end keeps its side clear (FOCUS_NODE)
     if (extras.tvs !== undefined) {
         const { idle, hide = "Invisible", show = "Visible" } = extras.tvs;
         const hidden = [...(idle === undefined ? [] : [idle]), ...extras.tvs.shown]
@@ -478,7 +483,8 @@ export function frontEndLayer(
             .join("");
         ns +=
             `script ${name("level_tv")} {\n${hidden}    if GotParam tv {\n        if (<open> = 1) {\n` +
-            `            ${show} name=<tv>\n        } else {\n            ${show} name=<tv_locked>\n        }\n    }\n}\n`;
+            `            ${show} name=<tv>\n            ${FOCUS_NODE} name=<tv>\n        } else {\n` +
+            `            ${show} name=<tv_locked>\n            ${FOCUS_NODE} name=<tv_locked>\n        }\n    }\n}\n`;
         report.push(
             `career ${id}: its level select's TV - ${extras.tvs.shown.length} pictures, idle ${idle ?? "none"}, ${hide} / ${show}`,
         );
