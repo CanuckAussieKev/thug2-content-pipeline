@@ -105,6 +105,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "cam_anim_skip_by_skater_input",
     "anim_wait_keeps_other_waits",
     "frame_end_feeler_plumb",
+    "friction_in_doubles",
 ];
 
 const isNumber = (v: qb.QbValue): boolean => typeof v === "number" || v instanceof Float;
