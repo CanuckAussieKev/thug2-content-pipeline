@@ -103,7 +103,32 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "jump_speed_before_take_off",
     "terrain_sound_own_streams",
     "cam_anim_skip_by_skater_input",
+    "random_seed_at_run_start",
 ];
+
+// (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
+// - a fact per game, made the engine difference random_seed_at_run_start where it seeded them again (addPhysics adds it
+// to the career's `physics.engine`). Here rather than in the converters' PHYSICS_ENGINE until they state it.
+export const RUN_START_RANDOM: Readonly<Record<string, { reseeds: boolean; source: string }>> = {
+    THPS3: {
+        reseeds: true,
+        source:
+            "ReplayInit (0x004196D0, GameFlow_StartRun) -> 0x00408450 -> 0x00408490: seed_random (0x0040E430) with the " +
+            "frames counted since the last run's start (0x00851030, cleared by 0x00409B50) - in a career, every run",
+    },
+    THPS4: {
+        reseeds: false,
+        source:
+            "seeded once at start-up (0x00530220 -> 0x00402BB0, 0x06680BF3) and by its Randomize command (0x005077E0), " +
+            "which none of its scripts runs",
+    },
+};
+export const RUN_START_RESEED = "random_seed_at_run_start";
+// The career's engine flags with its game's run-start fact (RUN_START_RANDOM) added.
+export function withRunStartFact(game: string, engine: readonly string[] = []): string[] {
+    const fact = RUN_START_RANDOM[game.toUpperCase()];
+    return fact?.reseeds && !engine.includes(RUN_START_RESEED) ? [...engine, RUN_START_RESEED] : [...engine];
+}
 
 const isNumber = (v: qb.QbValue): boolean => typeof v === "number" || v instanceof Float;
 const isPair = (v: qb.QbValue): v is qb.Vector => v instanceof qb.Vector && v.kind === "pair";

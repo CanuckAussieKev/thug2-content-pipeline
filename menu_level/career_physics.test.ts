@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
-import { careerPhysics, statIndexOf } from "./career_physics.ts";
+import { careerPhysics, RUN_START_RESEED, statIndexOf, withRunStartFact } from "./career_physics.ts";
 
 // A compiled .qb of globals (`name = value` lines), as the games' files are: 0x16 name, 0x07 =, the value; then the
 // names' table (0x2B) and the closing 0x00.
@@ -135,4 +135,12 @@ test("careerPhysics: the source game's skater exception list becomes the profile
     const p = careerPhysics(source, THUG2, [], "test", [], ["Ollied", "GroundGone"]);
     assert.match(p.ns, /exception_order=\[\s*Ollied\s*,?\s*GroundGone\s*\]/);
     assert.ok(!careerPhysics(source, THUG2, [], "test").ns.includes("exception_order"));
+});
+
+// (round T3SHOP2, D-121) THPS3 seeded its random streams again at every run's start (ReplayInit), THPS4 never
+test("withRunStartFact: the run-start reseed added for a game that did it, once", () => {
+    assert.deepEqual(withRunStartFact("thps3", ["no_robot_rail"]), ["no_robot_rail", RUN_START_RESEED]);
+    assert.deepEqual(withRunStartFact("THPS3", [RUN_START_RESEED]), [RUN_START_RESEED]);
+    assert.deepEqual(withRunStartFact("thps4", ["no_robot_rail"]), ["no_robot_rail"]);
+    assert.deepEqual(withRunStartFact("thug1"), []);
 });

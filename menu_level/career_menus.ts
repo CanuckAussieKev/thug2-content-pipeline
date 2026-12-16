@@ -384,7 +384,9 @@ export function addStatsReminder(text: string, required = true): string {
     if (at < 0 || text.indexOf(START_RUN_HEAD, at + 1) >= 0)
         return required ? exitWith("gameflow.qb: GameFlow_StartRun not found once") : text;
     const after = at + START_RUN_HEAD.length;
-    text = `${text.slice(0, after)}    if GameModeEquals is_ported_career {\n        ported_career_stats_reminder\n    }\n${text.slice(after)}`;
+    // (round T3SHOP2) and its game's random streams at a run's start - PortedCareer_RunStarted (the engine's
+    // career_physics run_started: THPS3's ReplayInit, early in its GameFlow_StartRun, before its ResetLevel)
+    text = `${text.slice(0, after)}    if GameModeEquals is_ported_career {\n        PortedCareer_RunStarted\n        ported_career_stats_reminder\n    }\n${text.slice(after)}`;
     // (round CAREERSHOP4) The run started - its skaters reset (the play levels' ResetSkaters): a ported career's menu in
     // its game's front-end level opens after it (ported_careers.ts ported_career_front_end_menu), as THUG2's main menu
     // after its own branch's main_menu_ok_to_go.

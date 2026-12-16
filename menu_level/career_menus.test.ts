@@ -165,7 +165,7 @@ test("a run's start reminds of stat points the rules gave back", () => {
     assert.match(out, /\n {8}ResetSkaters \n {8}change ported_career_run_started=1\n {4}\} else/);
     assert.match(
         out,
-        /^script GameFlow_StartRun \{\n {4}if GameModeEquals is_ported_career \{\n {8}ported_career_stats_reminder/,
+        /^script GameFlow_StartRun \{\n {4}if GameModeEquals is_ported_career \{\n {8}PortedCareer_RunStarted\n {8}ported_career_stats_reminder/,
     );
     assert.ok(out.indexOf("script ported_career_stats_reminder {") < out.indexOf("__register_checksums__"));
 });

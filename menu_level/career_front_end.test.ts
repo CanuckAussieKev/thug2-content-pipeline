@@ -14,6 +14,7 @@ import {
     type SourceScripts,
     screenPlace,
     selectHandler,
+    tvStillLines,
 } from "./career_front_end.ts";
 
 // A statement's tokens: names (0x16), `=` (0x07) between a key and its value.
@@ -320,7 +321,13 @@ test("frontEndLayer (round CAREERFE2): ways back, the level's start, the TV, the
         /if \(<placed> = 0\) \{\n {12}KillSkaterCamAnim all\n {12}PlaySkaterCamAnim name=Cam_Menu01 play_hold/,
     );
     assert.match(layer.ns, /b=board \{\n[^}]*MakeSkaterGoto MoveToCounter\n/);
-    assert.match(layer.ns, /b=start \{\n {8}Invisible prefix="tv_"\n {8}Visible name=tv_idle\n {4}\}/);
+    // (round T3SHOP2, D-122: the TV's pictures held still as the level starts)
+    assert.match(
+        layer.ns,
+        /b=start \{\n {8}Invisible prefix="tv_"\n {8}Visible name=tv_idle\n {8}SetUVWibbleParams sector=tv_idle\n {8}SetUVWibbleParams sector=tv_a\n {8}SetUVWibbleParams sector=tv_a_l\n {4}\}/,
+    );
+    // (a TV of objects made and removed - THPS4's taxi signs: none)
+    assert.equal(tvStillLines({ shown: ["sign_a"], hide: "Kill", show: "Create" }), "");
     assert.doesNotMatch(layer.ns, /shop_skater/);
     assert.match(
         layer.ns,

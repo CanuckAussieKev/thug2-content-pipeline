@@ -848,10 +848,16 @@ test("cash unlock: a level bought with the career's cash (round C4CASHLVL)", () 
         /if LevelIs Load_MainMenu \{\n {8}in_front_end = 1\n {8}if StructureContains structure=\(ported_careers \[<index>\]\) front_end \{\n {12}if GotParam focus \{\n {16}ported_career_front_end_load /,
     );
     assert.match(levels, /script ported_career_front_end_menu \{[\s\S]*?\n {4}ported_career_menu_reopen\n\}/);
-    // (round CAREERSHOP4) the front-end level's skater made the shop skater (ss_initialization) before any screen opens
+    // (round CAREERSHOP4) the front-end level's skater made the shop skater (ported_career_shop_skater_start - round T3SHOP2:
+    // ss_initialization without BlendOK) before any screen opens
     assert.match(
         levels,
-        /script ported_career_front_end_menu \{[\s\S]*?\n {4}ss_initialization\n(?: {4}\/\/.*\n)* {4}front_end_place screen=start\n {4}to = \(ported_career_after_quit\)/,
+        /script ported_career_shop_skater_start \{\n {4}skater:add_skater_to_world\n {4}UnPauseSkaters\n {4}MakeSkaterGoto SkateshopAI\n/,
+    );
+    assert.doesNotMatch(levels, /script ported_career_[a-z_]* \{[^}]*\bss_initialization\b/);
+    assert.match(
+        levels,
+        /script ported_career_front_end_menu \{[\s\S]*?\n {4}ported_career_shop_skater_start\n(?: {4}\/\/.*\n)* {4}front_end_place screen=start\n {4}to = \(ported_career_after_quit\)/,
     );
     assert.match(
         levels,

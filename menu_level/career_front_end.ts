@@ -365,6 +365,21 @@ export function calledPlace(source: SourceScripts, script: number, seen: Set<num
     return out;
 }
 
+// (round T3SHOP2, port decision D-122 - the user's) The front end's TV pictures held still: every picture its level
+// select's TV shows (the idle one and each level's - FrontEndExtras.tvs, its game's data) gets no uv wibble, whatever
+// its material's - `SetUVWibbleParams sector=<picture>` with every velocity, amplitude, frequency and phase 0 (THUG2's
+// command: the sector's materials' uv wibbles set so - render_pc/geom.cpp PcGeom::set_uv_wibble_params). THPS3's idle
+// picture's material (ss_go_TV_THPScreen, cw_ss_tvscreen2.png: uv flags 1, velocity -0.4 / -0.4) scrolled in THPS3 only
+// with its setup's custom "animated textures"; the user chose it still (it read as a glitch). Run as the front-end
+// level starts (its materials are the level's: loaded again with it).
+export function tvStillLines(tvs: FrontEndExtras["tvs"]): string {
+    // (a TV whose pictures are sectors of the level, shown and hidden as such - THPS3's Visible / Invisible; THPS4's taxi
+    // signs are objects its scripts make and remove, Kill / Create: tvs.hide)
+    if (tvs === undefined || tvs.hide !== undefined) return "";
+    const pictures = [...new Set([...(tvs.idle === undefined ? [] : [tvs.idle]), ...tvs.shown])];
+    return pictures.map((n) => `    SetUVWibbleParams sector=${n}\n`).join("");
+}
+
 // The career's front-end layer: its scripts (NeverScript) and the global naming them in THUG2's names.
 export interface FrontEndLayer {
     global: string;
@@ -470,16 +485,20 @@ export function frontEndLayer(
                 "    }\n";
         } else if (own) body += `    if ChecksumEquals a=<screen> b=${screen} {\n${indent(own, 4)}    }\n`;
     }
-    // (round CAREERFE2) its front-end level's start
-    if (extras.start?.length) {
+    // (round CAREERFE2) its front-end level's start; (round T3SHOP2) its TV's pictures held still there
+    const still = tvStillLines(extras.tvs);
+    if (extras.start?.length || still) {
         const start: ScreenPlace = { nodeFlags: [], clipFlags: [] };
         const seen = new Set<number>();
-        for (const s of extras.start) {
+        for (const s of extras.start ?? []) {
             const p = calledPlace(source, qb.checksum(s), seen);
             start.shows = [...(start.shows ?? []), ...(p.shows ?? [])];
         }
-        const lines = showLines(start);
-        report.push(`career ${id}: its front-end level's start (${extras.start.join(" ")}): ${describe(start)}`);
+        const lines = showLines(start) + still;
+        report.push(
+            `career ${id}: its front-end level's start (${(extras.start ?? []).join(" ")}): ${describe(start)}`,
+        );
+        if (still) report.push(`career ${id}: its TV's pictures held still (D-122): ${still.split("\n").length - 1}`);
         if (lines) body += `    if ChecksumEquals a=<screen> b=start {\n${indent(lines, 4)}    }\n`;
     }
     ns += `script ${name("place")} {\n${body}}\n`;

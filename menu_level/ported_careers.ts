@@ -80,7 +80,13 @@ import {
 } from "./career_moves.ts";
 import { type CareerMovies, careerMovies, MOVIES_SCRIPTS } from "./career_movies.ts";
 import { addCompetitionEnd, pauseEntryText } from "./career_pause.ts";
-import { careerPhysics, ENGINE_DIFFERENCES, type PhysicsProfile, statIndexOf } from "./career_physics.ts";
+import {
+    careerPhysics,
+    ENGINE_DIFFERENCES,
+    type PhysicsProfile,
+    statIndexOf,
+    withRunStartFact,
+} from "./career_physics.ts";
 import { type CareerSkin, levelSelectPanelEntry, levelSelectSoundsEntry, skinEntry } from "./career_skin.ts";
 import {
     buildTrickSet,
@@ -1253,7 +1259,7 @@ export function addPhysics(careers: readonly Career[], thug2Physics: Uint8Array)
                 thug2Physics,
                 names,
                 `${career.id} physics.qb`,
-                career.physics.engine,
+                withRunStartFact(career.game, career.physics.engine), // (round T3SHOP2, D-121)
                 career.physics.exceptions,
             );
             careerProfile.set(career, profile);
@@ -2460,7 +2466,7 @@ script ported_career_front_end_menu {
     // each MakeSkaterGoto SkateshopAI; THUG2's career menu (skateshop.qb create_ss_menu) runs ss_initialization, whose
     // SkateshopAI pauses the shop skater's physics. Without it the first Create-a-Skater after the shop loaded (career
     // start, QUIT, Quit Practice) had the skater riding round the shop.
-    ss_initialization
+    ported_career_shop_skater_start
     // (round CAREERFE2: what its game did as its front-end level started - THPS3's InitTVScreensVisibility)
     front_end_place screen=start
     to = (ported_career_after_quit)
@@ -2518,7 +2524,20 @@ script ported_career_front_end_skater {
     if ! SkaterExists skater=0 {
         return
     }
-    ss_initialization
+    ported_career_shop_skater_start
+}
+// (round T3SHOP2) THUG2's ss_initialization as the careers' games sent their shop skater: SkateshopAI without THUG2's
+// BlendOK - which waits for the playing animation to finish before the idle starts (Obj_WaitAnimFinished). The level's
+// start leaves the skater in its SkaterInit's riding idle, a cycle that never finishes (THPS3's SkaterInit ends in Idle,
+// OnGroundAI's cycle): the shop skater script never started and the skater stood on its board in the riding pose until
+// a screen played an animation that ends (Change Board). Both games sent the skater to its shop script at once:
+// THPS3's start_main_menu > reset_skateshop_skater (MakeSkaterGoto skater=0 SkateShopDummyAI), THPS4's menus
+// (MakeSkaterGoto SkateshopAI) - each script's own BlendperiodOut 0, no wait.
+script ported_career_shop_skater_start {
+    skater:add_skater_to_world
+    UnPauseSkaters
+    MakeSkaterGoto SkateshopAI
+    change cas_cam_angle=154
 }
 script ported_career_menu_reopen {
     change ported_career_menu_open=0
