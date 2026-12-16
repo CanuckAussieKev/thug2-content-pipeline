@@ -790,6 +790,15 @@ export function menuScreenScripts(game: string): Map<string, string> {
 // - Choose Skater, Edit Tricks - keeps the menu's place, as THPS3's did), Create-a-Skater's main page its Change
 // Appearance row's.
 export const THPS3_FRONT_MENU = { id: "frontend_menu", link: THPS3_MENU_ID };
+// (round T4SEL, port decision D-126 - the user's design change) Screens of a career's front end standing where another
+// of its game's screens stood: THPS4's skater select (launch_select_skater_menu: SS_SkaterChoosing at
+// TRG_SS_SkaterChoosing, by the half-pipe) stands at its Edit Skater - the skater where its Clothes and Gear put him
+// (skateshop_create_cas_menu: TRG_SS_Appearance), its camera its Create-a-Skater main page's (edit_skater_create_main_menu:
+// SS_Appearance). Screen -> the screens whose place (node and camera) it takes, in order.
+export const PLACED_AS: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
+    THPS4: { skater: ["appearance", "casMain"] },
+};
+
 export function frontEndScreens(
     game: string,
     rows: readonly MenuRow[] = [],

@@ -423,6 +423,10 @@ export interface FrontEndExtras {
     // (the default) -, and the TV's idle picture when it had one)
     tvs?: { shown: readonly string[]; idle?: string; hide?: string; show?: string };
     casAnims?: readonly { show: string; back: string; reload?: string }[];
+    // (round T4SEL, D-126) screens standing at other screens' places (career_menu.ts PLACED_AS): the screen -> the
+    // screens (`casMain`: the Create-a-Skater main page) whose node and camera it takes, the first of each in order;
+    // its skater script and shows stay its own
+    placedAs?: Readonly<Record<string, readonly string[]>>;
 }
 
 // `screens`: the career's screens (the menu's - `menu` - and each row's action) with its game's script for each; `casMain`
@@ -444,6 +448,22 @@ export function frontEndLayer(
         if (places.has(screen) || p === undefined) continue;
         places.set(screen, { ...p, nodeFlags: [...p.nodeFlags], clipFlags: [...p.clipFlags] });
         report.push(`career ${id}: its ${screen} screen - none of its game's, its ${from} screen's place kept`);
+    }
+    // (round T4SEL, D-126) the screens standing at others' places
+    for (const [screen, from] of Object.entries(extras.placedAs ?? {})) {
+        const own = places.get(screen);
+        if (own === undefined) continue;
+        const at = from.map((s) =>
+            s === "casMain" ? placeOf(casMain) : (places.get(s) ?? { nodeFlags: [], clipFlags: [] }),
+        );
+        const node = at.find((p) => p.node !== undefined);
+        const clip = at.find((p) => p.clip !== undefined);
+        places.set(screen, {
+            ...own,
+            ...(node === undefined ? {} : { node: node.node, nodeFlags: [...node.nodeFlags] }),
+            ...(clip === undefined ? {} : { clip: clip.clip, clipFlags: [...clip.clipFlags] }),
+        });
+        report.push(`career ${id}: its ${screen} screen at the place of its ${from.join(" + ")} (D-126)`);
     }
     const notBrought = new Set<string>();
     const moveLine = (p: ScreenPlace, on: string): string =>
@@ -514,10 +534,19 @@ export function frontEndLayer(
         if (still) report.push(`career ${id}: its TV's pictures held still (D-122): ${still.split("\n").length - 1}`);
         if (lines) body += `    if ChecksumEquals a=<screen> b=start {\n${indent(lines, 4)}    }\n`;
     }
-    ns += `script ${name("place")} {\n${body}}\n`;
+    // (round T4SEL) the screen open last: its shop skater script (THUG2's SkateshopAI, run again on each skater the
+    // select shows - front_end_shop_place) keeps the skater where that screen stands it, not at the menu's place
+    const shown = name("screen");
+    ns += `${shown} = none\n`;
+    ns += `script ${name("place")} {\n    change ${shown}=<screen>\n${body}}\n`;
     const menu = places.get("menu") ?? { nodeFlags: [], clipFlags: [] };
     const appearance = places.get("appearance") ?? { nodeFlags: [], clipFlags: [] };
     ns += `script ${name("menu_skater")} {\n${moveLine(menu, "")}}\n`;
+    let standing = "";
+    for (const [screen, p] of places)
+        if (screen !== "menu" && p.node !== undefined)
+            standing += `    if ChecksumEquals a=(${shown}) b=${screen} {\n${indent(moveLine(p, ""), 4)}        return\n    }\n`;
+    ns += `script ${name("screen_skater")} {\n${standing}${moveLine(menu, "")}}\n`;
     ns += `script ${name("cas_skater")} {\n${moveLine(appearance, "")}}\n`;
     ns += `script ${name("none")} {\n}\n`;
     // (round CAREERFE2) its level select's TV; (round SHOPCAM3, D-116) the picture shown the screen's focus - the new
@@ -586,7 +615,7 @@ export function frontEndLayer(
     const global = `${id}_front_end_layer`;
     const lend: [string, string][] = [
         [FRONT_END_HOOKS.place, name("place")],
-        [FRONT_END_HOOKS.shopPlace, name("menu_skater")],
+        [FRONT_END_HOOKS.shopPlace, name("screen_skater")],
         [FRONT_END_HOOKS.selectBackPlace, name("menu_skater")],
         [FRONT_END_HOOKS.casPlace, name("cas_skater")],
         [FRONT_END_HOOKS.levelLights, name("none")],

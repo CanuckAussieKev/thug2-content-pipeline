@@ -114,6 +114,49 @@ test("frontEndLayer: its game's nodes and clips in THUG2's front-end names, THUG
     assert.match(layer.ns, new RegExp(`\\n {4}${SELECT_SHORTCUT}=thps4_front_end_none\\n`));
 });
 
+test("frontEndLayer (round T4SEL, D-126): the skater select at its Edit Skater's node and camera, its script its own", () => {
+    const src = source(
+        {
+            create_ss_menu: [
+                "PlaySkaterCamAnim name=SS_SkaterChoosing play_hold",
+                "skater:Obj_MoveToNode name=TRG_SS_SkaterChoosing orient",
+            ],
+            skateshop_create_cas_menu: ["skater:Obj_MoveToNode name=TRG_SS_Appearance orient"],
+            edit_skater_create_main_menu: ["PlaySkaterCamAnim name=SS_Appearance play_hold"],
+            launch_select_skater_menu: [
+                "PlaySkaterCamAnim name=SS_SkaterChoosing play_hold",
+                "skater:Obj_MoveToNode name=TRG_SS_SkaterChoosing orient",
+                "MakeSkaterGoto SkateshopAI",
+            ],
+        },
+        ["SS_Appearance"],
+    );
+    const screens = new Map([
+        ["menu", "create_ss_menu"],
+        ["appearance", "skateshop_create_cas_menu"],
+        ["skater", "launch_select_skater_menu"],
+    ]);
+    const extras = { shop: "SkateshopAI", placedAs: { skater: ["appearance", "casMain"] } };
+    const layer = frontEndLayer("thps4", src, screens, "edit_skater_create_main_menu", extras);
+    assert.match(
+        layer.ns,
+        /b=skater \{\n {8}KillSkaterCamAnim all\n {8}PlaySkaterCamAnim name=SS_Appearance play_hold\n {8}skater:Obj_MoveToNode name=TRG_SS_Appearance orient\n {4}\}/,
+    );
+    // the menu keeps its own place
+    assert.match(layer.ns, /b=menu \{\n {8}KillSkaterCamAnim all\n {8}PlaySkaterCamAnim name=SS_SkaterChoosing/);
+    assert.ok(layer.report.some((l) => /its skater screen at the place of its appearance \+ casMain/.test(l)));
+    // the shop skater script, run again on each skater the select shows, keeps him at the open screen's place
+    assert.match(layer.ns, /script thps4_front_end_place \{\n {4}change thps4_front_end_screen=<screen>\n/);
+    assert.match(
+        layer.ns,
+        /script thps4_front_end_screen_skater \{\n(?:.*\n)*? {4}if ChecksumEquals a=\(thps4_front_end_screen\) b=skater \{\n {8}Obj_MoveToNode name=TRG_SS_Appearance orient\n {8}return\n {4}\}\n(?:.*\n)*? {4}Obj_MoveToNode name=TRG_SS_SkaterChoosing orient\n\}/,
+    );
+    assert.match(layer.ns, /\n {4}front_end_shop_place=thps4_front_end_screen_skater\n/);
+    // without the decision: its own place
+    const own = frontEndLayer("thps4", src, screens, "edit_skater_create_main_menu", { shop: "SkateshopAI" });
+    assert.match(own.ns, /b=skater \{\n {8}KillSkaterCamAnim all\n {8}PlaySkaterCamAnim name=SS_SkaterChoosing/);
+});
+
 test("selectHandler: the script a game hands pad_select as an event handler, none for a button mapping", () => {
     const tok = (t: number, name?: string): Tok => [t, name === undefined ? Buffer.alloc(0) : word(qb.checksum(name))];
     const names = new Map(

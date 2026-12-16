@@ -35,6 +35,12 @@ import {
     stateAnims,
     trickAnims,
 } from "./career_anims.ts";
+import {
+    type CareerSpecialItems,
+    portSpecialItems,
+    type SpecialItemPort,
+    specialItemScripts,
+} from "./career_special_items.ts";
 
 // The global THUG2's Edit Tricks lists (the engine's GetConfigurableTricksFromType reads it by this name,
 // src/game/commands/trick_cfuncs.cpp kEditableTrickList).
@@ -91,6 +97,8 @@ export interface TrickSet {
     // {<THUG2's name>=<the set's script> ...} (the engine's career_moves.h)
     layerGlobal: string;
     ns: string; // `<global> = {...}` and the scripts, NeverScript
+    // (round T4SEL) its special items made its game's own (career_special_items.ts)
+    specialItems?: CareerSpecialItems;
     counts: {
         tricks: number;
         lists: number;
@@ -154,6 +162,8 @@ export interface CareerRig {
     memberScripts?: Readonly<Record<string, string>>;
     // (round T3PARTICLES) the skater particles its game's engine made itself (SKATER_RIGS: THPS3's)
     engineParticles?: EngineParticles;
+    // (round T4SEL) its game's converter of its special items (SKATER_RIGS: THPS4's)
+    specialItems?: SpecialItemPort;
 }
 // (round SKATERUI2) The scripts THUG2's engine runs for those skater members (src/game/rider/rider.cpp: SparksOn /
 // SparksOff and Rider::sparks_on / sparks_off - 0x0057FFE0 / 0x00580000 - run SkaterParticles_SparksOn / _SparksOff).
@@ -1186,6 +1196,9 @@ export function buildTrickSet(
     // (and the scripts the roots' GotoRandomScript lists go to - randomGotoScripts)
     const randomGotos = randomGotoScripts(files, roots, scripts);
     for (const s of randomGotos) roots.add(s);
+    // (round T4SEL: and the scripts the special items those scripts make run - specialItemScripts)
+    const itemScripts = specialItemScripts(new Map(files.flatMap((f) => [...f.scripts])), globals, roots);
+    for (const s of itemScripts) roots.add(s);
     const kills = killScripts(files);
     for (const s of careerOnlyScripts(roots, (x) => t2.scripts.has(x) || defined.has(x), kills, levelOwn, scripts)) {
         const name = `${id}_set_${nameText(s, names)}`;
@@ -1445,6 +1458,9 @@ export function buildTrickSet(
     const unknownTriggers = [...unknown].filter((k) => !known.has(k)).map((k) => nameText(k, names));
     const short = shortTriggers(fields, names);
 
+    // (round T4SEL) its special items: its game's own models, skeletons and animation sets
+    const specialItems =
+        career?.specialItems === undefined ? undefined : portSpecialItems(id, fields, career.specialItems, names);
     const global = `${id}_trick_set`;
     const struct = new Struct([...fields].map(([k, v]) => [new Name(k), v]));
     // (round CAREERSKATER) the layer's install: each of THUG2's names its translated script
@@ -1468,7 +1484,7 @@ export function buildTrickSet(
         names,
         0,
     )}\n`;
-    const ns = `${global} = ${valueNs(struct, names, 0)}\n${lacksNs}${layerNs}${scriptsNs}`;
+    const ns = `${global} = ${valueNs(struct, names, 0)}\n${lacksNs}${layerNs}${scriptsNs}${specialItems?.ns ?? ""}`;
     return {
         global,
         lacksGlobal,
@@ -1476,6 +1492,7 @@ export function buildTrickSet(
         fields,
         layerGlobal,
         ns,
+        ...(specialItems === undefined ? {} : { specialItems }),
         counts: {
             tricks,
             lists,

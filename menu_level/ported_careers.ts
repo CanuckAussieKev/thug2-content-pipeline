@@ -67,6 +67,7 @@ import {
     menuRowsNs,
     menuScreenScripts,
     modeStarts,
+    PLACED_AS,
     THPS3_TV_IDLE,
 } from "./career_menu.ts";
 import {
@@ -90,6 +91,7 @@ import {
     withRunStartFact,
 } from "./career_physics.ts";
 import { type CareerSkin, levelSelectPanelEntry, levelSelectSoundsEntry, skinEntry } from "./career_skin.ts";
+import { withCallAtEnd } from "./career_special_items.ts";
 import {
     buildTrickSet,
     CAS_SKATER_IDLE,
@@ -780,6 +782,8 @@ export function addMoves(
                           ),
                           ...(rigOf.memberScripts === undefined ? {} : { memberScripts: rigOf.memberScripts }),
                           ...(rigOf.engineParticles === undefined ? {} : { engineParticles: rigOf.engineParticles }),
+                          // (round T4SEL) its special items' converter
+                          ...(rigOf.specialItems === undefined ? {} : { specialItems: rigOf.specialItems(install) }),
                       };
             // (round T3PARTICLES) its engine particles' textures, written with its animations (writeCareerAnims)
             if (rigOf?.engineParticles !== undefined && install !== undefined)
@@ -997,9 +1001,12 @@ function frontEndExtras(
         careerLevelModels.set(career, models);
     const anims = casAnimScripts(scripts, sourceWeights(career.game));
     const start = frontEndStart(source);
+    const placedAs = PLACED_AS[career.game.toUpperCase()];
     return {
         backs,
         brought,
+        // (round T4SEL, D-126: screens standing at others' places)
+        ...(placedAs === undefined ? {} : { placedAs }),
         ...((shop) => (shop === undefined ? {} : { shop }))(shopSkaterScript(career.game, scripts)),
         ...(start.length ? { start } : {}),
         // (round SHOPCAM: a level select showing its levels' pictures as objects its scripts make and remove -
@@ -3561,8 +3568,18 @@ function builtAnims(career: Career): BuiltAnims | undefined {
     }
     return built;
 }
+// (round T4SEL) The career's load script ends by loading its special items' sets (career_special_items.ts) - once, at
+// the career's start, as its game loaded them at its own.
 function careerAnimsScripts(careers: readonly Career[]): string {
-    return careers.map((c) => builtAnims(c)?.script ?? "").join("");
+    return careers
+        .map((c) => {
+            const built = builtAnims(c);
+            const items = careerTricks.get(c)?.specialItems?.load;
+            if (!items) return built?.script ?? "";
+            if (built === undefined) exitWith(`career ${c.id}: special items, but no load script to load them from`);
+            return withCallAtEnd(built.script, built.own?.script ?? loadScript(c.id), items);
+        })
+        .join("");
 }
 // (round T3PARTICLES) Each career's engine particle textures (career_anims.ts engineParticleTextures), by addMoves.
 const careerParticleTextures = new WeakMap<Career, Map<string, Buffer>>();
@@ -3582,6 +3599,14 @@ export function writeCareerAnims(careers: readonly Career[], overlay: string): s
                 `career ${career.id}: ${textures.size} engine particle textures (${[...textures.keys()].map((k) => path.basename(k, ".img.xbx")).join(" ")})`,
             );
         }
+        // (round T4SEL) its special items' skeletons, models and animations
+        const items = careerTricks.get(career)?.specialItems;
+        if (items?.load)
+            report.push(
+                `career ${career.id}: its special items (${items.items.length}: ${items.items.join(" ")}) - ${items.port.write(overlay)}`,
+            );
+        if (items?.unconverted.length)
+            report.push(`career ${career.id}: special items not converted: ${items.unconverted.join(" ")}`);
         const built = builtAnims(career);
         if (built === undefined) continue;
         report.push(

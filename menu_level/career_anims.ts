@@ -29,10 +29,12 @@ import { type Track, writeAnim } from "thug2-level-converter-core/level_port/thu
 import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
 import { decodeLatin1 } from "thug2-level-converter-core/lib/text.ts";
 import * as thps3Peds from "thug2-thps3-level-converter/thps3_levels/thps3_peds.ts";
+import { Thps4Animals } from "thug2-thps4-level-converter/thps4_levels/thps4_animals.ts";
 import type { Clip, Retarget } from "../retarget/retarget.ts";
 import * as thps3Skater from "../retarget/thps3_skater.ts";
 import * as thps4Skater from "../thps4_skater/convert.ts";
 import type { OwnSkater } from "../thps4_skater/own_skeleton.ts";
+import type { SpecialItemPort } from "./career_special_items.ts";
 import { nativeImg } from "./loading_art.ts";
 
 // The key a script hands an animation by (PlayAnim Anim=..., the trick scripts' Anim=<OutAnim>).
@@ -280,6 +282,8 @@ export const SKATER_RIGS: Readonly<
             memberScripts?: Readonly<Record<string, string>>;
             // (round T3PARTICLES) the skater particles its engine made itself (EngineParticles)
             engineParticles?: EngineParticles;
+            // (round T4SEL) its converter of its special items (career_special_items.ts)
+            specialItems?: (install: string) => SpecialItemPort;
         }
     >
 > = {
@@ -309,6 +313,8 @@ export const SKATER_RIGS: Readonly<
         animSet: thps4Skater.SKATER_SET,
         rig: thps4Skater.rig,
         memberScripts: { SparksOn: "sparks_on", SparksOff: "sparks_off" },
+        // (round T4SEL) its props on its own skeletons, as the THPS4 converter makes its animals and skinned objects
+        specialItems: (install) => new Thps4Animals(install),
     },
 };
 
