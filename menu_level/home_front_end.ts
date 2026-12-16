@@ -73,6 +73,11 @@ export const HOME_CLIPS: Readonly<Record<string, string>> = {
     CAGR_cam1: HOME_SKATER_CLIP,
     level_select_cam: HOME_LEVELS_CLIP,
 };
+// (round FEHOME2) The animation sets THUG2's main-menu node file loaded (mainmenu.qb load_level_anims - the level
+// loader runs the node file's load_level_anims, the shop's here): THUG2's front-end clips (the spinning menu's skater
+// idles, Create-a-Skater's looks), loaded by the home setup as THUG2's camera clips are. Without them the skater's
+// front-end scripts ask for clips its set hasn't, and the engine holds its pose.
+export const HOME_LEVEL_ANIMS: readonly string[] = ["animload_THPS6_FrontEnd"];
 // THUG2's main-menu nodes its front-end scripts name, and the shop's node each answers for (D-126).
 export const HOME_NODES: Readonly<Record<string, string>> = {
     trg_playerrestart: HOME_SKATER_NODE,
@@ -143,6 +148,7 @@ export function homeScripts(setupScript: string | null): string {
     const loads = Object.entries(HOME_CLIPS)
         .map(([thug2, clip]) => `    LoadAsset "levels\\\\${HOME_LEVEL}\\\\${clip}.ska" desc=${thug2} \n`)
         .join("");
+    const anims = HOME_LEVEL_ANIMS.map((a) => `    ${a} \n`).join("");
     const layer = {
         front_end_shop_place: "home_front_end_skater",
         front_end_select_back_place: "home_front_end_skater",
@@ -164,7 +170,7 @@ export function homeScripts(setupScript: string | null): string {
         `    killskatercamanim all \n    PlaySkaterCamAnim name=<clip> play_hold \n} \n` +
         `script home_front_end_menu_camera {\n    SetActiveCamera id=skatercam0 \n    skater:unhide \n` +
         `    KillSkaterCamAnim all \n    PlaySkaterCamAnim skater=0 name=${HOME_MENU_CLIP} play_hold \n} \n` +
-        `script ${SETUP} {\n${setupScript === null ? "" : `    ${setupScript} \n`}${loads}} \n`
+        `script ${SETUP} {\n${setupScript === null ? "" : `    ${setupScript} \n`}${loads}${anims}} \n`
     );
 }
 

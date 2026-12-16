@@ -2,7 +2,7 @@
 
 import * as assert from "node:assert/strict";
 import { test } from "node:test";
-import { addBlankFirstLoad, addHomeFrontEnd, HOME_CLIPS, HOME_LAYER } from "./home_front_end.ts";
+import { addBlankFirstLoad, addHomeFrontEnd, HOME_CLIPS, HOME_LAYER, HOME_LEVEL_ANIMS } from "./home_front_end.ts";
 
 const LEVELS = `level_Mainmenu = {
     structure_name=level_Mainmenu
@@ -68,6 +68,8 @@ test("level_Mainmenu moves into the shop level and keeps what makes it THUG2's f
     const scripts = text.slice(text.indexOf(`${HOME_LAYER} = {`), text.indexOf("__register_checksums__"));
     assert.match(scripts, /script home_front_end_setup \{\n {4}thps4_skateshop_ported_setup \n/);
     for (const name of Object.keys(HOME_CLIPS)) assert.match(scripts, new RegExp(`desc=${name} \\n`));
+    // (round FEHOME2) THUG2's main-menu level's animation sets loaded too
+    for (const name of HOME_LEVEL_ANIMS) assert.match(scripts, new RegExp(`\\n {4}${name} \\n`));
     assert.match(scripts, /PlaySkaterCamAnim skater=0 name=SS_MenuCam play_hold/);
     assert.match(scripts, /b=head \{\n {12}clip = SS_Appearance_Face/);
     assert.equal(lines.length, 1);
