@@ -104,6 +104,9 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "terrain_sound_own_streams",
     "cam_anim_skip_by_skater_input",
     "random_seed_at_run_start",
+    "anim_wait_keeps_other_waits",
+    "frame_end_feeler_plumb",
+    "friction_in_doubles",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
