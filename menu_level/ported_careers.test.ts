@@ -207,6 +207,10 @@ test("Levels: the career .qb before preselect_random_parts, the goals dispatch b
     // (the career's level list is global: the pause menus open it in a level - C3FIX)
     assert.match(text, /script newfe_ported_career_menu \{/);
     assert.match(text, /script ported_career_change_level_menu \{/);
+    // (round T3SEL: the skater select's Back global too - the select opens in the career's front-end level and in a
+    // level's pause, where the front end's scripts aren't loaded)
+    assert.match(text, /script ported_career_select_back \{/);
+    assert.doesNotMatch(addToFrontEnd(FRONT_END, [CAREER]), /script ported_career_select_back \{/);
     const global = careersGlobal([CAREER]);
     // (round CAREERMOVES: no moves without addMoves - the game's own physics and trick set decide them, career_moves.ts)
     assert.match(

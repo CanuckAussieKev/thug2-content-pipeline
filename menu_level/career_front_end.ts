@@ -66,6 +66,10 @@ export const FRONT_END_HOOKS = {
     // (THPS3's scripts name no light command; THPS4's only set_level_lights and its objects' Mdl_NoDynLighting): their
     // front-end level's lights lit him. The career's none.
     skaterLights: "front_end_skater_lights",
+    // (round T3SEL) skateshop.qb select_skater_hmenu_focus: the highlighted skater lit with THUG2's main-menu lights
+    // (select_skater_relight_skater: the same main-menu colours as skaterLights, and FakeLights) - or, the ped picker's
+    // row, put in the dark. The career's none: its front-end level's lights light him, as skaterLights.
+    selectLights: "front_end_select_lights",
 } as const;
 // (port decision D-97) THUG2's logo picture its skater select draws
 export const THUG2_SELECT_LOGO = "thug_2";
@@ -593,6 +597,7 @@ export function frontEndLayer(
         [FRONT_END_HOOKS.casExit, extras.casAnims === undefined ? name("none") : name("cas_exit")],
         [FRONT_END_HOOKS.selectLogo, name("none")], // (port decision D-97)
         [FRONT_END_HOOKS.skaterLights, name("none")], // (round T3SHOP3: its front-end level's lights light him)
+        [FRONT_END_HOOKS.selectLights, name("none")], // (round T3SEL: the same, on the skater select)
     ];
     report.push(`career ${id}: its Select shortcut - ${selectHandler(source) ?? "none (its game had none)"}`);
     ns += `${global} = {\n${lend.map(([k, v]) => `    ${k}=${v}\n`).join("")}}\n`;
@@ -791,6 +796,28 @@ export function addSkaterLightsHook(text: string, script: string, file: string, 
     const lines = edit.m[0].replaceAll(new RegExp(`^${edit.m[1]}`, "gm"), "    ");
     if (!/skater_ambient_color/.test(lines)) throw new Error(`${file}: ${script}'s lights aren't the main menu's`);
     if (!define) return edit.text;
+    const def = `script ${hook} {\n${lines}}\n`;
+    const register = edit.text.indexOf("\n__register_checksums__");
+    const at = register >= 0 ? register + 1 : edit.text.length;
+    return edit.text.slice(0, at) + def + edit.text.slice(at);
+}
+
+// (round T3SEL) skateshop.qb select_skater_hmenu_focus: the highlighted skater's lights - its `if (<name> = ped)` block,
+// the ped picker's row in the dark, else select_skater_relight_skater (THUG2's main-menu colours) - a call of
+// front_end_select_lights (FRONT_END_HOOKS.selectLights), THUG2's statements as they were.
+const SELECT_LIGHTS =
+    /^( *)if \(<name> = ped\) \{ ?\n(?:\1 [^\n]*\n)*?\1\} else \{ ?\n\1 +select_skater_relight_skater ?\n\1\} ?\n/m;
+export function addSelectLightsHook(text: string): string {
+    const file = "skateshop.qb";
+    const hook = FRONT_END_HOOKS.selectLights;
+    const edit = inScript(
+        text,
+        "select_skater_hmenu_focus",
+        file,
+        SELECT_LIGHTS,
+        (m) => `${m[1]}${hook} name=<name>\n`,
+    );
+    const lines = edit.m[0].replaceAll(new RegExp(`^${edit.m[1]}`, "gm"), "    ");
     const def = `script ${hook} {\n${lines}}\n`;
     const register = edit.text.indexOf("\n__register_checksums__");
     const at = register >= 0 ? register + 1 : edit.text.length;

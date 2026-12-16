@@ -34,6 +34,7 @@ import { type CareerCheats, CHEAT_SCRIPTS, careerCheats, unlockGlobalsText } fro
 import {
     addCasExitHook,
     addCasPlaceHook,
+    addSelectLightsHook,
     addSelectLogoHook,
     addShopPlaceHooks,
     addSkaterLightsHook,
@@ -2500,6 +2501,37 @@ script ported_career_front_end_leave {
     }
     level_select_change_level_quit level=Load_MainMenu
 }
+// (round CAREERUI2) Back from the skater select a career row or its start opened (skateshop.qb select_skater_menu_back's
+// callback while ported_career_menu_open is set - addCareerMenuReturnSkateshop): the career's list, or - asked at the
+// career's start - the menu the career was opened from (its own menu with progress saved or a save to import, else the
+// CAREER menu), as THPS4's skater select went back to its career options. (round T3SEL: with the level scripts - loaded
+// in every level -, not the CAREER menu's in THUG2's front end: since round CAREERFE the select it goes back from opens
+// in the career's front-end level, and a career row's in a level's pause, where the front end's mainmenu_scripts.qb
+// isn't loaded - the callback named no script, Back left no menu)
+script ported_career_select_back {
+    if (ported_career_menu_start = 1) {
+        change ported_career_menu_start=0
+        change ported_career_menu_open=0
+        career = (ported_career_menu_career)
+        // (round CAREERFE: asked in its game's front-end level - THUG2's front end loaded again, the menu the career
+        // was opened from there: ported_career_quit_return to=start)
+        if ! LevelIs Load_MainMenu {
+            ported_career_front_end_leave to=start
+            return
+        }
+        if PortedCareer_HasSave career=<career> {
+            newfe_ported_career_start_menu career=<career>
+            return
+        }
+        if PortedCareer_CanImportSave career=<career> {
+            newfe_ported_career_start_menu career=<career>
+            return
+        }
+        newfe_career_menu
+        return
+    }
+    ported_career_menu_reopen
+}
 // (round CAREERSHOP2) A screen's place - THUG2's: none (its own scripts place its skater); a career with a front-end
 // level of its game's lends its (career_front_end.ts front_end_layer)
 script front_end_place {
@@ -4312,34 +4344,6 @@ script newfe_ported_career_begin {
     }
     newfe_ported_career_menu career=<career>
 }
-// (round CAREERUI2) Back from the skater select a career row or its start opened (skateshop.qb select_skater_menu_back's
-// callback while ported_career_menu_open is set - addCareerMenuReturnSkateshop): the career's list, or - asked at the
-// career's start - the menu the career was opened from (its own menu with progress saved or a save to import, else the
-// CAREER menu), as THPS4's skater select went back to its career options.
-script ported_career_select_back {
-    if (ported_career_menu_start = 1) {
-        change ported_career_menu_start=0
-        change ported_career_menu_open=0
-        career = (ported_career_menu_career)
-        // (round CAREERFE: asked in its game's front-end level - THUG2's front end loaded again, the menu the career
-        // was opened from there: ported_career_quit_return to=start)
-        if ! LevelIs Load_MainMenu {
-            ported_career_front_end_leave to=start
-            return
-        }
-        if PortedCareer_HasSave career=<career> {
-            newfe_ported_career_start_menu career=<career>
-            return
-        }
-        if PortedCareer_CanImportSave career=<career> {
-            newfe_ported_career_start_menu career=<career>
-            return
-        }
-        newfe_career_menu
-        return
-    }
-    ported_career_menu_reopen
-}
 ` + CAREER_START_SCRIPTS;
 
 // The year each source game came out - a fact of the game: the CAREER menu lists the ported careers by it (after
@@ -4429,7 +4433,37 @@ function insertAfterLineOnce(text: string, anchor: string, insert: string, file:
 export function addSkaterSelectLoad(text: string): string {
     return insertAfterLineOnce(text, SS_LOAD_ANCHOR, SS_LOAD_CAREER, "skateshop.qb");
 }
+// (round T3SEL) The skater select's front-end test (select_skater_hmenu_focus `if LevelIs Load_MainMenu`): in THUG2's
+// front end the highlighted skater is loaded and made the shop skater as the row is focused (load_pro_skater, its
+// lights, MakeSkaterGoto SkateshopAI, its name); in a level (the pause menu's select) only the stats change and the
+// choice loads him. A career's front-end level (ported_career_front_end_up: THPS3's and THPS4's skate shops) is a front
+// end - and both games loaded the highlighted pro there: THPS4's select_skater_hmenu_focus under `if LevelIs
+// load_skateshop` (its front-end level) runs load_pro_skater and MakeSkaterGoto SkateshopAI, THPS3's promenu.qb
+// do_prev_pro_skater / do_next_pro_skater run LoadNextUnlockedPro (THPS3.exe 0x0041FE30: the next unlocked pro's
+// profile, then the script load_pro_skater - casmenu.qb: SetPlayerAppearance, reload_cas: ReloadCurrentSkater,
+// reset_skateshop_skater). So the test is true there too; the lights inside it are a front-end hook
+// (career_front_end.ts addSelectLightsHook - THUG2's main-menu lights, the career's none).
+const SELECT_FRONT_END_TEST = /^( *)if LevelIs Load_MainMenu \{ ?\n/m;
+const selectFrontEndTest = (i: string): string =>
+    `${i}<select_front_end> = 0\n${i}if LevelIs Load_MainMenu {\n${i}    <select_front_end> = 1\n${i}}\n` +
+    `${i}if (ported_career_front_end_up = 1) {\n${i}    <select_front_end> = 1\n${i}}\n` +
+    `${i}if (<select_front_end> = 1) {\n`;
+export function addSelectFrontEnd(text: string): string {
+    const head = "script select_skater_hmenu_focus {";
+    const start = text.indexOf(head);
+    if (start < 0 || text.indexOf(head, start + 1) >= 0) exitWith(`skateshop.qb: "${head}" not found once`);
+    const next = text.indexOf("\nscript ", start + 1);
+    const end = next < 0 ? text.length : next + 1;
+    const body = text.slice(start, end);
+    const m = SELECT_FRONT_END_TEST.exec(body);
+    if (m === null || SELECT_FRONT_END_TEST.exec(body.slice(m.index + m[0].length)) !== null)
+        exitWith("skateshop.qb: select_skater_hmenu_focus's `if LevelIs Load_MainMenu` not found once");
+    const edited = body.slice(0, m.index) + selectFrontEndTest(m[1]!) + body.slice(m.index + m[0].length);
+    return text.slice(0, start) + edited + text.slice(end);
+}
 export function addCareerMenuReturnSkateshop(text: string): string {
+    text = addSelectLightsHook(text); // (round T3SEL: career_front_end.ts)
+    text = addSelectFrontEnd(text); // (round T3SEL)
     text = addShopSkaterScripts(text);
     text = addShopPlaceHooks(text); // (round CAREERSHOP2: career_front_end.ts)
     text = addSelectLogoHook(text); // (round COMBINEDFE, port decision D-97: career_front_end.ts)

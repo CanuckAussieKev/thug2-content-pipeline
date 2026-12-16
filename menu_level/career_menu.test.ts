@@ -92,7 +92,11 @@ test("CAREERUI2: the skater select's Back goes to the career's while a career sc
         "script SkateshopAI {\n    SkaterInit a ReturnControl\n    skater:Obj_MoveToNode name=trg_playerrestart orient\n" +
             "    skater:Rotate y=190\n    FakeLights percent=100 prefix=TRG_TR_Level_Light\n    stream_freq = 0\n    idle\n}\n",
         // (round T3LOOK: the select's board-off after its goto, which addShopSkaterScripts requires once)
-        "script select_skater_hmenu_focus {\n    MakeSkaterGoto SkateshopAI Params={}\n    skater:SwitchOffBoard\n}\n",
+        // (round T3SEL: its front-end test and lights, which addSelectFrontEnd / addSelectLightsHook require once)
+        "script select_skater_hmenu_focus {\n    if LevelIs Load_MainMenu {\n        load_pro_skater\n" +
+            "        if (<name> = ped) {\n            front_end_level_lights percent=0\n        } else {\n" +
+            "            select_skater_relight_skater\n        }\n" +
+            "        MakeSkaterGoto SkateshopAI Params={}\n        skater:SwitchOffBoard\n    }\n}\n",
         "script select_skater_menu_add_hmenu_items {\n        if ! GetGlobalFlag flag=(<unlock_flag> + 0) {\n        }\n}\n",
         // (round T3LOAD: the select's Load Skater, which addSkaterSelectLoad requires once)
         "script ss_overwrite_warning {\n    x\n}\n",
@@ -112,6 +116,16 @@ test("CAREERUI2: the skater select's Back goes to the career's while a career sc
         /script select_skater_menu_back \{\n {4}if \(ported_career_menu_open = 1\) \{\n {8}callback = ported_career_select_back\n/,
     );
     assert.match(out, /ported_career_menu_start = 0\n/);
+    // (round T3SEL: the highlighted pro loaded in a career's front-end level too - THPS3.exe 0x0041FE30, THPS4's
+    // skateshop.qb - and the lights a hook the career lends)
+    assert.match(
+        out,
+        /script select_skater_hmenu_focus \{\n {4}<select_front_end> = 0\n {4}if LevelIs Load_MainMenu \{\n {8}<select_front_end> = 1\n {4}\}\n {4}if \(ported_career_front_end_up = 1\) \{\n {8}<select_front_end> = 1\n {4}\}\n {4}if \(<select_front_end> = 1\) \{\n {8}load_pro_skater\n {8}front_end_select_lights name=<name>\n {8}MakeSkaterGoto/,
+    );
+    assert.match(
+        out,
+        /script front_end_select_lights \{\n {4}if \(<name> = ped\) \{\n {8}front_end_level_lights percent=0\n {4}\} else \{\n {8}select_skater_relight_skater\n {4}\}\n\}\n/,
+    );
 });
 
 test("levelSelectSigns (round SHOPCAM): a prefix removed then the entry's object made, the locked one by name", () => {
