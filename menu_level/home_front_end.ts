@@ -25,7 +25,8 @@
 //
 // No splash: the game's first load (THUG2's start-up picture, loading_screens.qb startup_loading_screen's "loadscrn",
 // then the main menu's loading picture) shows a blank loading screen instead - the loading console over black - and
-// the menus come up over the shop. Later loads of the front end keep their pictures.
+// the menus come up over the shop. Later loads of the front end (quitting a level) keep the frame up before them
+// until the shop's first frame - no loading picture (round FEHOME2, D-130).
 //
 // The cameras and nodes are THPS4's own, named in its scripts:
 //   SS_MenuCam - its main menu's camera: the Player1 restart's trigger script (thps4_skateshop.qb TRG_SS_Skater01Script
@@ -217,10 +218,12 @@ export function addHomeFrontEnd(levelsText: string): HomeFrontEnd {
     return { text, lines };
 }
 
-// loading_screens.qb (NeverScript): the game's first load shows no picture - startup_loading_screen's start-up picture
-// ("loadscrn") and the first load of a front_end_backdrop level a blank loading screen. Unchanged when its statements
-// aren't found once each.
-export function addBlankFirstLoad(text: string): { text: string; lines: string[] } {
+// loading_screens.qb (NeverScript): a front_end_backdrop level loads with no picture - the game's first load
+// (startup_loading_screen's start-up picture, "loadscrn", and the level's first load) a blank loading screen; every
+// later load of it (round FEHOME2, D-130: quitting a level to the main menu) the frame up before the change kept
+// (DisplayLoadingScreen freeze, the original's own) until the shop's first frame - no loading picture (the park
+// editor's parked screen as before). Unchanged when its statements aren't found once each.
+export function addHomeLoadingScreens(text: string): { text: string; lines: string[] } {
     const startup = /(^ *)Displayloadingscreen "loadscrn" *$/gim;
     const found = [...text.matchAll(startup)];
     const handle = /^script load_level_handle_loading_screen \{ *\n/im.exec(text);
@@ -240,7 +243,18 @@ export function addBlankFirstLoad(text: string): { text: string; lines: string[]
         "            change ANY_LEVEL_LOADED_YET=1 \n" +
         "            return \n" +
         "        } \n" +
+        "        if IsTrue parked_loading_screen_in_use { \n" +
+        "            parked_loading_screen_clear \n" +
+        "            return \n" +
+        "        } \n" +
+        "        Displayloadingscreen freeze \n" +
+        "        return \n" +
         "    } \n";
     text = text.slice(0, at) + first + text.slice(at);
-    return { text, lines: ["loading_screens.qb: the first load shows no picture (blank)"] };
+    return {
+        text,
+        lines: [
+            "loading_screens.qb: the front end's loads show no picture (the first blank, the later ones the frame kept)",
+        ],
+    };
 }

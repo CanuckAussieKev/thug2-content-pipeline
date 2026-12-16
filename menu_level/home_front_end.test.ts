@@ -2,7 +2,7 @@
 
 import * as assert from "node:assert/strict";
 import { test } from "node:test";
-import { addBlankFirstLoad, addHomeFrontEnd, HOME_CLIPS, HOME_LAYER, HOME_LEVEL_ANIMS } from "./home_front_end.ts";
+import { addHomeFrontEnd, addHomeLoadingScreens, HOME_CLIPS, HOME_LAYER, HOME_LEVEL_ANIMS } from "./home_front_end.ts";
 
 const LEVELS = `level_Mainmenu = {
     structure_name=level_Mainmenu
@@ -96,12 +96,17 @@ script load_level_handle_loading_screen {
     }
 }
 `;
-    const { text } = addBlankFirstLoad(src);
+    const { text } = addHomeLoadingScreens(src);
     assert.match(text, /Displayloadingscreen blank \n/);
     assert.ok(!text.includes('"loadscrn"'));
     assert.match(
         text,
         /script load_level_handle_loading_screen \{\n {4}if GotParam front_end_backdrop \{\n {8}if \(ANY_LEVEL_LOADED_YET = 0\) \{\n {12}Displayloadingscreen blank \n[\s\S]*\n {4}if IsTrue parked_loading_screen_in_use/,
     );
-    assert.deepEqual(addBlankFirstLoad("nothing").text, "nothing");
+    // (round FEHOME2, D-130) its later loads: the frame kept, the park editor's parked screen first as before
+    assert.match(
+        text,
+        /change ANY_LEVEL_LOADED_YET=1 \n {12}return \n {8}\} \n {8}if IsTrue parked_loading_screen_in_use \{ \n {12}parked_loading_screen_clear \n {12}return \n {8}\} \n {8}Displayloadingscreen freeze \n {8}return \n {4}\} \n/,
+    );
+    assert.deepEqual(addHomeLoadingScreens("nothing").text, "nothing");
 });

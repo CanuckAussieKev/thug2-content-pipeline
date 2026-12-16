@@ -1241,14 +1241,14 @@ async function main(): Promise<number> {
             return loadingArt ? loadingArtGames.applyLoadingScreens(text, loadingArt.art) : text;
         };
         const overlayLoadingScreens = (text: string): string =>
-            home ? homeFrontEnd.addBlankFirstLoad(text).text : text;
+            home ? homeFrontEnd.addHomeLoadingScreens(text).text : text;
         if (home) {
             const levelsNow = portedCareers.addToLevels(
                 ported ? portedLevels.addToLevels(addSkateshopLevel(levels), ported) : addSkateshopLevel(levels),
                 careers,
             );
             for (const line of homeFrontEnd.addHomeFrontEnd(levelsNow).lines) print(`home front end: ${line}`);
-            const loading = homeFrontEnd.addBlankFirstLoad(
+            const loading = homeFrontEnd.addHomeLoadingScreens(
                 decompile(prxFile(qbScripts, homeFrontEnd.LOADING_SCREENS_QB), "loading_screens.qb"),
             );
             for (const line of loading.lines) print(`home front end: ${line}`);
