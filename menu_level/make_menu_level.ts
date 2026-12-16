@@ -78,6 +78,7 @@ import * as artPicksFile from "./art_picks.ts"; // (the user's decided pictures 
 import * as careerCasMenu from "./career_cas.ts"; // (round CAREERCAS2: Edit Skater's categories as a list)
 import * as careerComplete from "./career_complete.ts"; // (GAME OPTIONS' CREATE 100% CAS)
 import { reEscape } from "./career_complete.ts";
+import { addSkaterLightsHook } from "./career_front_end.ts"; // (round T3SHOP3: THUG2's main-menu skater lights a hook)
 import * as careerMenus from "./career_menus.ts"; // (YOUR OPTIONS scoped to the active career)
 import { addCareerPauseMenu, addEditTricksMidRun, EDIT_TRICKS_QB } from "./career_pause.ts";
 import * as careerSkin from "./career_skin.ts";
@@ -873,7 +874,9 @@ export function addCreate100Cas(decompile: Decompile, write: Write, pre: string,
         levelQbs,
     );
     const options = decompile(prxFile(path.join(pre, "mainmenu_scripts.prx"), OPTIONS_MENU_QB), "mainmenu_options.qb");
-    write(careerComplete.optionsMenu(options, data), OPTIONS_MENU_QB);
+    // (round T3SHOP3: TauntAI's main-menu skater lights the hook front_end_skater_lights - mainmenu_cas.qb defines it)
+    const lit = addSkaterLightsHook(options, "TauntAI", "mainmenu_options.qb", false);
+    write(careerComplete.optionsMenu(lit, data), OPTIONS_MENU_QB);
     print(`CREATE 100% CAS (GAME OPTIONS):\n${careerComplete.describe(data)}`);
 }
 

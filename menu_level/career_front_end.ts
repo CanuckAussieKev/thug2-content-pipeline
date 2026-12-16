@@ -57,6 +57,15 @@ export const FRONT_END_HOOKS = {
     // (round COMBINEDFE, port decision D-97) skateshop.qb create_select_skater_menu: THUG2's own logo sprite on its skater
     // select (texture=thug_2) - a career's screens show only its game's pictures: the career's none
     selectLogo: "front_end_select_logo",
+    // (round T3SHOP3) mainmenu_cas.qb CasAI, mainmenu_options.qb TauntAI: the skater's own lights set to THUG2's
+    // main-menu colours (the model lights' ambient and two diffuse colours from mainmenu_scripts.qb's
+    // skater_ambient_color / skater_diffuse_color1 / 2, and their directions) - THUG2's main-menu level's look, as its
+    // FakeLights. Outside that level those globals don't exist (mainmenu_scripts.qb loads with it alone): every colour
+    // read 0 and the skater was drawn black from Create-a-Skater on (a career's Change Appearance / Change Board) until
+    // the next level change reset its lights. The careers' games never set their skater's lights in their front ends
+    // (THPS3's scripts name no light command; THPS4's only set_level_lights and its objects' Mdl_NoDynLighting): their
+    // front-end level's lights lit him. The career's none.
+    skaterLights: "front_end_skater_lights",
 } as const;
 // (port decision D-97) THUG2's logo picture its skater select draws
 export const THUG2_SELECT_LOGO = "thug_2";
@@ -583,6 +592,7 @@ export function frontEndLayer(
         [FRONT_END_HOOKS.levelTv, extras.tvs === undefined ? name("none") : name("level_tv")],
         [FRONT_END_HOOKS.casExit, extras.casAnims === undefined ? name("none") : name("cas_exit")],
         [FRONT_END_HOOKS.selectLogo, name("none")], // (port decision D-97)
+        [FRONT_END_HOOKS.skaterLights, name("none")], // (round T3SHOP3: its front-end level's lights light him)
     ];
     report.push(`career ${id}: its Select shortcut - ${selectHandler(source) ?? "none (its game had none)"}`);
     ns += `${global} = {\n${lend.map(([k, v]) => `    ${k}=${v}\n`).join("")}}\n`;
@@ -769,6 +779,22 @@ export function addCasPlaceHook(text: string): string {
     const register = turn.text.indexOf("\n__register_checksums__");
     const at = register >= 0 ? register + 1 : turn.text.length;
     return turn.text.slice(0, at) + def + turn.text.slice(at);
+}
+
+// (round T3SHOP3) A front-end skater script's lights (FRONT_END_HOOKS.skaterLights: CasAI's, TauntAI's - from its
+// model-lights check through its second light's direction) a call of front_end_skater_lights. `define`: the script
+// written into this file, THUG2's statements as they were (once - mainmenu_cas.qb's; the files load together).
+const SKATER_LIGHTS = /^( *)if ! Obj_HasModelLights \{ ?\n(?:\1[^\n]*\n)*?\1Obj_SetLightDirection index=1 [^\n]*\n/m;
+export function addSkaterLightsHook(text: string, script: string, file: string, define: boolean): string {
+    const hook = FRONT_END_HOOKS.skaterLights;
+    const edit = inScript(text, script, file, SKATER_LIGHTS, (m) => `${m[1]}${hook}\n`);
+    const lines = edit.m[0].replaceAll(new RegExp(`^${edit.m[1]}`, "gm"), "    ");
+    if (!/skater_ambient_color/.test(lines)) throw new Error(`${file}: ${script}'s lights aren't the main menu's`);
+    if (!define) return edit.text;
+    const def = `script ${hook} {\n${lines}}\n`;
+    const register = edit.text.indexOf("\n__register_checksums__");
+    const at = register >= 0 ? register + 1 : edit.text.length;
+    return edit.text.slice(0, at) + def + edit.text.slice(at);
 }
 
 // (round CAREERFE2) mainmenu_cas.qb edit_skater_exit_sub_menu: a part's menu left runs front_end_cas_exit

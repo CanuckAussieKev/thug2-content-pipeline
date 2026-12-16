@@ -6,6 +6,7 @@ import {
     addCasPlaceHook,
     addSelectLogoHook,
     addShopPlaceHooks,
+    addSkaterLightsHook,
     calledPlace,
     FRONT_END_HOOKS,
     frontEndLayer,
@@ -169,6 +170,40 @@ test("addShopPlaceHooks: THUG2's main-menu placements and lights made scripts of
         /script front_end_level_lights \{\n {4}FakeLights percent=<percent> prefix=TRG_TR_Level_Light\n\}\n__register_checksums__/,
     );
     assert.throws(() => addShopPlaceHooks(SKATESHOP.replace("    skater:Rotate y=190\n", "")), /not found once/);
+});
+
+// (round T3SHOP3) THUG2's main-menu skater lights (mainmenu_scripts.qb's globals) a hook; a career's layer lends none.
+const CAS_AI = `script CasAI {
+    if ! GotParam no_init {
+        ClearExceptions 
+        if ! Obj_HasModelLights {
+            script_assert "No skater lighting!" 
+        } 
+        Obj_SetLightAmbientColor {
+            r=(skater_ambient_color [0]) 
+        } 
+        Obj_SetLightDirection index=0 heading=60 pitch=350 
+        Obj_SetLightDirection index=1 heading=-190 pitch=270 
+        CancelRotateDisplay 
+    } 
+} 
+__register_checksums__ x
+`;
+test("addSkaterLightsHook: CasAI's main-menu lights a script of their own, THUG2's statements as they were", () => {
+    const out = addSkaterLightsHook(CAS_AI, "CasAI", "mainmenu_cas.qb", true);
+    assert.match(out, /ClearExceptions \n {8}front_end_skater_lights\n {8}CancelRotateDisplay/);
+    assert.match(
+        out,
+        /script front_end_skater_lights \{\n {4}if ! Obj_HasModelLights \{\n {8}script_assert[^\n]*\n {4}\} \n {4}Obj_SetLightAmbientColor \{\n {8}r=\(skater_ambient_color \[0\]\) \n {4}\} \n {4}Obj_SetLightDirection index=0 [^\n]*\n {4}Obj_SetLightDirection index=1 heading=-190 pitch=270 \n\}\n__register_checksums__/,
+    );
+    // TauntAI's file only calls it
+    const taunt = addSkaterLightsHook(CAS_AI.replace("CasAI", "TauntAI"), "TauntAI", "mainmenu_options.qb", false);
+    assert.doesNotMatch(taunt, /script front_end_skater_lights/);
+    assert.match(taunt, /front_end_skater_lights\n/);
+    assert.throws(
+        () => addSkaterLightsHook(CAS_AI.replace("skater_ambient_color", "x"), "CasAI", "mainmenu_cas.qb", true),
+        /aren't the main menu's/,
+    );
 });
 
 test("addCasPlaceHook: CasAI's placement a script of its own, THUG2's statements as they were", () => {

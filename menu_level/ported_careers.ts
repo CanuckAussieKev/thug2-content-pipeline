@@ -36,6 +36,7 @@ import {
     addCasPlaceHook,
     addSelectLogoHook,
     addShopPlaceHooks,
+    addSkaterLightsHook,
     calledPlace,
     casAnimScripts,
     type FrontEndExtras,
@@ -4611,6 +4612,7 @@ export function addCareerMenuReturnCas(text: string): string {
     text = addFrontEndInit(text, "CasAI", "mainmenu_cas.qb");
     text = addCasPlaceHook(text); // (round CAREERSHOP2: career_front_end.ts)
     text = addCasExitHook(text); // (round CAREERFE2: career_front_end.ts)
+    text = addSkaterLightsHook(text, "CasAI", "mainmenu_cas.qb", true); // (round T3SHOP3: career_front_end.ts)
     text = replaceOnce(text, OPTION_LOCK, OPTION_LOCK_CAREER, "mainmenu_cas.qb");
     text = addDeckLock(text);
     return insertAfterOnce(text, CAS_EXIT_ANCHOR, CAS_EXIT_RETURN, "mainmenu_cas.qb");
