@@ -765,6 +765,24 @@ export function addSelectLogoHook(text: string): string {
     return edit.text.slice(0, at) + def + edit.text.slice(at);
 }
 
+// (round RESUMELIVE) skateshop.qb create_select_skater_menu: it makes the highlighted skater's stats block, then gives its
+// row of skaters the focus - whose handler (select_skater_hmenu_focus) destroys that block before anything of it is seen
+// and makes the block again. The first one isn't made: half the time the screen's making took was its two blocks.
+export function dropStatsBlockMadeTwice(text: string): string {
+    const file = "skateshop.qb";
+    const [start, end] = scriptBody(text, "select_skater_hmenu_focus", file);
+    if (
+        !/^ {4}if ObjectExists id=stats_block_anchor \{ *\n {8}DestroyScreenElement id=stats_block_anchor *\n {4}\} *\n/m.test(
+            text.slice(start, end),
+        )
+    ) {
+        throw new Error(`${file}: select_skater_hmenu_focus doesn't take the stats block down`);
+    }
+    const block =
+        /^ {4}stats_menu_create_stats_block [^\n{]*\n(?=[\s\S]*^ {4}FireEvent type=focus target=select_skater_hmenu )/im;
+    return inScript(text, "create_select_skater_menu", file, block, () => "").text;
+}
+
 // skateshop.qb: SkateshopAI's placement of the shop skater (its node, then its turn), the skater select's Back putting it
 // there again (select_skater_menu_back), and every FakeLights of THUG2's main-menu lights - each a call of a script of its
 // own holding THUG2's statement as it was (FRONT_END_HOOKS).

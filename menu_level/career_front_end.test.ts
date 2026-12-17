@@ -8,6 +8,7 @@ import {
     addShopPlaceHooks,
     addSkaterLightsHook,
     calledPlace,
+    dropStatsBlockMadeTwice,
     FRONT_END_HOOKS,
     frontEndLayer,
     frontEndStart,
@@ -446,6 +447,21 @@ test("addSelectLogoHook (port decision D-97): THUG2's logo sprite on its skater 
     );
     const layer = frontEndLayer("t3", thps3Like(), new Map([["menu", "Menu"]]), "Menu");
     assert.match(layer.ns, /\n {4}front_end_select_logo=t3_front_end_none\n/);
+});
+
+test("dropStatsBlockMadeTwice (round RESUMELIVE): the stats block the row's focus destroys and makes again isn't made first", () => {
+    const focus =
+        "script select_skater_hmenu_focus {\n    if ObjectExists id=stats_block_anchor {\n" +
+        "        DestroyScreenElement id=stats_block_anchor \n    } \n    if ! (<name> = ped) {\n" +
+        "        stats_menu_create_stats_block {\n            parent=p \n        } \n    } \n}\n";
+    const create = (block: string, fire: string) =>
+        `script create_select_skater_menu {\n    x \n${block}    y \n${fire}}\n`;
+    const block = "    stats_menu_create_stats_block parent=p not_focusable on=on scale=0.85 \n";
+    const fire = "    FireEvent Type=focus target=select_skater_hmenu data={child_id=<current_skater>} \n";
+    assert.equal(dropStatsBlockMadeTwice(create(block, fire) + focus), create("", fire) + focus);
+    // (no focus given, or a focus that leaves the block: the first one is the one seen)
+    assert.throws(() => dropStatsBlockMadeTwice(create(block, "") + focus));
+    assert.throws(() => dropStatsBlockMadeTwice(create(block, fire) + "script select_skater_hmenu_focus {\n}\n"));
 });
 
 test("screenPlace (round SHOPCAM): its literal Kill / Create kept in order, none under a switch's case", () => {

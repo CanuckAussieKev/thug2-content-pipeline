@@ -73,6 +73,7 @@ const CAREER: Career = {
 };
 
 const LEVELS = `script load_level {
+    do_unload_unloadable 
     if gotparam qb {
         preselect_random_parts <...>
     }
@@ -195,6 +196,8 @@ test("no career: the files as they are", () => {
 
 test("Levels: the career .qb before preselect_random_parts, the goals dispatch before goals_script, the careers", () => {
     const text = addToLevels(LEVELS, [CAREER]);
+    // (round RESUMELIVE) the clips every level loads let go of for the load in a network game only
+    assert.match(text, /script load_level \{\n {4}if InNetGame \{\n {8}do_unload_unloadable\n {4}\}\n/);
     assert.ok(text.indexOf("ported_career_level_qb load_script") < text.indexOf("preselect_random_parts"));
     assert.ok(text.indexOf("ported_career_level_goals load_script") < text.indexOf("if gotparam goals_script"));
     // (round T3SHOP: the career's front end down at each load, up again in its front-end level - no timed run there)
