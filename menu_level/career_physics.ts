@@ -108,6 +108,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "frame_end_feeler_plumb",
     "friction_in_doubles",
     "sparks_end_off_the_rail",
+    "goals_after_objects",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -135,12 +136,21 @@ export const SPARKS_END_OFF_RAIL: Readonly<Record<string, string>> = {
     THPS4: "the skater update 0x004CA030: +0x270C (the need), +0x3520 (the state, 4), +0x270D (on) -> TurnOffSkaterSparks",
 };
 export const SPARKS_END = "sparks_end_off_the_rail";
+// Which source games' engines updated the goals after the objects and the skater each frame (THUG2: before them) - where;
+// made the engine difference goals_after_objects. THPS3 had no goal manager.
+export const GOALS_AFTER_OBJECTS: Readonly<Record<string, string>> = {
+    THPS4:
+        "one task list, every task at priority 0, the newest first (0x00405DF0): the objects and the skater (0x004B4EA0), " +
+        "then the skate module made at start-up (0x004F7BB0 -> 0x004F9280: Game_Update)",
+};
+export const GOALS_LATE = "goals_after_objects";
 // The career's engine flags with its game's facts above added.
 export function withEngineFacts(game: string, engine: readonly string[] = []): string[] {
     const source = game.toUpperCase();
     const facts = [
         ...(RUN_START_RANDOM[source]?.reseeds ? [RUN_START_RESEED] : []),
         ...(SPARKS_END_OFF_RAIL[source] !== undefined ? [SPARKS_END] : []),
+        ...(GOALS_AFTER_OBJECTS[source] !== undefined ? [GOALS_LATE] : []),
     ];
     return [...engine, ...facts.filter((fact) => !engine.includes(fact))];
 }

@@ -3,7 +3,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
-import { careerPhysics, RUN_START_RESEED, SPARKS_END, statIndexOf, withEngineFacts } from "./career_physics.ts";
+import {
+    careerPhysics,
+    GOALS_LATE,
+    RUN_START_RESEED,
+    SPARKS_END,
+    statIndexOf,
+    withEngineFacts,
+} from "./career_physics.ts";
 
 // A compiled .qb of globals (`name = value` lines), as the games' files are: 0x16 name, 0x07 =, the value; then the
 // names' table (0x2B) and the closing 0x00.
@@ -142,6 +149,10 @@ test("careerPhysics: the source game's skater exception list becomes the profile
 test("withEngineFacts: what a career's game's engine did added, once", () => {
     assert.deepEqual(withEngineFacts("thps3", ["no_robot_rail"]), ["no_robot_rail", RUN_START_RESEED, SPARKS_END]);
     assert.deepEqual(withEngineFacts("THPS3", [RUN_START_RESEED]), [RUN_START_RESEED, SPARKS_END]);
-    assert.deepEqual(withEngineFacts("thps4", ["no_robot_rail", SPARKS_END]), ["no_robot_rail", SPARKS_END]);
+    assert.deepEqual(withEngineFacts("thps4", ["no_robot_rail", SPARKS_END]), [
+        "no_robot_rail",
+        SPARKS_END,
+        GOALS_LATE,
+    ]);
     assert.deepEqual(withEngineFacts("thug1"), []);
 });
