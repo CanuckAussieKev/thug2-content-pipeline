@@ -96,12 +96,15 @@ test("CAREERUI2: the skater select's Back goes to the career's while a career sc
         "script select_skater_hmenu_focus {\n    if LevelIs Load_MainMenu {\n        load_pro_skater\n" +
             "        if (<name> = ped) {\n            front_end_level_lights percent=0\n        } else {\n" +
             "            select_skater_relight_skater\n        }\n" +
-            "        MakeSkaterGoto SkateshopAI Params={}\n        skater:SwitchOffBoard\n    }\n}\n",
+            "        MakeSkaterGoto SkateshopAI Params={}\n        skater:SwitchOffBoard\n    }\n" +
+            // (round RESUMELIVE: the stats block it makes again, which dropStatsBlockMadeTwice requires)
+            "    if ObjectExists id=stats_block_anchor {\n        DestroyScreenElement id=stats_block_anchor\n    }\n}\n",
         "script select_skater_menu_add_hmenu_items {\n        if ! GetGlobalFlag flag=(<unlock_flag> + 0) {\n        }\n}\n",
         // (round T3LOAD: the select's Load Skater, which addSkaterSelectLoad requires once)
         "script ss_overwrite_warning {\n    x\n}\n",
         // (round COMBINEDFE: the select's logo sprite, which addSelectLogoHook requires once - port decision D-97)
-        "script create_select_skater_menu {\n    CreateScreenElement {\n        Type=SpriteElement \n        texture=thug_2 \n    } \n}\n",
+        "script create_select_skater_menu {\n    CreateScreenElement {\n        Type=SpriteElement \n        texture=thug_2 \n    } \n" +
+            "    stats_menu_create_stats_block parent=p on=on\n    FireEvent type=focus target=select_skater_hmenu data={x}\n}\n",
         // (round CAREERFE: the select's choice - in a level, the choice applied, then back to the game)
         "script select_skater_hmenu_choose {\n    if LevelIs Load_MainMenu {\n        launch_ss_menu\n    } else {\n" +
             "        load_pro_skater\n        exit_pause_menu\n    }\n}\n",

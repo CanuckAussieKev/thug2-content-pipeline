@@ -40,6 +40,7 @@ import {
     addSkaterLightsHook,
     calledPlace,
     casAnimScripts,
+    dropStatsBlockMadeTwice,
     type FrontEndExtras,
     type FrontEndLayer,
     frontEndGotos,
@@ -3453,6 +3454,16 @@ script ported_career_level_allowed {
 }
 `;
 
+// (round RESUMELIVE) load_level lets go of the clips every level but a front-end one loads (load_unloadable_anims, 1,000
+// of them) before it loads the level, and do_load_unloadable loads the same ones again at its end: the console's memory
+// for the load between the two. A network game's are others (do_load_unloadable: its players' only) - there as it was;
+// any other level change keeps them, and they are loaded once.
+const UNLOAD_ANCHOR = /^ {4}do_unload_unloadable *\n/gm;
+const UNLOAD_IN_NET = `    if InNetGame {
+        do_unload_unloadable
+    }
+`;
+
 // load_level's dispatches: in a ported career, the career's .qb of the level after the level's own .qb files (before
 // ParseNodeArray: its nodes are the level's then), and the career's goals script in place of the level's goals_script.
 const QB_ANCHOR = /^ {4}if gotparam qb \{ *\n {8}preselect_random_parts <\.\.\.> *\n/gm;
@@ -3499,6 +3510,9 @@ export function addToLevels(text: string, careers: readonly Career[]): string {
     const qbAt = [...text.matchAll(QB_ANCHOR)];
     if (qbAt.length !== 1) exitWith("Levels.qb: load_level's `preselect_random_parts` not found once");
     text = text.slice(0, qbAt[0]!.index) + QB_DISPATCH + text.slice(qbAt[0]!.index);
+    if ([...text.matchAll(UNLOAD_ANCHOR)].length !== 1)
+        exitWith("Levels.qb: load_level's `do_unload_unloadable` not found once");
+    text = text.replace(UNLOAD_ANCHOR, UNLOAD_IN_NET);
     text = replaceFirst(text, GOALS_ANCHOR, GOALS_DISPATCH + GOALS_ANCHOR);
     // (round T3SHOP) classic's timed run (load_level's AddGoal_TimedScorerun, skipped in THUG2's front end -
     // Load_Mainmenu) not added in a career's front end either: no run there, as its game's front end
@@ -4492,6 +4506,7 @@ export function addCareerMenuReturnSkateshop(text: string): string {
     text = addShopSkaterScripts(text);
     text = addShopPlaceHooks(text); // (round CAREERSHOP2: career_front_end.ts)
     text = addSelectLogoHook(text); // (round COMBINEDFE, port decision D-97: career_front_end.ts)
+    text = dropStatsBlockMadeTwice(text); // (round RESUMELIVE: career_front_end.ts)
     text = insertAfterOnce(text, LAUNCH_SS_ANCHOR, LAUNCH_SS_RETURN, "skateshop.qb");
     text = addSkaterSelectLoad(text);
     text = insertAfterOnce(text, SELECT_BACK_ANCHOR, SELECT_BACK_RETURN, "skateshop.qb");
