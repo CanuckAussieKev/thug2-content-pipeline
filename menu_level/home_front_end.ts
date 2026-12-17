@@ -93,7 +93,7 @@ export const HOME_NODES: Readonly<Record<string, string>> = {
 const LIGHT_FIELD = /^(ambient_|heading_|pitch_|red_|green_|blue_|mod_factor_)/i;
 // The level structure fields that are the level's own place: the shop's replace THUG2's main-menu level's (its scene's
 // and collision's pre files go - the shop's are loaded by name, as its own structure does).
-const PLACE_FIELDS = ["level_name", "level", "sky", "qb", "scnpre", "colpre"];
+const PLACE_FIELDS = ["level_name", "level", "sky", "qb", "scnpre", "colpre", "source_load_script"];
 
 export const HOME_LAYER = "home_front_end_layer";
 // The game's loading-screen scripts (qb_scripts.prx).
