@@ -27,6 +27,7 @@ Level_practice = {
     structure_name=Level_practice
     load_script=Load_practice
     level_name="thps4_skateshop"
+    source_load_script=Load_SkateShop
     level="thps4_skateshop"
     sky="thps4_skateshop_sky"
     setup_script=thps4_skateshop_ported_setup
@@ -58,6 +59,7 @@ test("level_Mainmenu moves into the shop level and keeps what makes it THUG2's f
         'sky="thps4_skateshop_sky"',
         "thps4_skateshop.qb",
         "heading_0=-220",
+        "source_load_script=Load_SkateShop", // (round SHOPNAME: the shop's scripts ask for it by THPS4's name)
     ])
         assert.ok(menu.includes(taken), taken);
     assert.match(menu, /setup_script=home_front_end_setup/);

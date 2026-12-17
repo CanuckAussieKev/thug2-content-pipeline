@@ -101,6 +101,7 @@ import { addPhotoMenu } from "./photo_menu.ts"; // (the pause menu's PHOTO MODE:
 import * as portedCareerHud from "./ported_career_hud.ts";
 import * as portedCareers from "./ported_careers.ts"; // (the ported careers: <staging>/careers/*.json)
 import * as scenicArt from "./scenic_art.ts"; // (pictures of the levels themselves, filtered, in place of the crops)
+import * as sourceNames from "./source_names.ts";
 import * as thugproNet from "./thugpro_net.ts"; // (THUGPRO's host flags and host scripts: TP-R17)
 
 const USAGE =
@@ -1233,9 +1234,14 @@ async function main(): Promise<number> {
                       path.join(game, homeEntry.staging ?? "", "levels", homeFrontEnd.HOME_LEVEL),
                   );
         const home = homeMissing.length === 0;
+        // (round SHOPNAME) the converted levels by their source games' names
+        const renamed = (ported?.levels ?? []).flatMap((e) =>
+            e.folder === undefined ? [] : [{ load: `Load_${portedLevels.loadOf(e)}`, folder: e.folder }],
+        );
         const overlayLevels = (text: string): string => {
             text = addSkateshopLevel(text);
             text = ported ? portedLevels.addToLevels(text, ported) : text;
+            text = sourceNames.addSourceNames(text, renamed); // (round SHOPNAME; before the home front end copies it)
             text = portedCareers.addToLevels(text, careers);
             if (home) text = homeFrontEnd.addHomeFrontEnd(text).text;
             return loadingArt ? loadingArtGames.applyLoadingScreens(text, loadingArt.art) : text;
