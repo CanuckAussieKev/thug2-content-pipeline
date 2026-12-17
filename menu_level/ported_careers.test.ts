@@ -439,10 +439,10 @@ test("front end: a saved career offers RESUME CAREER and NEW CAREER, NEW after a
     );
     assert.match(
         text,
-        /if PortedCareer_HasSave career=<career> \{\n {8}add_roundbar_menu_item text="NEW CAREER" [^\n]*pad_choose_script=newfe_ported_career_new_warning /,
+        /if PortedCareer_HasSave career=<career> \{\n {8}add_roundbar_menu_item text="RESUME CAREER" [^\n]*\n {8}add_roundbar_menu_item text="NEW CAREER" [^\n]*pad_choose_script=newfe_ported_career_new_warning /,
     );
-    // (round FEFIX) NEW CAREER listed first, the focus on RESUME CAREER
-    assert.ok(text.indexOf('text="NEW CAREER"') < text.indexOf('text="RESUME CAREER"'));
+    // (the user, 2026-12-17) RESUME CAREER listed first, with the focus
+    assert.ok(text.indexOf('text="RESUME CAREER"') < text.indexOf('text="NEW CAREER"'));
     assert.match(text, /roundbar_menu_finish build_pause_parts=0 data=\{child_id=menu_newfe_resume_career\}/);
     const warning = text.slice(text.indexOf("script newfe_ported_career_new_warning {"));
     assert.match(warning, /"Warning !\\\\nAll progress in your current %m will be lost\.\\\\nContinue \?"/);
@@ -1134,7 +1134,7 @@ test("save import: the entry's save_import, the start menu's IMPORT item", () =>
     );
     const menu = fe.slice(fe.indexOf("script newfe_ported_career_start_menu {"));
     assert.ok(menu.indexOf('text="NEW CAREER"') < menu.indexOf("IMPORT %g SAVE"));
-    assert.ok(menu.indexOf("IMPORT %g SAVE") < menu.indexOf('text="RESUME CAREER"'));
+    assert.ok(menu.indexOf('text="RESUME CAREER"') < menu.indexOf('text="NEW CAREER"'));
     assert.match(
         menu,
         /if PortedCareer_CanImportSave career=<career> \{\n {8}FormatText TextName=import_text "IMPORT %g SAVE" g=\(ported_careers \[<index>\]\.import_game\)/,
