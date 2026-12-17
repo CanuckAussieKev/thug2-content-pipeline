@@ -4212,6 +4212,7 @@ const CAREER_START_SCRIPTS = String.raw`script newfe_ported_career_start_menu {
     PortedCareer_ShowMenu career=<career>
     make_new_roundbar_menu title=(ported_careers [<index>].title) pos=(130.0, 100.0) spacing=6 pad_back_script=generic_menu_pad_back pad_back_params={callback=newfe_career_menu} vmenu_id=newfe_ported_career_start_vmenu
     if PortedCareer_HasSave career=<career> {
+        add_roundbar_menu_item text="RESUME CAREER" id=menu_newfe_resume_career pad_choose_script=newfe_ported_career_begin pad_choose_params={career=<career>}
         add_roundbar_menu_item text="NEW CAREER" id=menu_newfe_new_career pad_choose_script=newfe_ported_career_new_warning pad_choose_params={career=<career>}
     } else {
         add_roundbar_menu_item text="NEW CAREER" id=menu_newfe_new_career pad_choose_script=newfe_ported_career_begin pad_choose_params={career=<career>}
@@ -4221,7 +4222,6 @@ const CAREER_START_SCRIPTS = String.raw`script newfe_ported_career_start_menu {
         add_roundbar_menu_item text=<import_text> id=menu_newfe_import_save pad_choose_script=newfe_ported_career_import_warning pad_choose_params={career=<career>}
     }
     if PortedCareer_HasSave career=<career> {
-        add_roundbar_menu_item text="RESUME CAREER" id=menu_newfe_resume_career pad_choose_script=newfe_ported_career_begin pad_choose_params={career=<career>}
         roundbar_menu_finish build_pause_parts=0 data={child_id=menu_newfe_resume_career}
     } else {
         roundbar_menu_finish build_pause_parts=0 data={child_id=menu_newfe_new_career}
@@ -4304,16 +4304,16 @@ script newfe_ported_career_import {
 
 // The front end (the new front end's main menu scripts): the CAREER menu's items and opening a career (its level list
 // is in Levels.qb - LEVEL_SCRIPTS). Opening a career (round CAREERRESET): with progress saved (PortedCareer_HasSave)
-// its own menu first - NEW CAREER (after THUG2's own warning before a new game, gamemode_overwrite_warning's dialog:
-// "Start New <mode>"; its words say the career's progress, saved as it goes, is lost: the career's file removed -
-// PortedCareer_Reset - and the career begun new) above RESUME CAREER (the career begun from its file), the focus on
-// RESUME CAREER (round FEFIX: the order the user asked for; the saved career stays one press away and the item that
-// removes it is never the one already chosen - roundbar_menu_finish's focus event with its child_id); none saved: the
+// its own menu first - RESUME CAREER (the career begun from its file) with the focus, above NEW CAREER (after THUG2's
+// own warning before a new game, gamemode_overwrite_warning's dialog: "Start New <mode>"; its words say the career's
+// progress, saved as it goes, is lost: the career's file removed - PortedCareer_Reset - and the career begun new) - the
+// order the user asked for, 2026-12-17 (round VERTLAND): the saved career is one press away, and the item that removes
+// it is never the one already chosen (roundbar_menu_finish's focus event with its child_id); none saved: the
 // career begins. Back from that menu: the CAREER menu. (round SAVEIMPORT) A career whose source game's save is there
 // (its save_import - PortedCareer_CanImportSave) gets the same menu, saved progress or not: NEW CAREER (a warning only
 // over saved progress), IMPORT <game> SAVE (the save read into the career, made new for it - PortedCareer_ImportSave;
-// a warning first over saved progress, a dialog back to the menu when the save can't be read), RESUME CAREER with
-// progress saved.
+// a warning first over saved progress, a dialog back to the menu when the save can't be read), RESUME CAREER
+// first with progress saved.
 const MENU_SCRIPTS =
     `script change_gamemode_portedcareer {
     printf "********** CHANGING GAME MODE TO PORTED CAREER"
