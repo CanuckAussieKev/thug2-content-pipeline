@@ -1,12 +1,12 @@
-// NOT ORIGINAL - every level's loading screen is its level select picture, with the loading bar over it.
+// NOT ORIGINAL - every level's loading screen is its level select picture, with no loading bar over it.
 //
 // The new front end's level select shows one picture per level (levels.json's `art`: text-free, 640 x 360 for the
 // scenic ones and 640 x 448 for the cropped ones). This writes a loading picture from each of them -
 // images\loadscrn_sel_<load>__<original>.img.xbx, 640 x 360 (the part of the level select picture the front end shows
 // at 16:9) - and points that level's loading_screen (Levels.qb) at it. Nothing else in the game changes: the load
 // script (loading_screens.qb) adds "_story" / "_classic" to a level's picture in those modes, and the game
-// (src/game/gfx/loading_screen.cpp) takes that off again, draws the picture cover-fitted to the screen and puts a plate
-// and a clean bar over it. The name keeps the original picture after the "__": `[features]
+// (src/game/gfx/loading_screen.cpp) takes that off again, draws the picture cover-fitted to the screen, nothing over
+// it. The name keeps the original picture after the "__": `[features]
 // level_select_loading_screens=0` makes the game load that one instead (the original's loading screens, text and all).
 //
 //   node tools/pipeline/menu_level/loading_select.ts preview <overlay folder> <out folder> [--fraction 0.6] [--per-game 3]
@@ -116,7 +116,7 @@ export function writeSelectScreens(overlay: string, built: SelectScreens): void 
     for (const [name, data] of built.images) fs.writeFileSync(path.join(dir, `${name}.img.xbx`), data);
 }
 
-// --- the bar over it, as the game draws it ---------------------------------------------------------------------------
+// --- the preview's bar, as the game drew it before -----------------------------------------------------------------------
 
 // The look the game gives the bar over these pictures (loading_screen.cpp ApplyBarStyle, loading_bar.cpp): 300 of 640
 // units wide, paper grey to safety yellow, a dark track, on an ink plate with a yellow rule.

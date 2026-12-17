@@ -107,6 +107,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "anim_wait_keeps_other_waits",
     "frame_end_feeler_plumb",
     "friction_in_doubles",
+    "sparks_end_off_the_rail",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -127,10 +128,21 @@ export const RUN_START_RANDOM: Readonly<Record<string, { reseeds: boolean; sourc
     },
 };
 export const RUN_START_RESEED = "random_seed_at_run_start";
-// The career's engine flags with its game's run-start fact (RUN_START_RANDOM) added.
-export function withRunStartFact(game: string, engine: readonly string[] = []): string[] {
-    const fact = RUN_START_RANDOM[game.toUpperCase()];
-    return fact?.reseeds && !engine.includes(RUN_START_RESEED) ? [...engine, RUN_START_RESEED] : [...engine];
+// Which source games' engines ended a grind's sparks themselves once the skater was off the rail (their grind scripts only
+// turn them on) - where; made the engine difference sparks_end_off_the_rail.
+export const SPARKS_END_OFF_RAIL: Readonly<Record<string, string>> = {
+    THPS3: "the skater update 0x004A9060, after the physics: the sparks' need of the rail, then the state (4)",
+    THPS4: "the skater update 0x004CA030: +0x270C (the need), +0x3520 (the state, 4), +0x270D (on) -> TurnOffSkaterSparks",
+};
+export const SPARKS_END = "sparks_end_off_the_rail";
+// The career's engine flags with its game's facts above added.
+export function withEngineFacts(game: string, engine: readonly string[] = []): string[] {
+    const source = game.toUpperCase();
+    const facts = [
+        ...(RUN_START_RANDOM[source]?.reseeds ? [RUN_START_RESEED] : []),
+        ...(SPARKS_END_OFF_RAIL[source] !== undefined ? [SPARKS_END] : []),
+    ];
+    return [...engine, ...facts.filter((fact) => !engine.includes(fact))];
 }
 
 const isNumber = (v: qb.QbValue): boolean => typeof v === "number" || v instanceof Float;

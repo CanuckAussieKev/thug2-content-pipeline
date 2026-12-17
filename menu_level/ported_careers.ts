@@ -89,7 +89,7 @@ import {
     ENGINE_DIFFERENCES,
     type PhysicsProfile,
     statIndexOf,
-    withRunStartFact,
+    withEngineFacts,
 } from "./career_physics.ts";
 import { type CareerSkin, levelSelectPanelEntry, levelSelectSoundsEntry, skinEntry } from "./career_skin.ts";
 import { withCallAtEnd } from "./career_special_items.ts";
@@ -1269,7 +1269,7 @@ export function addPhysics(careers: readonly Career[], thug2Physics: Uint8Array)
                 thug2Physics,
                 names,
                 `${career.id} physics.qb`,
-                withRunStartFact(career.game, career.physics.engine), // (round T3SHOP2, D-121)
+                withEngineFacts(career.game, career.physics.engine), // (round T3SHOP2, D-121)
                 career.physics.exceptions,
             );
             careerProfile.set(career, profile);

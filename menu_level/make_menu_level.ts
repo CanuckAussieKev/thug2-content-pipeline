@@ -36,7 +36,7 @@
 //                              in the cache get a filtered picture of the level itself instead (640 x 360, made from
 //                              the capture at 2560 x 1440); --scenic-style a|b|c picks the filter, off the crops.
 //   images\loadscrn_sel_<load>__<original>.img.xbx  every level's loading screen: its level select picture (640 x 360,
-//                              loading_select.ts), named in the level's loading_screen; the game draws the bar over it
+//                              loading_select.ts), named in the level's loading_screen; no loading bar over it
 //                              ([features] level_select_loading_screens=0 loads the original picture named after the "__").
 //   anteara\                  Anteara Mod's script set (tools/anteara/README.md; the game reads it first while
 //                              [features] anteara_mod=1), with the edits above re-applied to the files it changes.
