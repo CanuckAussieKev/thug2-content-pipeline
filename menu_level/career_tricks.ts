@@ -16,6 +16,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { permSounds } from "thug2-level-converter-core/level_port/perm_sounds.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Local, Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
@@ -35,6 +36,7 @@ import {
     stateAnims,
     trickAnims,
 } from "./career_anims.ts";
+import { type CareerSounds, loaderName, loaderNs, PERM_ENTRY, renameBuilt } from "./career_sounds.ts";
 import {
     type CareerSpecialItems,
     portSpecialItems,
@@ -138,6 +140,10 @@ export interface TrickSet {
     };
     // (round CAREERANIMS) the source game's clips the set names, loaded as `<id>_<name>` (career_anims.ts)
     anims: { rows: AnimRow[]; rig: SkaterRig } | undefined;
+    // (round GLOBALSFX3) the game's start-up sounds the built scripts play (career_sounds.ts) and the script loading them
+    // (`<id>_career_sounds`, in `ns`; none when the scripts play none)
+    sounds?: CareerSounds;
+    soundLoader?: string;
 }
 
 // (round CAREERANIMS) A career's source skater: its game's skater set (the animload script its skaters run) and its rig.
@@ -1003,6 +1009,7 @@ export function buildTrickSet(
     messages?: LayerMessages,
     modeStarts: readonly string[] = [],
     skaterStarts: readonly string[] = [],
+    soundGame?: string, // (round GLOBALSFX3) the game whose start-up sounds the scripts play: "THPS3" / "THPS4"
 ): TrickSet {
     unread.length = 0;
     const { files, sources } = readSources(folder);
@@ -1434,6 +1441,20 @@ export function buildTrickSet(
             states: states.map((r) => r.desc),
         };
     }
+    // (round GLOBALSFX3) the game's start-up sounds of THUG2's names are its own, under names of their own
+    let madeSounds: CareerSounds | undefined;
+    const soundEntry = soundGame === undefined ? undefined : PERM_ENTRY[soundGame.toUpperCase()];
+    if (soundGame !== undefined && soundEntry !== undefined) {
+        const sfx = sources.find((src) => src.label.toLowerCase() === "skater_sfx.qb");
+        madeSounds = renameBuilt(
+            soundGame,
+            sfx === undefined ? [] : permSounds(sfx, soundEntry),
+            translatedOut,
+            names,
+            t2,
+        );
+    }
+    const soundNs = madeSounds === undefined ? "" : loaderNs(id, madeSounds, names);
     // (round PUSHPED2: the layer's reset ends a vehicle ride - layerRideEnd)
     const rideEnd = layerRideEnd(
         `${id}_layer`,
@@ -1446,7 +1467,8 @@ export function buildTrickSet(
         blood.ns +
         (engineParticles?.ns ?? "") +
         (shopRuns ? `script ${noInit} {\n}\n` : "") +
-        rideEnd.ns;
+        rideEnd.ns +
+        soundNs;
 
     const unknown = new Set<number>();
     for (const v of fields.values()) triggerKinds(v, unknown);
@@ -1493,6 +1515,8 @@ export function buildTrickSet(
         layerGlobal,
         ns,
         ...(specialItems === undefined ? {} : { specialItems }),
+        ...(madeSounds === undefined ? {} : { sounds: madeSounds }),
+        ...(soundNs === "" ? {} : { soundLoader: loaderName(id) }),
         counts: {
             tricks,
             lists,

@@ -92,6 +92,7 @@ import {
     withEngineFacts,
 } from "./career_physics.ts";
 import { type CareerSkin, levelSelectPanelEntry, levelSelectSoundsEntry, skinEntry } from "./career_skin.ts";
+import { soundFiles } from "./career_sounds.ts";
 import { withCallAtEnd } from "./career_special_items.ts";
 import {
     buildTrickSet,
@@ -712,6 +713,9 @@ const careerProfile = new WeakMap<Career, PhysicsProfile>();
 const careerStatIndex = new WeakMap<Career, Map<string, number>>();
 // (round CAREERMOVES) each career's trick set and moves (addMoves)
 const careerTricks = new WeakMap<Career, TrickSet>();
+// (round GLOBALSFX3) the .snd files of the start-up sounds a career's trick scripts play that its converter's staging
+// folder hasn't (career_sounds.ts soundFiles)
+const careerSoundFiles = new WeakMap<Career, { files: Map<string, Buffer>; report: string[] }>();
 const careerMoveRecords = new WeakMap<Career, MoveRecord[]>();
 
 // (round CAREERMOVES) The careers' trick sets (career_tricks.ts, from their staged source scripts) and moves
@@ -820,8 +824,23 @@ export function addMoves(
                 modes,
                 // (round CAREERFE2: the scripts its front end's screens send the skater to - career_front_end.ts)
                 frontEndSkaterScripts(career.game, scripts),
+                // (round GLOBALSFX3: the game's start-up sounds its scripts play - career_sounds.ts)
+                career.game,
             );
             careerTricks.set(career, set);
+            if (set.sounds !== undefined && set.soundLoader !== undefined) {
+                const made = soundFiles(
+                    set.sounds,
+                    installs[career.game.toLowerCase()],
+                    path.dirname(folder),
+                    career.game,
+                );
+                careerSoundFiles.set(career, made);
+                report.push(
+                    `career ${career.id}: ${set.sounds.refs} sound names of its scripts are its game's own (${set.sounds.renamed.size} of THUG2's start-up names: ${[...set.sounds.renamed.values()].join(" ")}); ` +
+                        `${set.sounds.played.size} start-up sounds loaded by ${set.soundLoader}, ${made.files.size} files${made.report.length ? `; ${made.report.join("; ")}` : ""}`,
+                );
+            }
             if (career.skater_profile !== undefined) {
                 const foreign = foreignBindings(career.skater_profile, set.fields);
                 if (foreign.length)
@@ -1051,6 +1070,7 @@ export function addCas(
             career.game,
             path.join(careerFolder.get(career) ?? "", career.trick_set.scripts),
             career.save_import?.global_flags ?? [],
+            careerTricks.get(career)?.sounds?.renamed,
         );
         if (cheats !== undefined) {
             careerCheatsOf.set(career, cheats);
@@ -1792,6 +1812,7 @@ script ported_career_level_qb {
     if ! GotParam level_info {
         return
     }
+    ported_career_load_sounds
     LoadQB "${COMPETITION_QB}" LevelSpecific
     if StructureContains structure=<level_info> career_qb {
         printf "ported career: the level's career qb"
@@ -3535,7 +3556,12 @@ export function addToLevels(text: string, careers: readonly Career[]): string {
         (careers.some((c) => careerMoviesOf.has(c)) ? MOVIES_SCRIPTS : ""); // (round T3CHEATS3)
     return beforeRegister(
         text,
-        careersGlobal(careers) + sets + LEVEL_SCRIPTS + shopGlobalScripts(careers) + careersHudScripts(careers),
+        careersGlobal(careers) +
+            sets +
+            careerSoundsScript(careers) +
+            LEVEL_SCRIPTS +
+            shopGlobalScripts(careers) +
+            careersHudScripts(careers),
     );
 }
 
@@ -3568,6 +3594,15 @@ export function withFrontEndMenus(text: string, loads: ReadonlySet<string>): str
         text = text.slice(0, start) + edited + text.slice(end);
     }
     return text;
+}
+
+// (round GLOBALSFX3) ported_career_level_qb's call: each career's loader of its game's start-up sounds its scripts play.
+function careerSoundsScript(careers: readonly Career[]): string {
+    const loads = careers.flatMap((c) => {
+        const loader = careerTricks.get(c)?.soundLoader;
+        return loader === undefined ? [] : [`    if PortedCareer_Active career=${c.id} {\n        ${loader}\n    }\n`];
+    });
+    return `script ported_career_load_sounds {\n${loads.join("")}}\n`;
 }
 
 // (round CAREERANIMS) Each career's tricks' clips (career_anims.ts) - built once, by writeCareerAnims or for Levels.qb.
@@ -3612,6 +3647,16 @@ export function writeCareerAnims(careers: readonly Career[], overlay: string): s
             report.push(
                 `career ${career.id}: ${textures.size} engine particle textures (${[...textures.keys()].map((k) => path.basename(k, ".img.xbx")).join(" ")})`,
             );
+        }
+        // (round GLOBALSFX3) the start-up sounds its trick scripts play, as the game's own
+        const soundsMade = careerSoundFiles.get(career);
+        if (soundsMade !== undefined) {
+            for (const [rel, bytes] of soundsMade.files) {
+                const to = path.join(overlay, ...rel.split(/[\\/]/));
+                fs.mkdirSync(path.dirname(to), { recursive: true });
+                fs.writeFileSync(to, bytes);
+            }
+            report.push(`career ${career.id}: ${soundsMade.files.size} sound files (its trick scripts' own)`);
         }
         // (round T4SEL) its special items' skeletons, models and animations
         const items = careerTricks.get(career)?.specialItems;

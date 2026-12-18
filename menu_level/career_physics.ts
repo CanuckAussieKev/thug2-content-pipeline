@@ -110,6 +110,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "sparks_end_off_the_rail",
     "goals_after_objects",
     "goal_timers_off_run_clock",
+    "landing_frame_keeps_ground_gaps",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -154,6 +155,15 @@ export const GOAL_TIMERS_OFF_RUN_CLOCK: Readonly<Record<string, string>> = {
         "paused; PauseClock / PauseSkaters set the skate module's +0x3C (0x005033E0), which only its own clock reads",
 };
 export const GOAL_TIMERS_OWN = "goal_timers_off_run_clock";
+// (round ROOFGAP) Which source games' gap checks left the ground out on the frame the skater landed from the air, so a
+// trigger plane passed through in that frame (felt after the check) still ended a gap the ground cancels - where; made
+// the engine difference landing_frame_keeps_ground_gaps. THPS3: not read yet.
+export const LANDING_FRAME_KEEPS_GAPS: Readonly<Record<string, string>> = {
+    THPS4:
+        "the gap check 0x004D6330 (called at 0x004C9B2F) counts the ground only with the update's landed mark +0x36D7 " +
+        "clear (set at 0x004C9AF4 after the air step); the trigger faces passed through are felt after it (0x004C9BA8)",
+};
+export const LANDING_GAPS = "landing_frame_keeps_ground_gaps";
 // The career's engine flags with its game's facts above added.
 export function withEngineFacts(game: string, engine: readonly string[] = []): string[] {
     const source = game.toUpperCase();
@@ -162,6 +172,7 @@ export function withEngineFacts(game: string, engine: readonly string[] = []): s
         ...(SPARKS_END_OFF_RAIL[source] !== undefined ? [SPARKS_END] : []),
         ...(GOALS_AFTER_OBJECTS[source] !== undefined ? [GOALS_LATE] : []),
         ...(GOAL_TIMERS_OFF_RUN_CLOCK[source] !== undefined ? [GOAL_TIMERS_OWN] : []),
+        ...(LANDING_FRAME_KEEPS_GAPS[source] !== undefined ? [LANDING_GAPS] : []),
     ];
     return [...engine, ...facts.filter((fact) => !engine.includes(fact))];
 }

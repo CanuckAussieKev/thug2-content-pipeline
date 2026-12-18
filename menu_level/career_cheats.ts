@@ -191,6 +191,9 @@ export interface Translation {
     global: (name: number) => string; // a global's name in the career's scripts (careerGlobal for the changed ones)
     flagName: (constant: number) => string; // a global flag constant's career flag
     soundPath: (sound: number) => string | undefined; // a sound's LoadSound path in the port (none: not converted)
+    // (round GLOBALSFX3) the name a sound is played by: its game's own under the name of its own where THUG2 loads a
+    // sound of the name at start-up (career_sounds.ts)
+    soundName: (sound: number) => string;
 }
 
 // The scripts a set of roots runs, closed over the calls of scripts the file defines.
@@ -268,7 +271,7 @@ function translateScript(
                     );
                     return `printf ${q(`the cheat's sound ${sound === undefined ? "" : nameOf(sound)} isn't converted`)}`;
                 }
-                return `LoadSound ${q(at)}\n${pad()}PlaySound ${nameOf(sound)}`;
+                return `LoadSound ${q(at)}\n${pad()}PlaySound ${tr.soundName(sound)}`;
             }
             case "spawnscript": {
                 const target = args[0]?.name;
@@ -366,6 +369,7 @@ export function careerCheats(
     game: string,
     folder: string,
     globalFlags: readonly { bit: number; flag: string }[],
+    renamed: ReadonlyMap<number, string> = new Map(), // (round GLOBALSFX3) CareerSounds.renamed
 ): CareerCheats | undefined {
     if (game.toUpperCase() !== "THPS3" || !fs.existsSync(folder)) return undefined;
     const cheatsFile = findCaseless(folder, CHEATS_QB);
@@ -400,8 +404,12 @@ export function careerCheats(
         flagName: (bit) => globalFlags.find((f) => f.bit === bit)?.flag ?? nameOfConstant(src, bit),
         soundPath: (sound) => {
             const p = soundPaths.get(sound);
-            return p === undefined ? undefined : `${game.toLowerCase()}\\${p}`;
+            if (p === undefined) return undefined;
+            const to = renamed.get(sound);
+            const own = to === undefined ? p : [...p.split(/[\\/]/).slice(0, -1), to].join("\\");
+            return `${game.toLowerCase()}\\${own}`;
         },
+        soundName: (sound) => renamed.get(sound) ?? nameOf(sound),
     };
     const rows: string[] = [];
     const roots: number[] = [qb.checksum(SOUND_GOOD), qb.checksum(SOUND_BAD)];
