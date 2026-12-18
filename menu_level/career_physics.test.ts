@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
 import {
     careerPhysics,
+    GOAL_TIMERS_OWN,
     GOALS_LATE,
     RUN_START_RESEED,
     SPARKS_END,
@@ -153,6 +154,7 @@ test("withEngineFacts: what a career's game's engine did added, once", () => {
         "no_robot_rail",
         SPARKS_END,
         GOALS_LATE,
+        GOAL_TIMERS_OWN,
     ]);
     assert.deepEqual(withEngineFacts("thug1"), []);
 });

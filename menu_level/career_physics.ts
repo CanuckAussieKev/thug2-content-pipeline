@@ -109,6 +109,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "friction_in_doubles",
     "sparks_end_off_the_rail",
     "goals_after_objects",
+    "goal_timers_off_run_clock",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -144,6 +145,15 @@ export const GOALS_AFTER_OBJECTS: Readonly<Record<string, string>> = {
         "then the skate module made at start-up (0x004F7BB0 -> 0x004F9280: Game_Update)",
 };
 export const GOALS_LATE = "goals_after_objects";
+// (round COMPTIMER) Which source games' goals ran their time limits apart from the run clock that PauseClock /
+// PauseSkaters stop - where; made the engine difference goal_timers_off_run_clock. THPS3 had no goal manager: its run
+// clock was its only clock.
+export const GOAL_TIMERS_OFF_RUN_CLOCK: Readonly<Record<string, string>> = {
+    THPS4:
+        "the goal update 0x004E69A0 takes the frame's time (0x00543D70) off the goal's clock (+0x40) unless the goal is " +
+        "paused; PauseClock / PauseSkaters set the skate module's +0x3C (0x005033E0), which only its own clock reads",
+};
+export const GOAL_TIMERS_OWN = "goal_timers_off_run_clock";
 // The career's engine flags with its game's facts above added.
 export function withEngineFacts(game: string, engine: readonly string[] = []): string[] {
     const source = game.toUpperCase();
@@ -151,6 +161,7 @@ export function withEngineFacts(game: string, engine: readonly string[] = []): s
         ...(RUN_START_RANDOM[source]?.reseeds ? [RUN_START_RESEED] : []),
         ...(SPARKS_END_OFF_RAIL[source] !== undefined ? [SPARKS_END] : []),
         ...(GOALS_AFTER_OBJECTS[source] !== undefined ? [GOALS_LATE] : []),
+        ...(GOAL_TIMERS_OFF_RUN_CLOCK[source] !== undefined ? [GOAL_TIMERS_OWN] : []),
     ];
     return [...engine, ...facts.filter((fact) => !engine.includes(fact))];
 }
