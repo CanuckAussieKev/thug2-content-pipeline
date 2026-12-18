@@ -1,6 +1,6 @@
 {
   "name": "thug2-content-pipeline",
-  "version": "1.92.0",
+  "version": "1.93.0",
   "private": true,
   "type": "module",
   "description": "THUG2 content pipeline: the data overlay and menu builder, HD menu art, THUGPRO's THUG2 level changes and the THAW BMX tools; the level converters it installs are its dependencies. TypeScript run directly by Node 24.",
@@ -41,15 +41,15 @@
     "test": "node --test \"**/*.test.ts\""
   },
   "dependencies": {
-    "thug2-level-converter-core": "git+https://git@github.com/CanuckAussieKev/thug2-level-converter-core.git#0374d1a6e781538c89e648f43001fe8bb8d2aaae",
-    "thug2-thugpro-compat": "git+https://git@github.com/CanuckAussieKev/thug2-thugpro-compat.git#a6fb51d264fbd479bd52f8666a04cb314f6610db",
-    "thug2-thps2-level-converter": "git+https://git@github.com/CanuckAussieKev/thug2-thps2-level-converter.git#78417c37ad6a1f1b7032a3a5564d2aee00ed7181",
-    "thug2-thps3-level-converter": "git+https://git@github.com/CanuckAussieKev/thug2-thps3-level-converter.git#e5ab533bce7bb01e5a8f5bf6464ed030276927a7",
-    "thug2-thps4-level-converter": "git+https://git@github.com/CanuckAussieKev/thug2-thps4-level-converter.git#89da2e8487f33e502a9b4f53b2af4041e67c1193",
-    "thug2-thug1-level-converter": "git+https://git@github.com/CanuckAussieKev/thug2-thug1-level-converter.git#cfa2f2bca196ab454efebb71c8bf9b87e39773a5",
-    "thug2-thaw-level-converter": "git+https://git@github.com/CanuckAussieKev/thug2-thaw-level-converter.git#c841e4317b68f688a7323c6205922d2ef2d8025b",
-    "thug2-thp8-level-converter": "git+https://git@github.com/CanuckAussieKev/thug2-thp8-level-converter.git#7b4e0aab073f829da972fe9083b2bf7d5b1bcb3a",
-    "thug2-thpg-level-converter": "git+https://git@github.com/CanuckAussieKev/thug2-thpg-level-converter.git#e46f3acc443b3368380c8f5695e95e3bd29ed6ba"
+    "thug2-level-converter-core": "git+https://git@github.com/CanuckAussieKev/thug2-level-converter-core.git#93d9170f73eebbcd1f389354c9197a9f0bec218b",
+    "thug2-thugpro-compat": "git+https://git@github.com/CanuckAussieKev/thug2-thugpro-compat.git#e0a02ce12f491955d9c4655995a5b2e57dd2808e",
+    "thug2-thps2-level-converter": "git+https://git@github.com/CanuckAussieKev/thug2-thps2-level-converter.git#469253ce47302f149ace43fdb5d48804f4a8e4f0",
+    "thug2-thps3-level-converter": "git+https://git@github.com/CanuckAussieKev/thug2-thps3-level-converter.git#6dcb8687c755a631fc39e89382aae3cd9457093e",
+    "thug2-thps4-level-converter": "git+https://git@github.com/CanuckAussieKev/thug2-thps4-level-converter.git#37a2cd41dc31f51e3246c1c709538e99f7969e92",
+    "thug2-thug1-level-converter": "git+https://git@github.com/CanuckAussieKev/thug2-thug1-level-converter.git#0b803186a0bd27d6db60aa64ae6228665a7d702d",
+    "thug2-thaw-level-converter": "git+https://git@github.com/CanuckAussieKev/thug2-thaw-level-converter.git#f6db242f8f36a9649d283f8ad4976733eb0cb0ff",
+    "thug2-thp8-level-converter": "git+https://git@github.com/CanuckAussieKev/thug2-thp8-level-converter.git#a5d060a147301625009f14aecb79c57d3413b8d3",
+    "thug2-thpg-level-converter": "git+https://git@github.com/CanuckAussieKev/thug2-thpg-level-converter.git#112585fb52d51d11d57767424185f994aa4eae02"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.15",
