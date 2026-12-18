@@ -111,6 +111,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "goals_after_objects",
     "goal_timers_off_run_clock",
     "landing_frame_keeps_ground_gaps",
+    "lip_start_rides_object",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -164,6 +165,16 @@ export const LANDING_FRAME_KEEPS_GAPS: Readonly<Record<string, string>> = {
         "clear (set at 0x004C9AF4 after the air step); the trigger faces passed through are felt after it (0x004C9BA8)",
 };
 export const LANDING_GAPS = "landing_frame_keeps_ground_gaps";
+// (round SPECIALGAP) Which source games' lip step carried the lip's start along with a moving object (a lip-out on it
+// begins where the skater came up, carried with the object, not on the object's rail) - where; made the engine
+// difference lip_start_rides_object. THPS3: its skater met no moving object (static_world_only).
+export const LIP_START_RIDES_OBJECT: Readonly<Record<string, string>> = {
+    THPS4:
+        "the lip step 0x004C56E0 adds the ride tracker's move of the frame (0x00505A80, after 0x005057D0) to the " +
+        "position and to the lip's start +0x36E8 (0x004C57A1-0x004C57D4), kept at the lip's start (0x004C7635); " +
+        "leaving the lip puts the skater there (0x004BC960)",
+};
+export const LIP_START_CARRIED = "lip_start_rides_object";
 // The career's engine flags with its game's facts above added.
 export function withEngineFacts(game: string, engine: readonly string[] = []): string[] {
     const source = game.toUpperCase();
@@ -173,6 +184,7 @@ export function withEngineFacts(game: string, engine: readonly string[] = []): s
         ...(GOALS_AFTER_OBJECTS[source] !== undefined ? [GOALS_LATE] : []),
         ...(GOAL_TIMERS_OFF_RUN_CLOCK[source] !== undefined ? [GOAL_TIMERS_OWN] : []),
         ...(LANDING_FRAME_KEEPS_GAPS[source] !== undefined ? [LANDING_GAPS] : []),
+        ...(LIP_START_RIDES_OBJECT[source] !== undefined ? [LIP_START_CARRIED] : []),
     ];
     return [...engine, ...facts.filter((fact) => !engine.includes(fact))];
 }
