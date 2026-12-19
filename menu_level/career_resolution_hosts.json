@@ -171,5 +171,200 @@
         "prefix": "animload_",
         "reason": "the animation sets the engine loads by file name: a level's peds' and objects' clips are the converters' (the level's own load_level_anims), a career's skater clips its anims load script's (career_anims.ts), its special items' made the game's own (career_special_items.ts); the source game's animload scripts name its own files, which THUG2's animation loader reads only as converted",
         "engine": "tools/pipeline/menu_level/career_anims.ts; career_special_items.ts; src/engine/gfx/anim loading (LoadAnim)"
+    },
+    {
+        "site": "game/online/",
+        "reason": "(round SRCDEFS2) the network game's flow - lobbies, server lists, joining, chat, dialogs, CTF / king / scavenger messages: a ported career is a single-player mode, never a net game; net games run THUG2's scripts",
+        "engine": "src/game/online/ (every script it starts by name)"
+    },
+    {
+        "site": "game/skate/skate_net.cpp",
+        "reason": "(round SRCDEFS2) the network game's messages (a net game's start, score leaders, eliminations, scavenger hunt): net games only - a ported career is single-player",
+        "engine": "src/game/skate/skate_net.cpp (SkateNet's message handlers)"
+    },
+    {
+        "site": "game/skate/skate_net_relay.cpp",
+        "reason": "(round SRCDEFS2) the network game's relayed messages (the host's quit, cheats toggled by the host): net games only",
+        "engine": "src/game/skate/skate_net_relay.cpp"
+    },
+    {
+        "site": "game/skate/skate_rankings.cpp",
+        "reason": "(round SRCDEFS2) the end of a network game's rankings screen: net games only",
+        "engine": "src/game/skate/skate_rankings.cpp (FillRankingScreen)"
+    },
+    {
+        "site": "game/commands/net_state_cfuncs.cpp",
+        "reason": "(round SRCDEFS2) the network commands' dialogs and patch clean-up: net games only",
+        "engine": "src/game/commands/net_state_cfuncs.cpp"
+    },
+    {
+        "site": "game/rider/nonlocal_playback.cpp",
+        "reason": "(round SRCDEFS2) another network player's skater (its idle script): net games only",
+        "engine": "src/game/rider/nonlocal_playback.cpp (RiderRemoteSync)"
+    },
+    {
+        "site": "engine/pad_input/device.cpp",
+        "reason": "(round SRCDEFS2) the keyboard's F5 on the network server list: net games only",
+        "engine": "src/engine/pad_input/device.cpp (refresh_chosen)"
+    },
+    {
+        "site": "game/park_editing/",
+        "reason": "(round SRCDEFS2) THUG2's park editor and rail editor: not a ported career's mode (no career level is a created park); the editor's menus, sounds and cursor are THUG2's",
+        "engine": "src/game/park_editing/"
+    },
+    {
+        "site": "game/park/",
+        "reason": "(round SRCDEFS2) THUG2's created parks' memory: the park editor's",
+        "engine": "src/game/park/park_memory.cpp"
+    },
+    {
+        "site": "editor/",
+        "reason": "(round SRCDEFS2) this project's level editor: a tool, its scripts THUG2's interface (not in a career's menus - memory career-menus-no-tools)",
+        "engine": "src/editor/"
+    },
+    {
+        "site": "devtools/",
+        "reason": "(round SRCDEFS2) this project's test tools (automation, restart tester, screenshots, demos, physrec): they call THUG2's scripts with THUG2's parameters; not part of a career",
+        "engine": "src/devtools/"
+    },
+    {
+        "site": "frontend/",
+        "reason": "(round SRCDEFS2) the new front end: it drives THUG2's level select and menus with THUG2's parameters and draws every screen itself (memory new-ui-only)",
+        "engine": "src/frontend/new_frontend.cpp"
+    },
+    {
+        "site": "game/front_end/start_level.cpp",
+        "reason": "(round SRCDEFS2) this project's start-up shortcut (start_level= / -level): free skate in a level, before any career",
+        "engine": "src/game/front_end/start_level.cpp"
+    },
+    {
+        "site": "engine/sys/debug_mode.cpp",
+        "reason": "(round SRCDEFS2) the debug mode's viewer keys (debug_mode=1): a development tool, THUG2's button scripts",
+        "engine": "src/engine/sys/debug_mode.cpp"
+    },
+    {
+        "site": "engine/sys/model_viewer.cpp",
+        "reason": "(round SRCDEFS2) the model viewer: a development tool",
+        "engine": "src/engine/sys/model_viewer.cpp"
+    },
+    {
+        "site": "engine/sys/viewer_object.cpp",
+        "reason": "(round SRCDEFS2) the model viewer's object: a development tool",
+        "engine": "src/engine/sys/viewer_object.cpp"
+    },
+    {
+        "site": "engine/script/debug_cfuncs.cpp",
+        "reason": "(round SRCDEFS2) the free-memory display: a development tool",
+        "engine": "src/engine/script/debug_cfuncs.cpp"
+    },
+    {
+        "site": "game/skate/skate_module_state.cpp",
+        "reason": "(round SRCDEFS2) the game's start-up (permanent assets, pre files, the loading screen, the environment, the light manager): run once at boot, before any career - the career's layers aren't in yet; THUG2's start-up loads THUG2's files",
+        "engine": "src/game/skate/skate_module_state.cpp (Skate's start-up)"
+    },
+    {
+        "site": "game/skate/profile_manager.cpp",
+        "reason": "(round SRCDEFS2) the roster's start-up (init_pro_skaters, at boot): THUG2's profiles; a career's own skaters are its Create-a-Skater set's",
+        "engine": "src/game/skate/profile_manager.cpp ProfileRoster::prepare_all"
+    },
+    {
+        "site": "game/commands/game_cfuncs.cpp",
+        "reason": "(round SRCDEFS2) THUG2's menus the engine fills by script (sub menu rows, the face-map and theme menus, the second pad's two-player option): screens the new front end draws from THUG2's elements (memory new-ui-only)",
+        "engine": "src/game/commands/game_cfuncs.cpp (second_pad_watch_tick, the menu fillers)"
+    },
+    {
+        "site": "game/commands/game_flow_cfuncs.cpp",
+        "reason": "(round SRCDEFS2) the cheat entry's answer sounds and the pause menu's close: THUG2's options and pause menu, shared by every career and drawn by the new front end (memory career-menus-no-tools: Your Options shared)",
+        "engine": "src/game/commands/game_flow_cfuncs.cpp (the cheat code check, exit_pause_menu)"
+    },
+    {
+        "name": "controller_unplugged",
+        "reason": "(round SRCDEFS2) a pad pulled out pauses into THUG2's pause menu, which the new front end draws (the career's pause menu is its front-end layer's)",
+        "engine": "src/game/skate/skate_module_skaters.cpp (the unplugged pad's watch: kControllerUnplugged)"
+    },
+    {
+        "name": "handle_keyboard_input",
+        "reason": "(round SRCDEFS2) the on-screen keyboard's text entry: a screen the new front end draws from THUG2's keyboard elements",
+        "engine": "src/game/front_end/front_end.cpp (kHandleKeyboardInput)"
+    },
+    {
+        "name": "load_pro_skater",
+        "reason": "(round SRCDEFS2) the skater's model built from the current profile: THUG2's profile and model builder (skater_rig follows the career's skeleton first); a career's own skaters are its Create-a-Skater set's, which THUG2's load_pro_skater builds",
+        "engine": "src/game/skate/career_profile.cpp (the local skater's profile load)"
+    },
+    {
+        "name": "gap_menu_add_item",
+        "reason": "(round SRCDEFS2) the gap checklist's rows: a screen the new front end draws from THUG2's gap menu elements (the engine fills it with THUG2's row parameters)",
+        "engine": "src/game/skate/gap_checklist.cpp (kGapMenuAddItem)"
+    },
+    {
+        "name": "view_goals_menu_add_item",
+        "reason": "(round SRCDEFS2) the View Goals list's rows: a screen the new front end draws from THUG2's goals menu (the engine fills it with THUG2's row parameters)",
+        "engine": "src/game/goals/goal_manager_update.cpp (kViewGoalsMenuAddItem)"
+    },
+    {
+        "name": "choose_goals_menu_set_events",
+        "reason": "(round SRCDEFS2) the goal-choice menu's rows' events: a screen the new front end draws from THUG2's goals menu",
+        "engine": "src/game/goals/goal_manager_goals.cpp (kChooseGoalsMenuSetEvents)"
+    },
+    {
+        "name": "view_selected_goals_menu_set_events",
+        "reason": "(round SRCDEFS2) the selected goals menu's rows' events: a screen the new front end draws from THUG2's goals menu",
+        "engine": "src/game/goals/goal_manager_goals.cpp (kViewSelectedGoalsMenuSetEvents)"
+    },
+    {
+        "name": "create_horse_panel_message",
+        "reason": "(round SRCDEFS2) the two-player HORSE game's messages (ApplyToHorsePanelString): not a career mode - a career's horse goals are goals (goal_horse_next_spot)",
+        "engine": "src/game/skate/competition_cfuncs.cpp (cfunc_apply_to_horse_panel_string)"
+    },
+    {
+        "name": "announce_elimination",
+        "reason": "(round SRCDEFS2) the firefight net game's elimination message: net games only",
+        "engine": "src/game/world/projectile_components.cpp, src/game/skate/skate_net.cpp"
+    },
+    {
+        "name": "remove_car_from_non_local_skater",
+        "reason": "(round SRCDEFS2) another network player's car taken away as its skater leaves: net games only",
+        "engine": "src/game/skate/skate_module_skaters.cpp (a non-local skater's removal)"
+    },
+    {
+        "file": "panelstuff.qb",
+        "reason": "(round SRCDEFS2) the HUD: THUG2's panelstuff scripts make the elements the engine drives by id (the_balance_meter's tags, the trick text, the score); each career's HUD profile gives them its source game's look (ported_career_hud.ts, memory ported-career-goal-flow: the source game's HUD per career)",
+        "engine": "src/game/skate/score_combo.cpp place_balance_gauge (show / hide_balance_meter), skate_module_skaters.cpp (show_panel_stuff), src/game/skate/career_hud.h"
+    },
+    {
+        "name": "ped_add_components",
+        "reason": "(round SRCDEFS2) how the engine builds an object from its node: THUG2's components (component= names are THUG2's engine's - animblender, fam, projectileproximity, stream; THUG1's animation is no THUG2 component) with the node's parameters as the converters write them",
+        "engine": "src/engine/objects/game_objects.cpp (a ped's creation)"
+    },
+    {
+        "name": "ped_init_model",
+        "reason": "(round SRCDEFS2) how the engine builds an object from its node: its model from the node's parameters (THUG2's Obj_InitModel <...>, as the converters write the nodes)",
+        "engine": "src/engine/objects/game_objects.cpp (a ped's creation)"
+    },
+    {
+        "name": "gameobj_add_components",
+        "reason": "(round SRCDEFS2) how the engine builds an object from its node: THUG2's components (animblender, stream, projectileproximity; THUG1's animation is no THUG2 component)",
+        "engine": "src/engine/objects/node_objects.cpp (a game object's creation)"
+    },
+    {
+        "name": "car_add_components",
+        "reason": "(round SRCDEFS2) how the engine builds an object from its node: THUG2's components",
+        "engine": "src/engine/objects/game_objects.cpp (a car's creation)"
+    },
+    {
+        "name": "cutsceneobj_add_components",
+        "reason": "(round SRCDEFS2) how the engine builds a cutscene's object: THUG2's components (THUG1's animation is no THUG2 component)",
+        "engine": "src/engine/objects/cutscene_data.cpp"
+    },
+    {
+        "name": "element3d_add_components",
+        "reason": "(round SRCDEFS2) how the engine builds a 3D screen element's object: THUG2's components",
+        "engine": "src/engine/ui/model_widget.cpp, src/game/skate/front_end_models.cpp"
+    },
+    {
+        "name": "element3d_init_model",
+        "reason": "(round SRCDEFS2) how the engine builds a 3D screen element's model: THUG2's Obj_InitModel parameters",
+        "engine": "src/engine/ui/model_widget.cpp, src/game/skate/front_end_models.cpp"
     }
 ]

@@ -22,6 +22,11 @@
 //     has; a special item's details structure (Type=SpecialItem) made of the game's own skeleton, model and animations
 //     (career_special_items.ts, the trick set's converter of them).
 // What the career's other parts install already (its trick set, skater layer, Create-a-Skater set) is theirs.
+// (round SRCDEFS2) The roots include the scripts THUG2's engine starts by name (career_resolution.ts engineRoots - the
+// decomp's src/ listed by tools/engine_started_scripts.ts): the race's next waypoint, the horse's next spot, the
+// minigame's cash panel... - one the source defines differently, or only the source defines, is brought and installed
+// under its name the same way, unless a host entry keeps THUG2's (a name, or the engine call site - net games, the park
+// editor, the tools, the new front end's screens).
 // (round T1BEGIN) The Create-a-Skater layer's names (career_resolution.ts casLayer: the part lists and what they name)
 // are never brought alone: their files are the source game's own, which only a Create-a-Skater set converts - a career
 // without one keeps THUG2's layer (the host list's set entry create_a_skater).
@@ -35,10 +40,14 @@ import { type Decompile, splitGlobals } from "./career_cas.ts";
 import {
     addLevelsCode,
     type CareerCode,
+    careerPrefix,
     type Definitions,
+    type EngineScript,
     emptyCode,
+    engineRoots,
     type HostList,
     type Row,
+    readEngineScripts,
     readSource,
     thug2Resolved,
 } from "./career_resolution.ts";
@@ -97,6 +106,8 @@ export interface SourceDefinitionsInput {
     specialItems?: SpecialItemPort;
     // the special items' scripts the trick set made already (their NeverScript - not made twice)
     madeItems?: string;
+    // (round SRCDEFS2) the scripts the engine starts by name (default: engine_started_scripts.json)
+    engine?: readonly EngineScript[];
 }
 
 // Translated scripts (THUG2's format, each `script <name> ... endscript`) as script bodies.
@@ -127,6 +138,12 @@ export function stagedCareerCode(input: SourceDefinitionsInput): CareerCode {
     return code;
 }
 
+// Whether one of the career's other parts installs the global already.
+function takenGlobal(input: SourceDefinitionsInput, k: number): boolean {
+    for (const n of input.taken.globals) if (n === k) return true;
+    return false;
+}
+
 // A translated script's bytes under another name (its header: 0x23, the name token 0x16 and its checksum).
 function withName(code: Uint8Array, to: number, label: string): Buffer {
     const copy = Buffer.from(code);
@@ -139,7 +156,9 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     const { id, thug2, t2, hosts } = input;
     const source = readSource(input.scripts);
     const code = stagedCareerCode(input);
-    const rows = thug2Resolved(code, source, thug2, hosts.forSource(source));
+    // (round SRCDEFS2) the scripts the engine starts by name are roots too: the career brings the source's own
+    const engine = engineRoots(input.engine ?? readEngineScripts(), hosts, code, careerPrefix(input.staging, id));
+    const rows = thug2Resolved(code, source, thug2, hosts.forSource(source), engine);
     const wanted = rows.filter((r) => !r.alike && r.host === null);
     const key = (r: Row): number => qb.checksum(r.name);
     const bringScripts = new Set(wanted.filter((r) => r.kind === "script").map(key));
@@ -158,6 +177,15 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     for (const g of [...bringGlobals].sort((a, b) => a - b)) {
         const v = sourceGlobals.get(g);
         if (v !== undefined) values.set(g, v);
+    }
+    // (round SRCDEFS2) a special item the career's levels carry as the source game's own structure - the converter's copy
+    // of a game-wide one its level names (THPS4 cnv's gun_details, specialitems.qb's) - is the source's: made of the
+    // game's own files as the layer's are and installed over the level's copy while the career runs (THPS4's model path,
+    // skeleton and animation set are no THUG2 files)
+    for (const [k, v] of code.values ?? []) {
+        const theirs = sourceGlobals.get(k);
+        if (values.has(k) || !isSpecialItem(v) || theirs === undefined || takenGlobal(input, k)) continue;
+        if (qb.toNs(v, new Map()) === qb.toNs(theirs, new Map())) values.set(k, theirs);
     }
     let specialItems: CareerSpecialItems | undefined;
     const ported = new Set<number>();
@@ -181,6 +209,22 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     // level_specific={load_cnv Load_Alc} names its levels -, and the scripts a value runs are rows of their own, reached
     // through it - career_resolution's closure follows values)
     const sourceScripts = new Set(sources.flatMap((s) => [...s.scripts.keys()]));
+    // (round SRCDEFS2) but the scripts a special item the layer brings runs are the engine's to run (CreateSpecialItem:
+    // its TriggerScript / CleanupScript on the prop - THPS4's Gun_Script, which THUG2 hasn't): brought with it, the
+    // source's where THUG2's differs or THUG2 has none - not its animation set's load script (ours, the item made the
+    // game's own) or a host's
+    const notItemScripts = new Set(["skeletonName", "animName", "model"].map(qb.checksum));
+    for (const [, v] of values) {
+        if (!isSpecialItem(v)) continue;
+        for (const [key, x] of v.entries) {
+            if (key !== null && notItemScripts.has(key.value)) continue;
+            if (!(x instanceof Name) || !sourceScripts.has(x.value) || code.scripts.has(x.value)) continue;
+            const t = thug2.scripts.get(x.value);
+            if (t !== undefined && t === source.scripts.get(x.value)) continue;
+            if (hosts.get(names.get(x.value) ?? "", source.files.get(x.value)) !== undefined) continue;
+            bringScripts.add(x.value);
+        }
+    }
 
     // the scripts: translated with THUG2 seen without them, so the translator takes the source's
     const levelOwn = new Set(code.scripts);

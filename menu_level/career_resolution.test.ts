@@ -9,8 +9,11 @@ import {
     casLayer,
     checkEnums,
     emptyDefinitions,
+    engineRoots,
     HostList,
+    readEngineScripts,
     readHosts,
+    scriptKey,
     thug2Resolved,
 } from "./career_resolution.ts";
 
@@ -186,4 +189,64 @@ test("(round T1BEGIN) the Create-a-Skater layer: the structured globals its root
     assert.equal(hosts.get("BOARDS_UNLOCKED_ZERO"), undefined);
     assert.equal(hosts.get("CHAPTER_GOALS"), undefined);
     assert.throws(() => new HostList([{ set: "nonesuch" as "create_a_skater", reason: "r", engine: "e" }]));
+});
+
+test("(round SRCDEFS2) the scripts the engine starts by name are roots: a differing one and a source-only one are rows", () => {
+    const source = emptyDefinitions();
+    const thug2 = emptyDefinitions();
+    for (const [name, shape] of [
+        ["goal_race_next_waypoint", "t1"],
+        ["goal_horse_next_spot", "horse"],
+        ["horse_helper", "helper"],
+        ["net_lobby_thing", "lobby"],
+        ["goal_tour_next_spot", "tour"],
+    ] as const) {
+        source.scripts.set(checksum(name), shape);
+        source.names.set(checksum(name), name);
+        source.files.set(checksum(name), "goal.qb");
+    }
+    thug2.scripts.set(checksum("goal_race_next_waypoint"), "t2");
+    thug2.scripts.set(checksum("net_lobby_thing"), "lobby2");
+    // (the source's horse script calls a source-only helper: followed, the translator brings it)
+    source.bodies.set(checksum("goal_horse_next_spot"), [n("horse_helper")]);
+    const code: CareerCode = {
+        bodies: new Map(),
+        // (the career defines the tour one under its prefix: hook_script runs that)
+        scripts: new Set([checksum("thug1_goal_tour_next_spot")]),
+        globals: new Set(),
+        names: new Map(),
+    };
+    const hosts = new HostList([{ site: "game/online/", reason: "net", engine: "e" }]);
+    const roots = engineRoots(
+        [
+            { name: "goal_race_next_waypoint", hook: true, sites: ["game/goals/goal_net_types.cpp"] },
+            { name: "goal_horse_next_spot", hook: true, sites: ["game/goals/goal_run.cpp"] },
+            { name: "goal_tour_next_spot", hook: true, sites: ["game/goals/goal_run.cpp"] },
+            { name: "net_lobby_thing", sites: ["game/online/rooms.cpp"] },
+        ],
+        hosts,
+        code,
+        "thug1_",
+    );
+    assert.deepEqual(
+        roots.map((r) => r.name),
+        ["goal_race_next_waypoint", "goal_horse_next_spot"],
+    );
+    const rows = thug2Resolved(code, source, thug2, hosts, roots);
+    assert.deepEqual(
+        rows.map((r) => [r.name, r.alike, r.none ?? false, r.callers]),
+        [
+            ["goal_horse_next_spot", false, true, ["engine:game/goals/goal_run.cpp"]],
+            ["goal_race_next_waypoint", false, false, ["engine:game/goals/goal_net_types.cpp"]],
+        ],
+    );
+    assert.equal(scriptKey("#681bc776"), checksum("goal_horse_next_spot"));
+});
+
+test("(round SRCDEFS2) the engine's list loads: hook_script's names among it, every entry with a call site", () => {
+    const list = readEngineScripts();
+    assert.ok(list.length > 0);
+    for (const e of list) assert.ok(e.sites.length > 0);
+    const horse = list.find((e) => e.name === "goal_horse_next_spot");
+    assert.ok(horse?.hook);
 });

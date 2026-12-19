@@ -13,6 +13,12 @@
 //     career_moves.h), a global one of its sets puts in a global's place (`<id>_trick_set`, `<id>_cas_set`,
 //     `<id>_source_globals`) or takes out (`<id>_trick_set_lacks`);
 //   - otherwise THUG2's, when THUG2 defines it.
+// (round SRCDEFS2) And the scripts THUG2's engine starts by name (engine_started_scripts.json - the decomp's
+// tools/engine_started_scripts.ts lists them from its src/): roots as the career's code is - a career doesn't call the
+// race's next waypoint, the horse's next spot or the minigame's cash panel, the engine does - but those started only at
+// call sites a host entry's `site` covers (net games, the park editor, the tools, the new front end), and a
+// hook_script one the career defines under its script_prefix (the engine runs that). One only the source defines is a
+// row too (`none`: THUG2's engine would start nothing).
 // Reached is closed over: a name the career resolves to the source's definition of (one that is alike, which the career
 // leaves THUG2's - the same body) is followed into that definition's own names, as the game would run them.
 // The audit lists the names that resolve to THUG2's while the source game's scripts define them too, each with whether
@@ -55,6 +61,8 @@ export interface CareerCode {
     scripts: Set<number>;
     globals: Set<number>;
     names: Map<number, string>; // (its files' names, for the report)
+    // (round SRCDEFS2) its levels' globals' values (the career .qb's over the level's; the first level's of a name)
+    values?: Map<number, QbValue>;
 }
 
 export interface Row {
@@ -62,6 +70,9 @@ export interface Row {
     kind: "script" | "global";
     file: string; // the source game's
     alike: boolean;
+    // (round SRCDEFS2) a script the engine starts by name that only the source game defines: THUG2's engine would start
+    // nothing (script_exists fails) - the career is to bring it as any differing one
+    none?: boolean;
     callers: string[];
     host: string | null; // the host entry's reason
 }
@@ -108,7 +119,15 @@ export function valueMentions(v: QbValue, out: number[] = []): number[] {
 // body (its names followed as the source's), and a differing one with no host entry (which the career is to run - the
 // check's subject; followed so the closure is the one the career's source layer will need). A host's isn't followed:
 // THUG2's runs.
-export function thug2Resolved(code: CareerCode, source: Definitions, thug2: Definitions, hosts: HostLookup): Row[] {
+// (round SRCDEFS2) `engine`: the scripts THUG2's engine starts by name in the career (engineRoots) - roots as the career's
+// code is, with the engine's call sites as their callers; one only the source defines is a row too (`none`).
+export function thug2Resolved(
+    code: CareerCode,
+    source: Definitions,
+    thug2: Definitions,
+    hosts: HostLookup,
+    engine: readonly EngineRoot[] = [],
+): Row[] {
     const text = (n: number): string =>
         source.names.get(n) ?? code.names.get(n) ?? thug2.names.get(n) ?? `#${n.toString(16).padStart(8, "0")}`;
     const rows = new Map<number, Row>();
@@ -116,13 +135,22 @@ export function thug2Resolved(code: CareerCode, source: Definitions, thug2: Defi
     const todo: [number, string][] = []; // (a name, its caller)
     for (const [file, scripts] of code.bodies)
         for (const [owner, body] of scripts) for (const n of mentions(body)) todo.push([n, `${file}:${text(owner)}`]);
+    const started = new Set<number>();
+    for (const r of engine) {
+        started.add(r.key);
+        todo.push([r.key, `engine:${r.sites.join(" ")}`]);
+    }
     while (todo.length) {
         const [n, caller] = todo.pop()!;
         let kind: "script" | "global" | null = null;
         let alike = false;
+        let none = false;
         if (source.scripts.has(n) && thug2.scripts.has(n) && !code.scripts.has(n)) {
             kind = "script";
             alike = source.scripts.get(n) === thug2.scripts.get(n);
+        } else if (started.has(n) && source.scripts.has(n) && !code.scripts.has(n) && !thug2.globals.has(n)) {
+            kind = "script";
+            none = true;
         } else if (source.globals.has(n) && thug2.globals.has(n) && !code.globals.has(n) && !code.scripts.has(n)) {
             kind = "global";
             alike = source.globals.get(n) === thug2.globals.get(n);
@@ -155,6 +183,7 @@ export function thug2Resolved(code: CareerCode, source: Definitions, thug2: Defi
                 kind,
                 file: source.files.get(n) ?? "",
                 alike,
+                ...(none ? { none } : {}),
                 callers: [],
                 host: hosts.get(name, source.files.get(n)) ?? null,
             };
@@ -406,6 +435,8 @@ export function addLevelsCode(
         );
         for (const [f] of sources)
             code.bodies.set(f, new Map([...effective].filter(([k]) => reached.has(k) && fileOf.get(k) === f)));
+        code.values ??= new Map();
+        for (const [k, v] of values) if (!code.values.has(k)) code.values.set(k, v);
     }
     return levels;
 }
@@ -438,6 +469,10 @@ export interface Host {
     file?: string; // (every name the source game defines in that file: one of its screens' files - its menus)
     // (round T1BEGIN) every name of a layer the source's own data delimits - "create_a_skater": casLayer's names
     set?: keyof typeof HOST_SETS;
+    // (round SRCDEFS2) an engine call site - a file or a folder (ending in /) of the decomp's src/, as
+    // engine_started_scripts.json gives them: a script the engine starts there only is no root of a career's closure
+    // (THUG2's runs; the career's code may still reach the name - then the other entries decide)
+    site?: string;
     reason: string;
     engine: string;
     check?: "names" | "flags";
@@ -475,13 +510,13 @@ export class HostList implements HostLookup {
     constructor(entries: Host[]) {
         for (const h of entries)
             if (
-                [h.name, h.prefix, h.file, h.set].filter((x) => x !== undefined).length !== 1 ||
+                [h.name, h.prefix, h.file, h.set, h.site].filter((x) => x !== undefined).length !== 1 ||
                 !h.reason ||
                 !h.engine ||
                 (h.set !== undefined && !(h.set in HOST_SETS))
             )
                 throw new Error(
-                    `career_resolution_hosts.json: an entry needs one of a name, a prefix, a file or a set, a reason and an engine: ${JSON.stringify(h)}`,
+                    `career_resolution_hosts.json: an entry needs one of a name, a prefix, a file, a set or a site, a reason and an engine: ${JSON.stringify(h)}`,
                 );
         this.entries = entries;
     }
@@ -509,6 +544,64 @@ export class HostList implements HostLookup {
     get(name: string, file?: string): string | undefined {
         return this.find(name, file)?.reason;
     }
+    // (round SRCDEFS2) The site entry covering an engine call site (a file of src/), if any.
+    siteOf(site: string): Host | undefined {
+        const s = site.toLowerCase();
+        return this.entries.find(
+            (h) =>
+                h.site !== undefined &&
+                (h.site.endsWith("/") ? s.startsWith(h.site.toLowerCase()) : s === h.site.toLowerCase()),
+        );
+    }
+}
+
+// --- the scripts the engine starts by name (round SRCDEFS2) ----------------------------------------------------------
+
+// engine_started_scripts.json (the decomp's tools/engine_started_scripts.ts makes it from src/): every script the C++
+// starts by a constant name, with the files of its calls; `hook`: started through ported_career::hook_script, which runs
+// the career's `<script_prefix><name>` instead when the career defines one.
+export interface EngineScript {
+    name: string; // (#xxxxxxxx: a checksum src/ doesn't spell)
+    hook?: boolean;
+    sites: string[];
+}
+export interface EngineRoot {
+    key: number;
+    name: string;
+    sites: string[]; // (the sites no host entry covers)
+}
+
+export function readEngineScripts(): EngineScript[] {
+    const file = new URL("./engine_started_scripts.json", import.meta.url);
+    return (JSON.parse(fs.readFileSync(file, "utf-8")) as { scripts: EngineScript[] }).scripts;
+}
+
+export const scriptKey = (name: string): number =>
+    name.startsWith("#") ? Number.parseInt(name.slice(1), 16) >>> 0 : qb.checksum(name);
+
+// The roots the engine gives a career's closure: every engine-started script with a call site no host entry's `site`
+// covers - but a hook-started one the career defines under its script_prefix (the engine runs that one).
+export function engineRoots(
+    list: readonly EngineScript[],
+    hosts: HostList,
+    code: CareerCode,
+    prefix: string | null,
+): EngineRoot[] {
+    const out: EngineRoot[] = [];
+    for (const e of list) {
+        if (e.hook && prefix && code.scripts.has(qb.checksum(prefix + e.name))) continue;
+        const sites = e.sites.filter((s) => hosts.siteOf(s) === undefined);
+        if (sites.length) out.push({ key: scriptKey(e.name), name: e.name, sites });
+    }
+    return out;
+}
+
+// A career's script_prefix (careers/<id>.json in its converter's staging folder), or null.
+export function careerPrefix(staging: string, id: string): string | null {
+    const file = path.join(staging, "careers", `${id}.json`);
+    if (!fs.existsSync(file)) return null;
+    const p = (JSON.parse(fs.readFileSync(file, "utf-8")) as { script_prefix?: string }).script_prefix;
+    return typeof p === "string" && p !== "" ? p : null;
 }
 
 export function readHosts(): HostList {
@@ -632,7 +725,13 @@ export function auditCareer(
 ): CareerReport {
     const { code, levels } = readCareer(root, id, game);
     const source = readSource(folder);
-    const rows = thug2Resolved(code, source, thug2, hosts.forSource(source));
+    const engine = engineRoots(
+        readEngineScripts(),
+        hosts,
+        code,
+        careerPrefix(path.join(game, `thug2-decomp-${id}`), id),
+    );
+    const rows = thug2Resolved(code, source, thug2, hosts.forSource(source), engine);
     return { levels, rows, problems: checkEnums(rows, code, source, thug2, hosts) };
 }
 
@@ -708,7 +807,7 @@ export function main(argv: string[] = process.argv.slice(2)): number {
             print(`== ${id} (career levels: ${levels.join(" ")})`);
             for (const r of rows.filter((x) => !x.alike))
                 print(
-                    `${r.host === null ? "THUG2" : "host "} ${r.kind} ${r.file} ${r.name} (${r.callers.length} callers: ${r.callers.slice(0, 2).join(", ")}${r.callers.length > 2 ? " ..." : ""})`,
+                    `${r.host === null ? (r.none ? "none " : "THUG2") : "host "} ${r.kind} ${r.file} ${r.name} (${r.callers.length} callers: ${r.callers.slice(0, 2).join(", ")}${r.callers.length > 2 ? " ..." : ""})`,
                 );
             for (const p of wrong) print(`value: ${p}`);
             const count = (k: string, alike: boolean, host: boolean): number =>
