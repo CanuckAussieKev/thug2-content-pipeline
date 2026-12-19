@@ -22,6 +22,9 @@
 //     has; a special item's details structure (Type=SpecialItem) made of the game's own skeleton, model and animations
 //     (career_special_items.ts, the trick set's converter of them).
 // What the career's other parts install already (its trick set, skater layer, Create-a-Skater set) is theirs.
+// (round T1BEGIN) The Create-a-Skater layer's names (career_resolution.ts casLayer: the part lists and what they name)
+// are never brought alone: their files are the source game's own, which only a Create-a-Skater set converts - a career
+// without one keeps THUG2's layer (the host list's set entry create_a_skater).
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -136,7 +139,7 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     const { id, thug2, t2, hosts } = input;
     const source = readSource(input.scripts);
     const code = stagedCareerCode(input);
-    const rows = thug2Resolved(code, source, thug2, hosts);
+    const rows = thug2Resolved(code, source, thug2, hosts.forSource(source));
     const wanted = rows.filter((r) => !r.alike && r.host === null);
     const key = (r: Row): number => qb.checksum(r.name);
     const bringScripts = new Set(wanted.filter((r) => r.kind === "script").map(key));

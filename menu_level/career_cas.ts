@@ -43,11 +43,13 @@ import type { Retarget } from "../retarget/retarget.ts";
 import type * as ska from "../thaw_bmx/ska.ts";
 import * as thps4Skater from "../thps4_skater/convert.ts";
 import type { OwnSkater } from "../thps4_skater/own_skeleton.ts";
+import { CAS_ROOTS } from "./career_resolution.ts";
 import { valueNs } from "./career_tricks.ts";
 import { nativeCashPanel } from "./ported_career_hud.ts";
 
-// The roots of a career's CAS set: the source game's globals THUG2's CAS reads by these names.
-export const ROOTS: readonly string[] = ["master_editable_list", "master_scaling_list", "master_skater_list"];
+// The roots of a career's CAS set: the source game's globals THUG2's CAS reads by these names (the Create-a-Skater
+// layer's - career_resolution.ts CAS_ROOTS / casLayer).
+export const ROOTS: readonly string[] = CAS_ROOTS;
 
 // (round CAREERCAS2) Edit Skater's categories. THUG2's top level (mainmenu_cas.qb create_edit_skater_menu) adds its
 // seven categories one call each; the overlay's copy (categoriesMenu below) adds them from the list

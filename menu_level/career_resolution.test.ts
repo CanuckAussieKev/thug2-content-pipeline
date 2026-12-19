@@ -2,10 +2,11 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
+import { checksum, Name, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import { Tok } from "thug2-level-converter-core/level_port/script_port.ts";
 import {
     type CareerCode,
+    casLayer,
     checkEnums,
     emptyDefinitions,
     HostList,
@@ -158,4 +159,31 @@ test("(round SRCDEFS) the host list loads and names a reason and a call site for
     const hosts = readHosts();
     assert.ok(hosts.entries.length > 0);
     for (const h of hosts.entries) assert.ok(h.reason && h.engine);
+});
+
+test("(round T1BEGIN) the Create-a-Skater layer: the structured globals its roots reach, held back as a set entry", () => {
+    const source = emptyDefinitions();
+    const put = (name: string, value: Struct | Struct[] | number): void => {
+        source.values.set(checksum(name), value);
+        source.globals.set(checksum(name), name);
+        source.names.set(checksum(name), name);
+    };
+    const part = (p: string): Struct => new Struct([[new Name(checksum("part")), new Name(checksum(p))]]);
+    put("master_editable_list", [part("deck_graphic"), part("ped_m_head")]);
+    put("deck_graphic", [new Struct([[new Name(checksum("Flag")), new Name(checksum("BOARDS_UNLOCKED_ZERO"))]])]);
+    put("ped_m_head", [new Struct()]);
+    put("BOARDS_UNLOCKED_ZERO", 12); // (a flag number: the game's flag table, not the layer's)
+    put("CHAPTER_GOALS", [new Struct()]); // (reached by no root)
+    const layer = casLayer(source);
+    assert.deepEqual([...layer].map((k) => source.names.get(k)).sort(), [
+        "deck_graphic",
+        "master_editable_list",
+        "ped_m_head",
+    ]);
+    const hosts = new HostList([{ set: "create_a_skater", reason: "cas", engine: "e" }]).forSource(source);
+    assert.equal(hosts.get("deck_graphic"), "cas");
+    assert.equal(hosts.get("Deck_Graphic"), "cas");
+    assert.equal(hosts.get("BOARDS_UNLOCKED_ZERO"), undefined);
+    assert.equal(hosts.get("CHAPTER_GOALS"), undefined);
+    assert.throws(() => new HostList([{ set: "nonesuch" as "create_a_skater", reason: "r", engine: "e" }]));
 });
