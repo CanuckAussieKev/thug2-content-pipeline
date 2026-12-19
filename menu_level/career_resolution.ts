@@ -436,21 +436,64 @@ export interface Host {
     name?: string;
     prefix?: string;
     file?: string; // (every name the source game defines in that file: one of its screens' files - its menus)
+    // (round T1BEGIN) every name of a layer the source's own data delimits - "create_a_skater": casLayer's names
+    set?: keyof typeof HOST_SETS;
     reason: string;
     engine: string;
     check?: "names" | "flags";
     bits?: string;
 }
 
+// (round T1BEGIN) The Create-a-Skater layer: the source game's globals its Create-a-Skater roots (CAS_ROOTS - the part
+// list, the scaling list, the roster) reach, closed over the structured globals their values name - every part list
+// (the skaters' and the people's, master_editable_list's part=), each part's options, the pros' appearances, the body
+// shapes. A number a value names (a part's Flag=, the roster's unlock flags) is the game's global flag table, which the
+// rest of the career shares: not the layer's. Its
+// models and textures are the source game's own files: a career's Create-a-Skater set (career_cas.ts) converts them into
+// the overlay and installs the set whole; the source layer never brings one of these names on its own - a part list
+// alone names files no converter made (THUG1's deck_graphic: "textures/boards/PR_AL_deck01", a file only THUG1 has).
+export const CAS_ROOTS: readonly string[] = ["master_editable_list", "master_scaling_list", "master_skater_list"];
+export function casLayer(source: Definitions): Set<number> {
+    const out = new Set<number>();
+    const todo = CAS_ROOTS.map(qb.checksum).filter((k) => source.values.has(k));
+    for (const k of todo) out.add(k);
+    while (todo.length) {
+        const k = todo.pop()!;
+        for (const n of valueMentions(source.values.get(k)!)) {
+            const v = source.values.get(n);
+            if (out.has(n) || !(v instanceof Struct || Array.isArray(v))) continue;
+            out.add(n);
+            todo.push(n);
+        }
+    }
+    return out;
+}
+export const HOST_SETS = { create_a_skater: casLayer } as const;
+
 export class HostList implements HostLookup {
     readonly entries: Host[];
     constructor(entries: Host[]) {
         for (const h of entries)
-            if ([h.name, h.prefix, h.file].filter((x) => x !== undefined).length !== 1 || !h.reason || !h.engine)
+            if (
+                [h.name, h.prefix, h.file, h.set].filter((x) => x !== undefined).length !== 1 ||
+                !h.reason ||
+                !h.engine ||
+                (h.set !== undefined && !(h.set in HOST_SETS))
+            )
                 throw new Error(
-                    `career_resolution_hosts.json: an entry needs one of a name, a prefix or a file, a reason and an engine: ${JSON.stringify(h)}`,
+                    `career_resolution_hosts.json: an entry needs one of a name, a prefix, a file or a set, a reason and an engine: ${JSON.stringify(h)}`,
                 );
         this.entries = entries;
+    }
+    // The list as it applies to a source game: its set entries' names (HOST_SETS, from the source's data) too.
+    forSource(source: Definitions): HostLookup {
+        const sets = this.entries
+            .filter((h) => h.set !== undefined)
+            .map((h) => ({ host: h, names: HOST_SETS[h.set!](source) }));
+        return {
+            get: (name: string, file?: string): string | undefined =>
+                this.get(name, file) ?? sets.find((s) => s.names.has(qb.checksum(name)))?.host.reason,
+        };
     }
     // (a name entry and a file any case, as the game's checksums; a prefix as written: the engine's families are
     // capitals in every game - TERRAIN_, CANCEL_ - and a lower-case name of the same start is something else, THUG1's
@@ -589,7 +632,7 @@ export function auditCareer(
 ): CareerReport {
     const { code, levels } = readCareer(root, id, game);
     const source = readSource(folder);
-    const rows = thug2Resolved(code, source, thug2, hosts);
+    const rows = thug2Resolved(code, source, thug2, hosts.forSource(source));
     return { levels, rows, problems: checkEnums(rows, code, source, thug2, hosts) };
 }
 
