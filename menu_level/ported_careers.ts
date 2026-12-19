@@ -1391,6 +1391,8 @@ export interface StoryChapterData {
 export interface StoryData {
     chapters: StoryChapterData[];
     tables: Record<string, string>;
+    // (the source game's chapter menu - its pause menu's VIEW GOALS - and the global of the chapter it shows)
+    menu?: { script: string; chapter: string };
 }
 export interface DifficultyData {
     rows: { text: string; dif: number; description: string }[];
@@ -1409,6 +1411,8 @@ function checkStory(career: Career, bad: (why: string) => never): void {
     const story = career.story as StoryData;
     if (!Array.isArray(story.chapters) || !story.chapters.length) bad("the story has no chapters");
     if (typeof story.tables !== "object" || story.tables === null) bad("the story has no tables");
+    if (story.menu !== undefined && (!STORY_NAME.test(story.menu.script) || !STORY_NAME.test(story.menu.chapter)))
+        bad("the story's menu isn't a script and a global");
     for (const t of STORY_ENGINE_TABLES)
         if (typeof story.tables[t] !== "string" || !STORY_NAME.test(story.tables[t]!))
             bad(`the story's table ${t} is missing`);
@@ -1467,7 +1471,8 @@ export function storyEntryText(career: Career): string {
             );
         })
         .join(" ");
-    let text = ` story={tables={${tables}} chapters=[${chapters}]}`;
+    const menu = story.menu === undefined ? "" : ` menu={script=${story.menu.script} chapter=${story.menu.chapter}}`;
+    let text = ` story={tables={${tables}} chapters=[${chapters}]${menu}}`;
     if (career.difficulty !== undefined) {
         const d = career.difficulty as DifficultyData;
         text += ` difficulty={rows=[${d.rows
@@ -3957,10 +3962,23 @@ export function addCareerPauseExitMusic(text: string, required = true): string {
 // gone): the goal chosen becomes the career's last goal (PortedCareer_PickReplayGoal) and the career's own retry
 // (THPS4's RetryCurrentGoal, as RETRY LAST GOAL) starts it, ending any active goal first. A locked or not found goal is
 // not focusable, nor any in a competition or a network game (PortedCareer_CanReplayGoals) - the list still shows. A
-// beaten goal replayed gives no reward again (the career's reward record).
+// beaten goal replayed gives no reward again (the career's reward record). (round T1STORY) A story career's VIEW GOALS
+// is its game's own chapter menu (THUG1's pause menu View Goals: create_chapter_menu - the entry's story.menu), the
+// chapter's goals by stage; the new front end draws it (src/frontend story_chapter_view).
 export const REPLAY_SCRIPTS = String.raw`script ported_career_view_goals_item {
     ported_career_active_index
     if ! GotParam index {
+        return
+    }
+    if StructureContains structure=(ported_careers [<index>]) story {
+        story = (ported_careers [<index>].story)
+        if StructureContains structure=<story> menu {
+            menu = (<story>.menu)
+            menu_script = (<menu>.script)
+            if ScriptExists <menu_script> {
+                add_roundbar_menu_item text="VIEW GOALS" id=menu_view_goals pad_choose_script=ported_career_story_menu pad_choose_params={menu_script=<menu_script>}
+            }
+        }
         return
     }
     if ! StructureContains structure=(ported_careers [<index>]) script_prefix {
@@ -4021,6 +4039,10 @@ script ported_career_view_goals_menu {
         add_roundbar_menu_item text="NO GOALS" not_focusable
     }
     roundbar_menu_finish
+}
+script ported_career_story_menu {
+    printf "ported career story: the chapter menu"
+    <menu_script>
 }
 script ported_career_view_goals_choose {
     if PortedCareer_PickReplayGoal Name=<replay_goal> {
