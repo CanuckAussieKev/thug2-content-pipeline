@@ -1461,7 +1461,7 @@ test("story entry (round T1STORY): the story's tables, its chapters with their l
     assert.match(text, /stages=\[\{needed=2 goals=\[\{text="A" goal=g_a final\}\]\}\]\}/);
     assert.match(text, /\{load=none open=0 title="TWO"/);
     assert.match(text, / difficulty=\{rows=\[\{text="Sick" dif=2 description="Hard"\}\] too_easy_flags=\[F\]\}$/);
-    assert.match(text, / menu=\{script=thug1_create_chapter_menu chapter=thug1_current_chapter\}\} difficulty=/);
+    assert.match(text, / menu=\{create=thug1_create_chapter_menu chapter=thug1_current_chapter\}\} difficulty=/);
     assert.equal(storyEntryText(CAREER), "");
     // (its VIEW GOALS: the story's chapter menu)
     assert.match(

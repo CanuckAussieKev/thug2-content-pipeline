@@ -1471,7 +1471,8 @@ export function storyEntryText(career: Career): string {
             );
         })
         .join(" ");
-    const menu = story.menu === undefined ? "" : ` menu={script=${story.menu.script} chapter=${story.menu.chapter}}`;
+    // (`create`, not `script`: a word of the script language)
+    const menu = story.menu === undefined ? "" : ` menu={create=${story.menu.script} chapter=${story.menu.chapter}}`;
     let text = ` story={tables={${tables}} chapters=[${chapters}]${menu}}`;
     if (career.difficulty !== undefined) {
         const d = career.difficulty as DifficultyData;
@@ -2711,6 +2712,7 @@ script ported_career_front_end_leave {
 // in the career's front-end level, and a career row's in a level's pause, where the front end's mainmenu_scripts.qb
 // isn't loaded - the callback named no script, Back left no menu)
 script ported_career_select_back {
+    change ported_career_menu_story=0
     if (ported_career_menu_start = 1) {
         change ported_career_menu_start=0
         change ported_career_menu_open=0
@@ -2789,6 +2791,14 @@ script ported_career_menu_reopen {
     front_end_place screen=menu ported_career_front_end_from
     change ported_career_front_end_from={}
     change ported_career_front_end_lane=0
+    // (round T1STORY: a new story's skater chosen - the skater select's choice comes here, launch_ss_menu - loads the
+    // story's first level, as THUG1's new story went on into the game; no career list in a story)
+    if (ported_career_menu_story = 1) {
+        change ported_career_menu_story=0
+        change ported_career_menu_focus=none
+        ported_career_story_play
+        return
+    }
     newfe_ported_career_menu career=(ported_career_menu_career) back=(ported_career_menu_back) focus=(ported_career_menu_focus)
     change ported_career_menu_focus=none
 }
@@ -3974,7 +3984,7 @@ export const REPLAY_SCRIPTS = String.raw`script ported_career_view_goals_item {
         story = (ported_careers [<index>].story)
         if StructureContains structure=<story> menu {
             menu = (<story>.menu)
-            menu_script = (<menu>.script)
+            menu_script = (<menu>.create)
             if ScriptExists <menu_script> {
                 add_roundbar_menu_item text="VIEW GOALS" id=menu_view_goals pad_choose_script=ported_career_story_menu pad_choose_params={menu_script=<menu_script>}
             }
@@ -4552,11 +4562,8 @@ script newfe_ported_career_story_skater {
     change ported_career_menu_career=<career>
     change ported_career_menu_back=newfe_career_menu
     change ported_career_menu_focus=none
-    launch_select_skater_menu callback=newfe_ported_career_story_chosen
-}
-script newfe_ported_career_story_chosen {
-    change ported_career_menu_open=0
-    ported_career_story_play
+    change ported_career_menu_story=1
+    launch_select_skater_menu
 }
 `;
 
@@ -4770,6 +4777,7 @@ const SELECT_BACK_RETURN =
     "    if (ported_career_menu_open = 1) {\n        callback = ported_career_select_back\n    }\n";
 const MENU_GLOBALS =
     "ported_career_menu_open = 0\nported_career_menu_career = none\nported_career_menu_back = none\n" +
+    "ported_career_menu_story = 0\n" +
     "ported_career_after_quit = none\nported_career_after_quit_career = none\n" +
     "ported_career_menu_focus = none\nported_career_cas_stats_open = 0\nported_career_menu_start = 0\n" +
     "ported_career_front_end_pending = 0\nported_career_run_started = 0\nported_career_front_end_up = 0\n" +
