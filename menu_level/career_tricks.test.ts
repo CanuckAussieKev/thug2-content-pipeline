@@ -15,7 +15,6 @@ import {
     killScripts,
     layerBlood,
     layerEngineParticles,
-    layerRideEnd,
     levelOwnScripts,
     memberCalls,
     modelScripts,
@@ -479,21 +478,6 @@ test("the pause key's binding binds THUG2's pause key handler (round CAREERPLAY)
     // (another element's pad_start - a menu's - is its own)
     const menu = call.map((t, k) => (k === 4 ? n("current_menu") : t));
     assert.equal(pauseKeyRewrite(menu)[10]!.name(), checksum("skateshop_practice_start_pressed"));
-});
-
-test("the layer's reset ends a vehicle ride, then runs the source game's reset with the caller's parameters (round PUSHPED2)", () => {
-    const names = new Map([[checksum("thps4_set_SkaterInit"), "thps4_set_SkaterInit"]]);
-    const other: [number, number] = [checksum("BigBrake"), checksum("thps4_set_BigBrake")];
-    const { installs, ns } = layerRideEnd(
-        "thps4_layer",
-        [other, [checksum("SkaterInit"), checksum("thps4_set_SkaterInit")]],
-        names,
-    );
-    assert.deepEqual(installs, [other, [checksum("SkaterInit"), checksum("thps4_layer_SkaterInit")]]);
-    assert.equal(ns, "script thps4_layer_SkaterInit {\n    kill_all_vehicles\n    thps4_set_SkaterInit <...>\n}\n");
-    assert.equal(names.get(checksum("thps4_layer_SkaterInit")), "thps4_layer_SkaterInit");
-    // (a layer without the reset: nothing)
-    assert.deepEqual(layerRideEnd("x", [other], names), { installs: [other], ns: "" });
 });
 
 test("a skater file's script a converted level defines is the layer's, not left to the level (round PUSHPED2)", () => {

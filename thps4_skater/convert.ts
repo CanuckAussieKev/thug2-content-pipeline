@@ -1,8 +1,8 @@
 // NOT ORIGINAL - THPS4's skater animations for its luge, slalom and shopping-cart rides (anims\skater_luge,
 // skater_slalom, skater_trolley: THPS4's College / London luge runs, Kona's slalom, Alcatraz's cart race) on THUG2's
 // skater skeleton (THPS6_Human), for the ported THPS4 career (thug2-thps4-level-converter's thps4_career: THPS4's
-// `MakeSkaterGoto ShoppingCart_Start params={racemode=...}` becomes THUG2's Vehicle_Start, whose luge_params /
-// slalom_params / shoppingcart_params play these names - THUG2 PC has the parameters but none of the animations).
+// `MakeSkaterGoto ShoppingCart_Start params={racemode=...}` runs THPS4's own ride scripts, skater_shoppingcart.qb, which
+// play these names - round LUGE; THUG2 PC has none of the animations).
 // Read from the user's THPS4 and THUG2 installs each time; nothing of either game is stored.
 //
 //     node tools/pipeline/thps4_skater/convert.ts convert --thug2 <game> [--thps4 C:\Games\THPS4] [--out <folder>]
