@@ -4,7 +4,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
 import { Tok } from "thug2-level-converter-core/level_port/script_port.ts";
-import { type CareerCode, emptyDefinitions, thug2Resolved } from "./career_resolution.ts";
+import {
+    type CareerCode,
+    checkEnums,
+    emptyDefinitions,
+    HostList,
+    readHosts,
+    thug2Resolved,
+} from "./career_resolution.ts";
 
 const n = (s: string): Tok => new Tok(0x16, Buffer.from(Uint32Array.of(checksum(s)).buffer), 0);
 
@@ -67,4 +74,88 @@ test("a name the career doesn't define resolves to THUG2's; its own, its layer's
         ],
     );
     assert.deepEqual(rows[2]!.callers, ["lon_career.qb:caller"]);
+});
+
+test("(round SRCDEFS) the source's definitions are followed: a callee of a source script the career reaches counts", () => {
+    const source = emptyDefinitions();
+    const thug2 = emptyDefinitions();
+    for (const [name, shape] of [
+        ["Car_Generic01", "car"],
+        ["Car_Sound_Stop01", "stop"],
+    ] as const) {
+        source.scripts.set(checksum(name), shape);
+        source.names.set(checksum(name), name);
+        source.files.set(checksum(name), "sk4_scripts.qb");
+        thug2.scripts.set(checksum(name), `${shape}2`);
+    }
+    // (the source's Car_Generic01 calls Car_Sound_Stop01; THUG2's doesn't)
+    source.bodies.set(checksum("Car_Generic01"), [n("Car_Sound_Stop01")]);
+    thug2.bodies.set(checksum("Car_Generic01"), []);
+    const code: CareerCode = {
+        bodies: new Map([["lon.qb", new Map([[checksum("node_script"), [n("Car_Generic01")]]])]]),
+        scripts: new Set([checksum("node_script")]),
+        globals: new Set(),
+        names: new Map([[checksum("node_script"), "node_script"]]),
+    };
+    const rows = thug2Resolved(code, source, thug2, new HostList([]));
+    assert.deepEqual(
+        rows.map((r) => [r.name, r.callers]),
+        [
+            ["Car_Generic01", ["lon.qb:node_script"]],
+            ["Car_Sound_Stop01", ["source:Car_Generic01"]],
+        ],
+    );
+    // (a host isn't followed: its source body's callees aren't the career's)
+    const hosts = new HostList([{ name: "Car_Generic01", reason: "r", engine: "e" }]);
+    assert.deepEqual(
+        thug2Resolved(code, source, thug2, hosts).map((r) => [r.name, r.host]),
+        [["Car_Generic01", "r"]],
+    );
+});
+
+test("(round SRCDEFS) a host family keeps its names THUG2's, and checkEnums compares a mask's bits by name", () => {
+    const hosts = new HostList([{ prefix: "CANCEL_", reason: "masks", engine: "gap_entry.h", check: "flags" }]);
+    assert.equal(hosts.get("CANCEL_GROUND"), "masks");
+    // (a prefix as written: a lower-case name of the same start is something else)
+    assert.equal(hosts.get("cancel_first_anim_or_rot"), undefined);
+    assert.equal(hosts.get("PURE_AIR"), undefined);
+    // (a file entry: every name the source defines in it)
+    const files = new HostList([{ file: "gameflow.qb", reason: "flow", engine: "e" }]);
+    assert.equal(files.get("StandardGameFlowBody", "GameFlow.qb"), "flow");
+    assert.equal(files.get("StandardGameFlowBody", "goal_utilities.qb"), undefined);
+    assert.throws(() => new HostList([{ name: "a", file: "b.qb", reason: "r", engine: "e" }]));
+    const source = emptyDefinitions();
+    const thug2 = emptyDefinitions();
+    const set = (d: typeof source, name: string, v: number): void => {
+        d.globals.set(checksum(name), String(v));
+        d.values.set(checksum(name), v);
+        d.names.set(checksum(name), name);
+    };
+    // (THUG2 put a bit of its own between the source's two: the same names, other numbers)
+    set(source, "CANCEL_GROUND", 1);
+    set(source, "CANCEL_AIR", 2);
+    set(source, "CANCEL_ALL", 3);
+    set(thug2, "CANCEL_GROUND", 1);
+    set(thug2, "CANCEL_WALL", 2);
+    set(thug2, "CANCEL_AIR", 4);
+    set(thug2, "CANCEL_ALL", 7);
+    const code: CareerCode = {
+        bodies: new Map([["lon.qb", new Map([[checksum("s"), [n("CANCEL_ALL")]]])]]),
+        scripts: new Set([checksum("s")]),
+        globals: new Set(),
+        names: new Map(),
+    };
+    const rows = thug2Resolved(code, source, thug2, hosts);
+    assert.deepEqual(checkEnums(rows, code, source, thug2, hosts), []);
+    set(thug2, "CANCEL_ALL", 5); // (GROUND | AIR by THUG2's bits: the same meaning)
+    assert.deepEqual(checkEnums(rows, code, source, thug2, hosts), []);
+    // (a THUG2 mask lacking a bit the source's sets means something else)
+    set(thug2, "CANCEL_ALL", 1);
+    assert.equal(checkEnums(rows, code, source, thug2, hosts).length, 1);
+});
+
+test("(round SRCDEFS) the host list loads and names a reason and a call site for each entry", () => {
+    const hosts = readHosts();
+    assert.ok(hosts.entries.length > 0);
+    for (const h of hosts.entries) assert.ok(h.reason && h.engine);
 });

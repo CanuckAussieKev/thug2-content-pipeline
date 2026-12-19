@@ -1,0 +1,344 @@
+// NOT ORIGINAL - (round SRCDEFS) a ported career runs its source game's own definition of every script and global its
+// code reaches.
+//
+// The rule (the user, 2026-12-19: "Why do we keep keeping THUG2 stuff when i explicitly said multiple times we
+// shouldn't?"): in a ported career every script and global the career's code reaches is the SOURCE game's own definition
+// wherever the source game defines that name. THUG2's stays only where the source has none, or where THUG2's engine calls
+// the name and needs THUG2's form - a host entry (career_resolution_hosts.json: its reason and its call site).
+//
+// The names are career_resolution.ts's: every name the career's code reaches (its levels' scripts the career runs, its
+// layers' translated scripts) - closed over the source's definitions the career runs - that the source defines and THUG2
+// defines too, differently (a script's shape, a global's value; an alike one is the same definition: THUG2's stays), and
+// no host entry keeps. Each comes from the source game's scripts the converter staged beside the career:
+//   - a script: translated by the script port (thug2-level-converter-core script_port Translator) as the career's other
+//     layers' are, defined as <id>_src_<name> in the overlay and installed over THUG2's name while the career runs - the
+//     career's source layer (`<id>_source_layer = {<name>=<id>_src_<name> ...}`, the engine's career_moves.h, as the
+//     skater layer). Whoever calls the name then - the career's levels, its other layers, the engine, THUG2's own scripts
+//     - runs the source game's: no call site is rewritten (a name a script calls may also be a flag's or an animation's -
+//     career_tricks.ts's reason for installing by name). The scripts they reach that only the source has come along the
+//     same way;
+//   - a global: the source's value, installed over THUG2's while the career runs (`<id>_source_globals = {...}`, as the
+//     trick set's and the Create-a-Skater set's), with the data globals the brought scripts read that only the source
+//     has; a special item's details structure (Type=SpecialItem) made of the game's own skeleton, model and animations
+//     (career_special_items.ts, the trick set's converter of them).
+// What the career's other parts install already (its trick set, skater layer, Create-a-Skater set) is theirs.
+
+import * as fs from "node:fs";
+import * as path from "node:path";
+import * as qb from "thug2-level-converter-core/level_port/qb.ts";
+import { Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
+import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
+import { type Decompile, splitGlobals } from "./career_cas.ts";
+import {
+    addLevelsCode,
+    type CareerCode,
+    type Definitions,
+    emptyCode,
+    type HostList,
+    type Row,
+    readSource,
+    thug2Resolved,
+} from "./career_resolution.ts";
+import {
+    type CareerSpecialItems,
+    isSpecialItem,
+    portSpecialItems,
+    type SpecialItemPort,
+} from "./career_special_items.ts";
+import {
+    CAREER_ENGINE_COMMANDS,
+    MODEL_BUILDER,
+    modelScripts,
+    PARTICLE_SYSTEM,
+    particleScripts,
+    readSources,
+    scriptDataGlobals,
+    valueNs,
+} from "./career_tricks.ts";
+
+export const layerGlobal = (id: string): string => `${id}_source_layer`;
+export const globalsGlobal = (id: string): string => `${id}_source_globals`;
+export const sourceName = (id: string, name: string): string => `${id}_src_${name}`;
+
+export interface SourceDefinitions {
+    layerGlobal: string;
+    globalsGlobal: string;
+    ns: string; // the layer, the globals and the scripts, NeverScript
+    rows: Row[]; // what the career resolved to THUG2's before (career_resolution's rows)
+    scripts: string[]; // THUG2's names the layer installs the source's over
+    globals: string[]; // THUG2's names (and the source's own data) the globals install
+    leftOut: [string, number][]; // the translation's
+    notBrought: string[]; // names to bring the translator couldn't (a source script it has no way to take)
+    specialItems?: CareerSpecialItems;
+}
+
+export interface SourceDefinitionsInput {
+    id: string;
+    scripts: string; // the staged source scripts folder
+    staging: string; // the converter's staging folder (levels\, levels.json, careers\<id>.json)
+    levels?: string; // its levels' folder, if not the staging's (an unpacked game's .qb: its thug2-decomp-backup)
+    thug2: Definitions; // career_resolution readThug2
+    t2: scriptPort.Thug2;
+    hosts: HostList;
+    // what the career's other parts already install: names (THUG2's) of scripts and globals
+    taken: { scripts: Iterable<number>; globals: Iterable<number> };
+    // the career's other layers' scripts (the trick set's translated ones - bodiesOf), the career's code too
+    layerBodies?: ReadonlyMap<number, readonly scriptPort.Tok[]>;
+    // the trick set's translation's rewrites and what it takes as there (TrickSet.rewrites / provided): translated so too
+    rewrites?: ReadonlyMap<number, (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null>;
+    provided?: readonly number[];
+    compileScripts: (scripts: ReadonlyMap<number, Uint8Array>, names: ReadonlyMap<number, string>) => string;
+    // NeverScript's text of a source file: a value holding a script in a structure (THPS4's / THUG1's Create-a-Skater
+    // part lists' disqualify_script) has no value text of the core's - its file's (career_cas.ts the same)
+    decompile?: Decompile;
+    specialItems?: SpecialItemPort;
+    // the special items' scripts the trick set made already (their NeverScript - not made twice)
+    madeItems?: string;
+}
+
+// Translated scripts (THUG2's format, each `script <name> ... endscript`) as script bodies.
+export function bodiesOf(code: ReadonlyMap<number, Uint8Array>): Map<number, readonly scriptPort.Tok[]> {
+    const out = new Map<number, readonly scriptPort.Tok[]>();
+    for (const [k, v] of code) {
+        try {
+            const s = new scriptPort.Source(Buffer.concat([Buffer.from(v), Buffer.from([0])]), "layer", true);
+            for (const [, body] of s.scripts) out.set(k, body);
+        } catch {
+            // (a script the reader can't take: its names aren't followed)
+        }
+    }
+    return out;
+}
+
+// The career's code as the mechanism sees it before the overlay is made: its staged levels (career_resolution
+// addLevelsCode) and its other layers' scripts.
+export function stagedCareerCode(input: SourceDefinitionsInput): CareerCode {
+    const code = emptyCode();
+    addLevelsCode(code, input.levels ?? path.join(input.staging, "levels"), input.staging, input.id);
+    for (const n of input.taken.scripts) code.scripts.add(n);
+    for (const n of input.taken.globals) code.globals.add(n);
+    if (input.layerBodies !== undefined) {
+        code.bodies.set("levels.qb", new Map(input.layerBodies));
+        for (const k of input.layerBodies.keys()) code.scripts.add(k);
+    }
+    return code;
+}
+
+// A translated script's bytes under another name (its header: 0x23, the name token 0x16 and its checksum).
+function withName(code: Uint8Array, to: number, label: string): Buffer {
+    const copy = Buffer.from(code);
+    if (copy[0] !== 0x23 || copy[1] !== 0x16) throw new Error(`career definitions: ${label} isn't a script`);
+    copy.writeUInt32LE(to, 2);
+    return copy;
+}
+
+export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDefinitions {
+    const { id, thug2, t2, hosts } = input;
+    const source = readSource(input.scripts);
+    const code = stagedCareerCode(input);
+    const rows = thug2Resolved(code, source, thug2, hosts);
+    const wanted = rows.filter((r) => !r.alike && r.host === null);
+    const key = (r: Row): number => qb.checksum(r.name);
+    const bringScripts = new Set(wanted.filter((r) => r.kind === "script").map(key));
+    const bringGlobals = new Set(wanted.filter((r) => r.kind === "global").map(key));
+
+    const { files, sources } = readSources(input.scripts);
+    const names = new Map<number, string>();
+    for (const f of files) for (const [k, v] of f.names) names.set(k, v);
+    for (const [k, v] of thug2.names) if (!names.has(k)) names.set(k, v);
+    for (const [k, v] of code.names) if (!names.has(k)) names.set(k, v);
+    const sourceGlobals = new Map<number, QbValue>();
+    for (const f of files) for (const [k, v] of f.globals) sourceGlobals.set(k.value, v);
+
+    // the globals: the source's values; special items made of the game's own files
+    const values = new Map<number, QbValue>();
+    for (const g of [...bringGlobals].sort((a, b) => a - b)) {
+        const v = sourceGlobals.get(g);
+        if (v !== undefined) values.set(g, v);
+    }
+    let specialItems: CareerSpecialItems | undefined;
+    const ported = new Set<number>();
+    if (input.specialItems !== undefined) {
+        for (const [k, v] of values) if (isSpecialItem(v)) ported.add(k);
+        specialItems = portSpecialItems(`${id}_src`, values, input.specialItems, names);
+        for (const label of specialItems.unconverted) ported.delete(qb.checksum(label));
+        // (a set the trick set made already isn't made again - its load script is the trick set's)
+        if (input.madeItems && specialItems.ns)
+            specialItems = { ...specialItems, ns: withoutMade(specialItems, input.madeItems) };
+    }
+    // (a special item's own animation load script - the source's animName - isn't run once the item is the game's own:
+    // our set loads its clips)
+    for (const r of wanted) {
+        if (r.kind !== "script") continue;
+        const from = r.callers.map((c) => (c.startsWith("source:") ? c.slice(7) : null));
+        if (from.every((c) => c !== null && (ported.has(qb.checksum(c)) || c.toLowerCase() === r.name.toLowerCase())))
+            bringScripts.delete(key(r));
+    }
+    // (a source script only a value names isn't brought for it: the names a value holds are data - a ped head's
+    // level_specific={load_cnv Load_Alc} names its levels -, and the scripts a value runs are rows of their own, reached
+    // through it - career_resolution's closure follows values)
+    const sourceScripts = new Set(sources.flatMap((s) => [...s.scripts.keys()]));
+
+    // the scripts: translated with THUG2 seen without them, so the translator takes the source's
+    const levelOwn = new Set(code.scripts);
+    for (const n of input.taken.scripts) levelOwn.add(n);
+    const view: scriptPort.Thug2 = Object.assign(Object.create(t2) as scriptPort.Thug2, {
+        scripts: new Set([...t2.scripts].filter((s) => !bringScripts.has(s))),
+    });
+    const model = modelScripts(files);
+    const particle = particleScripts(files, t2.members);
+    const anyRunner = new Set<string>(scriptPort.COMPONENT_NAMES);
+    for (const who of t2.members.values()) for (const w of who) anyRunner.add(w);
+    const translate = (keptIn: string[]): [scriptPort.Translator, Map<number, Buffer>] => {
+        const tr = new scriptPort.Translator(sources, view, () => true, [], [], names, {
+            keptIn,
+            provided: [
+                ...view.scripts,
+                ...[...levelOwn].filter((n) => !bringScripts.has(n)),
+                ...CAREER_ENGINE_COMMANDS.map(qb.checksum),
+                ...(input.provided ?? []),
+            ],
+            ...(input.rewrites === undefined ? {} : { rewrites: input.rewrites }),
+            auditPart: "career source layer",
+            full: true,
+            // (a skater state by its own name: the career's skater layer, or this layer, installs the source's)
+            skaterLayer: true,
+            objectExceptions: scriptPort.OBJECT_EXCEPTION_GAMES.has(id),
+            objects: new Map([[qb.checksum("Skater"), [scriptPort.SKATER, true]]]),
+            // (whoever runs them - a level's object, a ped, a car: its command kept, as the converters' career scripts
+            // whose object isn't known - the game reports a member its object hasn't and goes on)
+            components: { [scriptPort.NONE]: anyRunner, [scriptPort.OBJECT]: anyRunner },
+        });
+        const roots = [...bringScripts]
+            .filter((s) => tr.canBring(s))
+            .sort((a, b) => a - b)
+            .map((s): [number, scriptPort.Context] => [
+                s,
+                // (as the trick set's: a model script as THUG2's model builder runs it, a particle system's as the
+                // system does, a skater file's on the skater)
+                model.has(s)
+                    ? MODEL_BUILDER
+                    : particle.has(s)
+                      ? PARTICLE_SYSTEM
+                      : tr.inSkaterFile(s)
+                        ? scriptPort.SKATER
+                        : scriptPort.NONE,
+            ]);
+        return [tr, tr.run(roots)];
+    };
+    // (the commands the port leaves out of level scripts that THUG2 has - its C functions, members and scripts -
+    // kept: these are the source game's own scripts, as the rides' and the trick set's - a first pass finds which)
+    const [first] = translate([]);
+    const keptIn = [...first.leftOut.keys()]
+        .filter((r) => r.startsWith("left out: "))
+        .map((r) => r.slice("left out: ".length))
+        .filter((c) => {
+            const k = qb.checksum(c);
+            return t2.cfuncs.has(k) || t2.members.has(k) || t2.scripts.has(k) || (input.rewrites?.has(k) ?? false);
+        });
+    const [tr, translated] = translate(keptIn);
+    const out = new Map<number, Buffer>();
+    const installs: [number, number][] = [];
+    for (const [k, v] of [...translated].sort(([a], [b]) => a - b)) {
+        const text = sourceName(id, names.get(k) ?? k.toString(16).padStart(8, "0"));
+        const to = qb.checksum(text);
+        names.set(to, text);
+        out.set(to, withName(v, to, names.get(k) ?? String(k)));
+        installs.push([k, to]);
+    }
+    const notBrought = [...bringScripts].filter((s) => !translated.has(s)).map((s) => names.get(s) ?? String(s));
+
+    // the data the brought scripts read that only the source has
+    const takenGlobals = new Set(input.taken.globals);
+    for (const k of scriptDataGlobals(
+        out.values(),
+        sourceGlobals,
+        (n) =>
+            values.has(n) ||
+            takenGlobals.has(n) ||
+            code.globals.has(n) ||
+            (thug2.globals.has(n) && !bringGlobals.has(n)) ||
+            sourceScripts.has(n),
+    ))
+        values.set(k, sourceGlobals.get(k)!);
+
+    // (a value holding a script in a structure - THPS4's Create-a-Skater part lists' disqualify_script - has no value
+    // text of the core's: its file's NeverScript text, `globalText`)
+    // (NeverScript refusing the scripts: the one it refuses named - a translation the game would misread too)
+    const compileEach = (scripts: Map<number, Buffer>): string => {
+        try {
+            return input.compileScripts(scripts, names);
+        } catch (e) {
+            for (const [k, v] of scripts)
+                try {
+                    input.compileScripts(new Map([[k, v]]), names);
+                } catch {
+                    throw new Error(
+                        `career definitions ${id}: NeverScript refuses ${names.get(k)} (${v.toString("hex")})`,
+                    );
+                }
+            throw e;
+        }
+    };
+    const layer = layerGlobal(id);
+    const globals = globalsGlobal(id);
+    const layerNs = `${layer} = ${valueNs(new Struct(installs.map(([k, to]) => [new Name(k), new Name(to)])), names, 0)}\n`;
+    const decompiled = new Map<string, Map<number, string>>();
+    const textOf = (k: number, v: QbValue): string => {
+        if (!qb.holdsScript(v)) return valueNs(v, names, 1);
+        const file = source.files.get(k);
+        if (file === undefined || input.decompile === undefined)
+            throw new Error(
+                `career definitions ${id}: ${names.get(k) ?? k} holds a script - no NeverScript text of it`,
+            );
+        if (!decompiled.has(file)) {
+            const text = input.decompile(fs.readFileSync(path.join(input.scripts, file)), file);
+            decompiled.set(file, new Map(splitGlobals(text).map((g) => [nameKey(g.name), g.value])));
+        }
+        const text = decompiled.get(file)!.get(k);
+        if (text === undefined) throw new Error(`career definitions ${id}: no ${names.get(k) ?? k} in ${file}'s text`);
+        return text;
+    };
+    const globalsNs = `${globals} = {\n${[...values].map(([k, v]) => `    ${qb.nameText(k, names)}=${textOf(k, v)}\n`).join("")}}\n`;
+    const ns = layerNs + globalsNs + (out.size ? compileEach(out) : "") + (specialItems?.ns ?? "");
+    return {
+        layerGlobal: layer,
+        globalsGlobal: globals,
+        ns,
+        rows,
+        scripts: installs.map(([k]) => names.get(k) ?? String(k)).sort(),
+        globals: [...values.keys()].map((k) => names.get(k) ?? String(k)).sort(),
+        leftOut: [...tr.leftOut].sort((a, b) => b[1] - a[1]),
+        notBrought,
+        ...(specialItems === undefined ? {} : { specialItems }),
+    };
+}
+
+const nameKey = (name: string): number => {
+    if (name.startsWith("`")) return qb.checksum(name.slice(1, -1));
+    if (name.startsWith("#")) return Buffer.from(name.slice(1), "hex").readUInt32LE(0);
+    return qb.checksum(name);
+};
+
+// The special items' NeverScript without the scripts `made` defines already (the trick set's: one item set loaded once).
+function withoutMade(items: CareerSpecialItems, made: string): string {
+    const defined = new Set([...made.matchAll(/^script (\S+) \{/gm)].map((m) => m[1]!.toLowerCase()));
+    const parts = items.ns.split(/(?=^script \S+ \{)/m);
+    return parts.filter((p) => !defined.has(/^script (\S+) \{/.exec(p)?.[1]?.toLowerCase() ?? "")).join("");
+}
+
+// A report line for the career.
+export function report(id: string, d: SourceDefinitions): string {
+    const counts = (kind: string): string => {
+        const r = d.rows.filter((x) => x.kind === kind);
+        return `${r.filter((x) => !x.alike && x.host === null).length} different, ${r.filter((x) => x.alike).length} alike (THUG2's: the same), ${r.filter((x) => x.host !== null).length} host entries`;
+    };
+    return (
+        `career ${id}: its source game's own definitions (career_definitions.ts) - scripts ${counts("script")}; globals ${counts("global")}; ` +
+        `the source layer installs ${d.scripts.length} scripts, ${d.globals.length} globals${d.notBrought.length ? `; not brought: ${d.notBrought.join(" ")}` : ""}` +
+        `${d.leftOut.length ? `; left out ${d.leftOut.map(([k, v]) => `${k} x${v}`).join(", ")}` : ""}` +
+        `${d.specialItems?.items.length ? `; special items ${d.specialItems.items.join(" ")}` : ""}`
+    );
+}
+
+export const _test = { withoutMade };

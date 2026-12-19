@@ -1,4 +1,4 @@
-// NOT ORIGINAL - (round LUGE) which definition a ported career's names resolve to at run time.
+// NOT ORIGINAL - (round LUGE, round SRCDEFS) which definition a ported career's names resolve to at run time.
 //
 // The rule (the user, 2026-12-19): in a ported career every script and global its code reaches is the SOURCE game's own
 // definition wherever the source game defines the name. THUG2's is allowed only where the source has none, or where
@@ -6,36 +6,47 @@
 // reason and the engine's call site).
 //
 // What the career's code is: its levels' converted scripts (<level>.qb and <level>_career.qb - a career level loads both),
-// and the overlay's scripts of the career's own prefix (levels.qb `<id>_*`: its skater layer and trick set). A name it
-// names resolves at run time to:
-//   - the career's own definition: a script or global those files define, a script its skater layer installs over
-//     THUG2's of that name while it runs (`<id>_skater_layer`, the engine's career_moves.h), a global its trick set puts
-//     in a global's place (`<id>_trick_set`'s fields);
+// and the overlay's scripts of the career's own prefix (levels.qb `<id>_*`: its layers and sets). A name it names
+// resolves at run time to:
+//   - the career's own definition: a script or global those files define, a script one of its layers installs over
+//     THUG2's of that name while it runs (`<id>_skater_layer`, `<id>_front_end_layer`, `<id>_source_layer` - the engine's
+//     career_moves.h), a global one of its sets puts in a global's place (`<id>_trick_set`, `<id>_cas_set`,
+//     `<id>_source_globals`) or takes out (`<id>_trick_set_lacks`);
 //   - otherwise THUG2's, when THUG2 defines it.
-// The audit lists the names that resolve to THUG2's while the source game's scripts folder defines them too, each with
-// whether the two definitions are alike (a script's shape - core scriptShape -, a global's value) and its callers.
+// Reached is closed over: a name the career resolves to the source's definition of (one that is alike, which the career
+// leaves THUG2's - the same body) is followed into that definition's own names, as the game would run them.
+// The audit lists the names that resolve to THUG2's while the source game's scripts define them too, each with whether
+// the two definitions are alike (a script's shape - core scriptShape -, a global's value) and its callers.
+// (round SRCDEFS) career_definitions.ts brings every such name that differs into the career's source layer; what remains
+// is the host list's. --check fails on a differing name without a host entry, and on an engine value a host entry keeps
+// THUG2's whose meaning the source's differs from (checkEnums).
 //
-//     node tools/pipeline/run.ts menu_level/career_resolution.ts --game C:\Games\THUG2-2 [--thps3 <THPS3>] [--thps4 <THPS4>]
-//         [--career thps4] [--json] [--check]
+//     node tools/pipeline/menu_level/career_resolution.ts --game C:\Games\THUG2-2 [--career thps4]... [--json] [--check]
+//         [--thps3 <THPS3>] [--thps4 <THPS4>]
 //
 // --game: a game with the converted careers and the overlay (an unpacked game - ts_scripts - is read from its
-// thug2-decomp-backup, where unpack_game.ts keeps the .qb). --check: exit 1 when a name resolves to THUG2's and differs
-// from the source's without a host entry.
+// thug2-decomp-backup, where unpack_game.ts keeps the .qb). The source game's scripts are those its converter staged
+// beside the career (careers/<scripts folder>: trick_set.scripts or source_scripts.scripts); --thps3 / --thps4 are read
+// when a career staged none.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
+import { Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import { exitWith, isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { installPath } from "../install_path.ts";
 
-// A game's definitions as the audit compares them: a script by its shape, a global by its value's text.
+// A game's definitions as the audit compares them: a script by its shape, a global by its value's text - and the bodies
+// and values themselves (the closure follows them).
 export interface Definitions {
     scripts: Map<number, string>;
     globals: Map<number, string>;
     files: Map<number, string>; // (the file defining each, for the report)
     names: Map<number, string>;
+    bodies: Map<number, readonly scriptPort.Tok[]>;
+    values: Map<number, QbValue>;
 }
 
 // What a career defines itself (run-time resolution's first step) and the bodies of its code.
@@ -55,57 +66,108 @@ export interface Row {
     host: string | null; // the host entry's reason
 }
 
-export function emptyDefinitions(): Definitions {
-    return { scripts: new Map(), globals: new Map(), files: new Map(), names: new Map() };
+// The host entries' reasons by a name (lower case): a Map, or the host list (HostList).
+export interface HostLookup {
+    get(name: string, file?: string): string | undefined;
 }
 
-// Every name the career's code names that the source defines, THUG2 defines and the career doesn't: resolved to THUG2's.
-export function thug2Resolved(
-    code: CareerCode,
-    source: Definitions,
-    thug2: Definitions,
-    hosts: ReadonlyMap<string, string>,
-): Row[] {
+export function emptyDefinitions(): Definitions {
+    return {
+        scripts: new Map(),
+        globals: new Map(),
+        files: new Map(),
+        names: new Map(),
+        bodies: new Map(),
+        values: new Map(),
+    };
+}
+
+const KEY = 0x07; // (`name =`: a structure's key, not a mention of a global or a script)
+
+// Every name a body mentions (not a key: `name = value`'s name is the parameter's).
+export function mentions(body: readonly scriptPort.Tok[]): number[] {
+    const out: number[] = [];
+    body.forEach((t, k) => {
+        if (t.t !== 0x16) return;
+        if (body[k + 1]?.t === KEY) return;
+        out.push(t.name()!);
+    });
+    return out;
+}
+
+// Every name a value mentions (a structure's values, an array's entries).
+export function valueMentions(v: QbValue, out: number[] = []): number[] {
+    if (v instanceof Name) out.push(v.value);
+    else if (v instanceof Struct) for (const [, x] of v.entries) valueMentions(x, out);
+    else if (Array.isArray(v)) for (const x of v) valueMentions(x, out);
+    return out;
+}
+
+// Every name the career's code reaches that the source defines, THUG2 defines and the career doesn't: resolved to
+// THUG2's. Closed over the source's definitions the career runs - an alike one, which stays THUG2's but is the same
+// body (its names followed as the source's), and a differing one with no host entry (which the career is to run - the
+// check's subject; followed so the closure is the one the career's source layer will need). A host's isn't followed:
+// THUG2's runs.
+export function thug2Resolved(code: CareerCode, source: Definitions, thug2: Definitions, hosts: HostLookup): Row[] {
     const text = (n: number): string =>
         source.names.get(n) ?? code.names.get(n) ?? thug2.names.get(n) ?? `#${n.toString(16).padStart(8, "0")}`;
     const rows = new Map<number, Row>();
-    for (const [file, scripts] of code.bodies) {
-        for (const [owner, body] of scripts) {
-            for (const t of body) {
-                if (t.t !== 0x16) continue;
-                const n = t.name()!;
-                let kind: "script" | "global" | null = null;
-                let alike = false;
-                if (source.scripts.has(n) && thug2.scripts.has(n) && !code.scripts.has(n)) {
-                    kind = "script";
-                    alike = source.scripts.get(n) === thug2.scripts.get(n);
-                } else if (
-                    source.globals.has(n) &&
-                    thug2.globals.has(n) &&
-                    !code.globals.has(n) &&
-                    !code.scripts.has(n)
-                ) {
-                    kind = "global";
-                    alike = source.globals.get(n) === thug2.globals.get(n);
-                }
-                if (kind === null) continue;
-                let row = rows.get(n);
-                if (row === undefined) {
-                    const name = text(n);
-                    row = {
-                        name,
-                        kind,
-                        file: source.files.get(n) ?? "",
-                        alike,
-                        callers: [],
-                        host: hosts.get(name.toLowerCase()) ?? null,
-                    };
-                    rows.set(n, row);
-                }
-                const caller = `${file}:${text(owner)}`;
-                if (!row.callers.includes(caller)) row.callers.push(caller);
-            }
+    const followed = new Set<number>();
+    const todo: [number, string][] = []; // (a name, its caller)
+    for (const [file, scripts] of code.bodies)
+        for (const [owner, body] of scripts) for (const n of mentions(body)) todo.push([n, `${file}:${text(owner)}`]);
+    while (todo.length) {
+        const [n, caller] = todo.pop()!;
+        let kind: "script" | "global" | null = null;
+        let alike = false;
+        if (source.scripts.has(n) && thug2.scripts.has(n) && !code.scripts.has(n)) {
+            kind = "script";
+            alike = source.scripts.get(n) === thug2.scripts.get(n);
+        } else if (source.globals.has(n) && thug2.globals.has(n) && !code.globals.has(n) && !code.scripts.has(n)) {
+            kind = "global";
+            alike = source.globals.get(n) === thug2.globals.get(n);
         }
+        if (kind === null) {
+            // (a name only the source defines, which the career's code doesn't: the translator brings it with whatever
+            // calls it - its own names are the career's too)
+            if (
+                followed.has(n) ||
+                code.scripts.has(n) ||
+                code.globals.has(n) ||
+                thug2.scripts.has(n) ||
+                thug2.globals.has(n)
+            )
+                continue;
+            const body = source.bodies.get(n);
+            const value = source.values.get(n);
+            if (body === undefined && value === undefined) continue;
+            followed.add(n);
+            const from = `source:${text(n)}`;
+            if (body !== undefined) for (const m of mentions(body)) todo.push([m, from]);
+            if (value !== undefined) for (const m of valueMentions(value)) todo.push([m, from]);
+            continue;
+        }
+        let row = rows.get(n);
+        if (row === undefined) {
+            const name = text(n);
+            row = {
+                name,
+                kind,
+                file: source.files.get(n) ?? "",
+                alike,
+                callers: [],
+                host: hosts.get(name, source.files.get(n)) ?? null,
+            };
+            rows.set(n, row);
+        }
+        if (!row.callers.includes(caller)) row.callers.push(caller);
+        if (row.host !== null || followed.has(n)) continue;
+        followed.add(n);
+        const from = `source:${row.name}`;
+        const body = source.bodies.get(n);
+        if (kind === "script" && body !== undefined) for (const m of mentions(body)) todo.push([m, from]);
+        const value = source.values.get(n);
+        if (kind === "global" && value !== undefined) for (const m of valueMentions(value)) todo.push([m, from]);
     }
     return [...rows.values()].sort(
         (a, b) => a.kind.localeCompare(b.kind) || a.file.localeCompare(b.file) || a.name.localeCompare(b.name),
@@ -114,12 +176,22 @@ export function thug2Resolved(
 
 // --- reading the games ------------------------------------------------------------------------------------------
 
-function addFile(into: Definitions, data: Buffer, label: string, weights: boolean): void {
+// A value with each script held in a structure (a Create-a-Skater part's disqualify_script) as its bytes' hex - its
+// shape for the comparison (toNs has no form for one).
+function scriptsAsText(v: QbValue): QbValue {
+    if (v instanceof qb.StructScript) return `script ${v.code.toString("hex")}`;
+    if (v instanceof Struct) return new Struct(v.entries.map(([k, x]) => [k, scriptsAsText(x)]));
+    if (Array.isArray(v)) return v.map(scriptsAsText);
+    return v;
+}
+
+export function addFile(into: Definitions, data: Uint8Array, label: string, weights: boolean): void {
     try {
         const s = new scriptPort.Source(data, label, weights);
         for (const [k, v] of s.scripts) {
             if (into.scripts.has(k)) continue;
             into.scripts.set(k, scriptPort.scriptShape(v));
+            into.bodies.set(k, v);
             into.files.set(k, label);
         }
         for (const [k, v] of s.names) if (!into.names.has(k)) into.names.set(k, v);
@@ -130,7 +202,8 @@ function addFile(into: Definitions, data: Buffer, label: string, weights: boolea
         const q = new qb.QbFile(data, label, weights);
         for (const [k, v] of q.globals) {
             if (into.globals.has(k.value)) continue;
-            into.globals.set(k.value, qb.toNs(v, new Map()));
+            into.globals.set(k.value, qb.toNs(scriptsAsText(v), new Map()));
+            into.values.set(k.value, v);
             if (!into.files.has(k.value)) into.files.set(k.value, label);
         }
     } catch {
@@ -138,7 +211,7 @@ function addFile(into: Definitions, data: Buffer, label: string, weights: boolea
     }
 }
 
-// A source game's scripts folder (its game-wide .qb files).
+// A source game's scripts folder (its game-wide .qb files; the converters stage them so - flat, as the game had them).
 export function readSource(folder: string): Definitions {
     const out = emptyDefinitions();
     for (const f of fs.readdirSync(folder).sort()) {
@@ -158,62 +231,406 @@ export function readThug2(game: string): Definitions {
     return out;
 }
 
-// The career `id`'s code in a game's files (`root`: the game, or its thug2-decomp-backup when unpacked).
-export function readCareer(root: string, id: string): { code: CareerCode; levels: string[] } {
-    const overlay = path.join(root, "thug2-decomp-data");
-    const staged = path.join(root, "thug2-decomp-" + id, "levels");
-    const code: CareerCode = { bodies: new Map(), scripts: new Set(), globals: new Set(), names: new Map() };
-    const levels = fs.existsSync(staged)
-        ? fs
-              .readdirSync(staged)
-              .filter((l) => fs.existsSync(path.join(overlay, "levels", l, `${l}_career.qb`)))
-              .sort()
-        : [];
-    for (const l of levels) {
-        for (const f of [`${l}.qb`, `${l}_career.qb`]) {
-            const file = path.join(overlay, "levels", l, f);
-            if (!fs.existsSync(file)) continue;
-            const data = fs.readFileSync(file);
-            const s = new scriptPort.Source(data, f, true);
-            code.bodies.set(f, s.scripts);
-            for (const [k, v] of s.names) code.names.set(k, v);
-            for (const k of s.scripts.keys()) code.scripts.add(k);
-            for (const [k] of new qb.QbFile(data, f, true).globals) code.globals.add(k.value);
-        }
-    }
-    const levelsQb = fs.readFileSync(path.join(overlay, "scripts", "game", "levels.qb"));
+// The levels.qb globals of a career that put the career's own definitions in THUG2's names' place while it runs (the
+// engine's career_moves.h): the layers' keys are scripts, the sets' globals, the trick set's lacks names taken out.
+export const INSTALLED_SCRIPTS = ["skater_layer", "front_end_layer", "source_layer"];
+export const INSTALLED_GLOBALS = ["trick_set", "cas_set", "source_globals"];
+export const TAKEN_OUT = ["trick_set_lacks"];
+
+// What a career defines or installs itself, from the overlay's levels.qb (`<id>_*`).
+export function careerOwn(levelsQb: Uint8Array, id: string, into: CareerCode): void {
     const shared = new scriptPort.Source(levelsQb, "levels.qb", true);
-    for (const [k, v] of shared.names) if (!code.names.has(k)) code.names.set(k, v);
+    for (const [k, v] of shared.names) if (!into.names.has(k)) into.names.set(k, v);
     const own = new Map<number, readonly scriptPort.Tok[]>();
     const prefix = `${id}_`;
     for (const [k, v] of shared.scripts) {
         if (!(shared.names.get(k) ?? "").toLowerCase().startsWith(prefix)) continue;
         own.set(k, v);
-        code.scripts.add(k);
+        into.scripts.add(k);
     }
-    code.bodies.set("levels.qb", own);
+    into.bodies.set("levels.qb", own);
     const q = new qb.QbFile(levelsQb, "levels.qb", true);
     for (const [k, v] of q.globals) {
         const name = (q.names.get(k.value) ?? "").toLowerCase();
         if (!name.startsWith(prefix)) continue;
-        code.globals.add(k.value);
-        if (!(v instanceof qb.Struct)) continue;
-        if (name === `${id}_skater_layer`) for (const [key] of v.entries) if (key) code.scripts.add(key.value);
-        if (name === `${id}_trick_set`) for (const [key] of v.entries) if (key) code.globals.add(key.value);
+        into.globals.add(k.value);
+        const part = name.slice(prefix.length);
+        if (v instanceof Struct && INSTALLED_SCRIPTS.includes(part))
+            for (const [key] of v.entries) if (key) into.scripts.add(key.value);
+        if (v instanceof Struct && INSTALLED_GLOBALS.includes(part))
+            for (const [key] of v.entries) if (key) into.globals.add(key.value);
+        if (Array.isArray(v) && TAKEN_OUT.includes(part))
+            for (const x of v) if (x instanceof Name) into.globals.add(x.value);
     }
+    // (the career entry's HUD scripts - hud={... scripts={<THUG2's name>=<the career's>}}: run in THUG2's names' place,
+    // src/game/skate/career_hud.h)
+    const careers = q.globals.find(([k]) => k.value === qb.checksum("ported_careers"))?.[1];
+    for (const entry of Array.isArray(careers) ? careers : []) {
+        if (!(entry instanceof Struct) || (entry.get("career") as Name | undefined)?.value !== qb.checksum(id))
+            continue;
+        const hud = entry.get("hud");
+        const scripts = hud instanceof Struct ? hud.get("scripts") : undefined;
+        if (scripts instanceof Struct) for (const [key] of scripts.entries) if (key) into.scripts.add(key.value);
+    }
+}
+
+// (round SRCDEFS) The scripts of a career level the career runs: from its entry points - every script a global of the
+// level's files names (its nodes' TriggerScripts, the career's nodes, goal parameters), the career's goals and load
+// scripts, and every name the overlay's levels.qb names (its level structures' setup / startup scripts, the load
+// scripts' calls) - but the free-skate level's goals script (`notRun`: load_level runs the career's goals script in its
+// place) - through every script they name. `bodies`: the definitions in effect (the career .qb's over the level's).
+export function reachedInLevel(
+    bodies: ReadonlyMap<number, readonly scriptPort.Tok[]>,
+    values: Iterable<QbValue>,
+    entries: Iterable<number>,
+    notRun: ReadonlySet<number>,
+): Set<number> {
+    const todo: number[] = [...entries];
+    for (const v of values) for (const n of valueMentions(v)) todo.push(n);
+    const reached = new Set<number>();
+    while (todo.length) {
+        const k = todo.pop()!;
+        if (reached.has(k) || notRun.has(k) || !bodies.has(k)) continue;
+        reached.add(k);
+        for (const n of mentions(bodies.get(k)!)) todo.push(n);
+    }
+    return reached;
+}
+
+// Every name the overlay's levels.qb names: its scripts' and its globals'.
+function overlayMentions(levelsQb: Uint8Array): Set<number> {
+    const out = new Set<number>();
+    for (const body of new scriptPort.Source(levelsQb, "levels.qb", true).scripts.values())
+        for (const n of mentions(body)) out.add(n);
+    for (const [, v] of new qb.QbFile(levelsQb, "levels.qb", true).globals)
+        for (const n of valueMentions(v)) out.add(n);
+    return out;
+}
+
+// A converted game's levels' scripts the career doesn't run (levels.json: each level's free-skate goals_script), and the
+// names its level entries give the engine (setup_script, ...: entry points of the level in every mode).
+export function freeSkateLevels(staging: string): { notRun: Map<string, number>; named: Map<string, number[]> } {
+    const notRun = new Map<string, number>();
+    const named = new Map<string, number[]>();
+    const file = path.join(staging, "levels.json");
+    if (!fs.existsSync(file)) return { notRun, named };
+    const data = JSON.parse(fs.readFileSync(file, "utf-8")) as { levels?: Record<string, unknown>[] };
+    for (const l of data.levels ?? []) {
+        const level = String(l.level ?? "").toLowerCase();
+        if (typeof l.goals_script === "string") notRun.set(level, qb.checksum(l.goals_script));
+        named.set(
+            level,
+            Object.entries(l)
+                .filter(([k, v]) => k !== "goals_script" && typeof v === "string" && /^[A-Za-z0-9_]+$/.test(v))
+                .map(([, v]) => qb.checksum(v as string)),
+        );
+    }
+    return { notRun, named };
+}
+
+// The career entry's own scripts per level (careers/<id>.json levels[]: goals_script, load_script).
+export function careerEntries(staging: string, id: string): Map<string, number[]> {
+    const out = new Map<string, number[]>();
+    const file = path.join(staging, "careers", `${id}.json`);
+    if (!fs.existsSync(file)) return out;
+    const data = JSON.parse(fs.readFileSync(file, "utf-8")) as {
+        levels?: { level: string; goals_script?: string; load_script?: string }[];
+    };
+    for (const l of data.levels ?? [])
+        out.set(
+            l.level.toLowerCase(),
+            [l.goals_script, l.load_script].filter((s): s is string => s !== undefined).map((s) => qb.checksum(s)),
+        );
+    return out;
+}
+
+export function emptyCode(): CareerCode {
+    return { bodies: new Map(), scripts: new Set(), globals: new Set(), names: new Map() };
+}
+
+// The career levels' code (`levelsDir`\<level>\<level>.qb and <level>_career.qb) into `code`: the definitions in
+// effect - the career .qb loads after the level's, and a script it defines again replaces the level's: the level's body
+// of that name never runs in the career - and of them the scripts the career runs (reachedInLevel, `extraRoots` more
+// entry points). The career levels: those with a career .qb. Returns them.
+export function addLevelsCode(
+    code: CareerCode,
+    levelsDir: string,
+    staging: string,
+    id: string,
+    extraRoots: Iterable<number> = [],
+    only?: ReadonlySet<string>,
+): string[] {
+    const levels = fs.existsSync(levelsDir)
+        ? fs
+              .readdirSync(levelsDir)
+              .filter(
+                  (l) =>
+                      (only === undefined || only.has(l)) && fs.existsSync(path.join(levelsDir, l, `${l}_career.qb`)),
+              )
+              .sort()
+        : [];
+    const { notRun, named } = freeSkateLevels(staging);
+    const entries = careerEntries(staging, id);
+    const more = [...extraRoots];
+    for (const l of levels) {
+        const sources: [string, scriptPort.Source][] = [];
+        const values = new Map<number, QbValue>();
+        for (const f of [`${l}_career.qb`, `${l}.qb`]) {
+            const file = path.join(levelsDir, l, f);
+            if (!fs.existsSync(file)) continue;
+            const data = fs.readFileSync(file);
+            sources.push([f, new scriptPort.Source(data, f, true)]);
+            for (const [k, v] of new qb.QbFile(data, f, true).globals) {
+                code.globals.add(k.value);
+                if (!values.has(k.value)) values.set(k.value, v);
+            }
+        }
+        const effective = new Map<number, readonly scriptPort.Tok[]>();
+        const fileOf = new Map<number, string>();
+        for (const [f, s] of sources) {
+            for (const [k, v] of s.scripts)
+                if (!effective.has(k)) {
+                    effective.set(k, v);
+                    fileOf.set(k, f);
+                }
+            for (const [k, v] of s.names) code.names.set(k, v);
+            for (const k of s.scripts.keys()) code.scripts.add(k);
+        }
+        const level = l.toLowerCase();
+        const freeGoals = notRun.get(level);
+        const reached = reachedInLevel(
+            effective,
+            values.values(),
+            [...(entries.get(level) ?? []), ...(named.get(level) ?? []), ...more],
+            new Set(freeGoals === undefined ? [] : [freeGoals]),
+        );
+        for (const [f] of sources)
+            code.bodies.set(f, new Map([...effective].filter(([k]) => reached.has(k) && fileOf.get(k) === f)));
+    }
+    return levels;
+}
+
+// The career `id`'s code in a game's files (`root`: the game, or its thug2-decomp-backup when unpacked - the .qb;
+// `game`: the game - the converters' .json, which unpacking leaves in place).
+export function readCareer(root: string, id: string, game: string = root): { code: CareerCode; levels: string[] } {
+    const overlay = path.join(root, "thug2-decomp-data");
+    const staging = path.join(game, "thug2-decomp-" + id);
+    const code = emptyCode();
+    const levelsQb = fs.readFileSync(path.join(overlay, "scripts", "game", "levels.qb"));
+    // (the career's levels as the overlay has them - beside the staging's: those its staging folder has)
+    const staged = new Set(
+        fs.existsSync(path.join(staging, "levels")) ? fs.readdirSync(path.join(staging, "levels")) : [],
+    );
+    const levels = addLevelsCode(code, path.join(overlay, "levels"), staging, id, overlayMentions(levelsQb), staged);
+    careerOwn(levelsQb, id, code);
     return { code, levels };
 }
 
-// The host entries: the names THUG2's engine calls and needs in THUG2's form (career_resolution_hosts.json).
+// --- the host list ---------------------------------------------------------------------------------------------------
+
+// A host entry: a name THUG2's engine calls and needs in THUG2's form - one name, or every name of a family (`prefix`).
+// `engine`: the C++ (or the new front end's) call site. `check`, for engine values kept THUG2's by name (checkEnums):
+// "names" - the name means one thing to THUG2's engine whatever its number in either game (a terrain); "flags" - a mask,
+// its bits' names compared ("bits": the family whose single bits make its masks).
 export interface Host {
-    name: string;
+    name?: string;
+    prefix?: string;
+    file?: string; // (every name the source game defines in that file: one of its screens' files - its menus)
     reason: string;
-    engine: string; // the C++ call site
+    engine: string;
+    check?: "names" | "flags";
+    bits?: string;
 }
-export function readHosts(): Map<string, string> {
+
+export class HostList implements HostLookup {
+    readonly entries: Host[];
+    constructor(entries: Host[]) {
+        for (const h of entries)
+            if ([h.name, h.prefix, h.file].filter((x) => x !== undefined).length !== 1 || !h.reason || !h.engine)
+                throw new Error(
+                    `career_resolution_hosts.json: an entry needs one of a name, a prefix or a file, a reason and an engine: ${JSON.stringify(h)}`,
+                );
+        this.entries = entries;
+    }
+    // (a name entry and a file any case, as the game's checksums; a prefix as written: the engine's families are
+    // capitals in every game - TERRAIN_, CANCEL_ - and a lower-case name of the same start is something else, THUG1's
+    // Create-a-Trick cancel_first_anim_or_rot)
+    find(name: string, file?: string): Host | undefined {
+        const lower = name.toLowerCase();
+        return (
+            this.entries.find((h) => h.name?.toLowerCase() === lower) ??
+            this.entries.find((h) => h.prefix !== undefined && name.startsWith(h.prefix)) ??
+            (file === undefined ? undefined : this.entries.find((h) => h.file?.toLowerCase() === file.toLowerCase()))
+        );
+    }
+    get(name: string, file?: string): string | undefined {
+        return this.find(name, file)?.reason;
+    }
+}
+
+export function readHosts(): HostList {
     const file = new URL("./career_resolution_hosts.json", import.meta.url);
-    const hosts = JSON.parse(fs.readFileSync(file, "utf-8")) as Host[];
-    return new Map(hosts.map((h) => [h.name.toLowerCase(), h.reason]));
+    return new HostList(JSON.parse(fs.readFileSync(file, "utf-8")) as Host[]);
+}
+
+// --- engine values kept THUG2's by name -------------------------------------------------------------------------
+
+// The single-bit globals of a family (prefix) by bit: lower-case names.
+function bitNames(d: Definitions, prefix: string): Map<number, string[]> {
+    const out = new Map<number, string[]>();
+    for (const [k, v] of d.values) {
+        const name = (d.names.get(k) ?? "").toLowerCase();
+        if (!name.startsWith(prefix.toLowerCase()) || typeof v !== "number" || !Number.isInteger(v) || v <= 0) continue;
+        if ((v & (v - 1)) !== 0) continue;
+        if (!out.has(v)) out.set(v, []);
+        out.get(v)!.push(name);
+    }
+    return out;
+}
+
+// A mask as its bits' names (a bit no name of the family has: `bit<n>`).
+function decompose(value: number, bits: Map<number, string[]>): Set<string> {
+    const out = new Set<string>();
+    for (let b = 0; b < 31; b++) {
+        const bit = 1 << b;
+        if ((value & bit) === 0) continue;
+        for (const n of bits.get(bit) ?? [`bit${b}`]) out.add(n);
+    }
+    return out;
+}
+
+// What the host entries with a check keep THUG2's that means something else in the source game: for every name of the
+// rows (the names the career reaches) a "flags" host keeps, its bits by name - every bit the source sets THUG2's sets
+// too, and THUG2's sets no bit of a name the source has unless the source sets it (THUG2's extra bits are its own
+// moves'); a "names" host's name must be THUG2's (it is, a row). And a name of such a family the career's code names that
+// THUG2 hasn't: the source's own number, which THUG2's engine reads by its own bits - it needs a translation.
+export function checkEnums(
+    rows: readonly Row[],
+    code: CareerCode,
+    source: Definitions,
+    thug2: Definitions,
+    hosts: HostList,
+): string[] {
+    const problems: string[] = [];
+    const key = (d: Definitions, name: string): number | undefined =>
+        [...d.names].find(([, v]) => v.toLowerCase() === name.toLowerCase())?.[0];
+    for (const r of rows) {
+        const host = hosts.find(r.name);
+        if (host?.check !== "flags") continue;
+        const sk = key(source, r.name);
+        const tk = key(thug2, r.name) ?? sk;
+        const a = sk === undefined ? undefined : source.values.get(sk);
+        const b = tk === undefined ? undefined : thug2.values.get(tk);
+        if (typeof a !== "number" || typeof b !== "number") {
+            problems.push(`${r.name}: not a number in both games`);
+            continue;
+        }
+        const family = host.bits ?? host.prefix ?? "";
+        const sourceBits = bitNames(source, family);
+        const theirs = decompose(b, bitNames(thug2, family));
+        const ours = decompose(a, sourceBits);
+        const sourceNames = new Set([...sourceBits.values()].flat());
+        const missing = [...ours].filter((n) => !theirs.has(n));
+        const extra = [...theirs].filter((n) => !ours.has(n) && sourceNames.has(n));
+        if (missing.length || extra.length)
+            problems.push(
+                `${r.name}: the source's ${a} (${[...ours].join(" ")}) isn't THUG2's ${b} (${[...theirs].join(" ")}) by name${missing.length ? ` - THUG2's lacks ${missing.join(" ")}` : ""}${extra.length ? ` - THUG2's adds ${extra.join(" ")}` : ""}`,
+            );
+    }
+    const flagHosts = hosts.entries.filter((h) => h.check !== undefined && h.prefix !== undefined);
+    const seen = new Set<number>();
+    for (const scripts of code.bodies.values())
+        for (const body of scripts.values())
+            for (const n of mentions(body)) {
+                if (seen.has(n)) continue;
+                seen.add(n);
+                const name = source.names.get(n);
+                if (name === undefined || !source.globals.has(n) || thug2.globals.has(n) || code.globals.has(n))
+                    continue;
+                const host = flagHosts.find((h) => name.startsWith(h.prefix!));
+                if (host !== undefined)
+                    problems.push(
+                        `${name}: the source's own ${source.globals.get(n)} - THUG2 has no ${host.prefix}* of the name; its engine reads the number by THUG2's own meanings`,
+                    );
+            }
+    return problems;
+}
+
+// --- the careers in a game -------------------------------------------------------------------------------------------
+
+// A career's staged source scripts (careers/<id>.json: source_scripts or trick_set's folder), or null.
+export function stagedScripts(root: string, id: string): string | null {
+    const careers = path.join(root, `thug2-decomp-${id}`, "careers");
+    const json = path.join(careers, `${id}.json`);
+    if (!fs.existsSync(json)) return null;
+    const entry = JSON.parse(fs.readFileSync(json, "utf-8")) as {
+        trick_set?: { scripts: string };
+        source_scripts?: { scripts: string };
+    };
+    const folder = entry.source_scripts?.scripts ?? entry.trick_set?.scripts;
+    if (folder === undefined) return null;
+    const full = path.join(careers, folder);
+    return fs.existsSync(full) ? full : null;
+}
+
+export interface CareerReport {
+    levels: string[];
+    rows: Row[];
+    problems: string[];
+}
+
+export function auditCareer(
+    root: string,
+    id: string,
+    folder: string,
+    thug2: Definitions,
+    hosts: HostList,
+    game: string = root,
+): CareerReport {
+    const { code, levels } = readCareer(root, id, game);
+    const source = readSource(folder);
+    const rows = thug2Resolved(code, source, thug2, hosts);
+    return { levels, rows, problems: checkEnums(rows, code, source, thug2, hosts) };
+}
+
+// Every converted career of a game (`game`: its folder - an unpacked game is read from its thug2-decomp-backup - or
+// `careers`), audited. `installs`: a career's source scripts where its converter staged none (an install's folders).
+export function auditGame(
+    game: string,
+    careers: readonly string[] = [],
+    installs: Readonly<Record<string, string[]>> = {},
+): Record<string, CareerReport> {
+    const root = gameRoot(game);
+    const known = convertedCareers(game).filter((id) => stagedScripts(game, id) !== null || installs[id] !== undefined);
+    const thug2 = readThug2(root);
+    const hosts = readHosts();
+    const report: Record<string, CareerReport> = {};
+    for (const id of careers.length ? careers : known) {
+        const folder = stagedScripts(game, id) ?? installs[id]?.find((f) => fs.existsSync(f));
+        if (folder === undefined) exitWith(`career_resolution.ts: no scripts folder for ${id}`);
+        report[id] = auditCareer(root, id, folder, thug2, hosts, game);
+    }
+    return report;
+}
+
+// A game's folder its files are read from: its thug2-decomp-backup when unpacked (unpack_game.ts keeps the .qb there).
+export function gameRoot(game: string): string {
+    const backup = path.join(game, "thug2-decomp-backup");
+    return fs.existsSync(installPath(backup, "Data", "pre", "qb_scripts.prx")) ? backup : game;
+}
+
+// The careers a game's converters made (thug2-decomp-<id>\careers) and the overlay holds.
+export function convertedCareers(game: string): string[] {
+    const root = gameRoot(game);
+    if (!fs.existsSync(path.join(root, "thug2-decomp-data", "scripts", "game", "levels.qb"))) return [];
+    // (the .json in the game itself: unpacking moves only the .qb)
+    return fs
+        .readdirSync(game)
+        .filter(
+            (f) => f.startsWith("thug2-decomp-") && fs.existsSync(path.join(game, f, "careers", `${f.slice(13)}.json`)),
+        )
+        .map((f) => f.slice("thug2-decomp-".length))
+        .sort();
 }
 
 export function main(argv: string[] = process.argv.slice(2)): number {
@@ -232,43 +649,36 @@ export function main(argv: string[] = process.argv.slice(2)): number {
         },
     );
     if (values.game === undefined) exitWith("career_resolution.ts: --game is required");
-    const game = values.game;
-    const backup = path.join(game, "thug2-decomp-backup");
-    const root = fs.existsSync(installPath(backup, "Data", "pre", "qb_scripts.prx")) ? backup : game;
-    const sources: Record<string, string[]> = {
+    const installs: Record<string, string[]> = {
         thps3: [installPath(values.thps3, "Data", "Scripts")],
         thps4: [installPath(values.thps4, "Game", "data", "scripts"), installPath(values.thps4, "data", "scripts")],
     };
-    const careers = values.career?.length ? values.career : Object.keys(sources);
-    const thug2 = readThug2(root);
-    const hosts = readHosts();
-    const report: Record<string, { levels: string[]; rows: Row[] }> = {};
-    let unlisted = 0;
-    for (const id of careers) {
-        const folder = sources[id]?.find((f) => fs.existsSync(f));
-        if (folder === undefined) exitWith(`career_resolution.ts: no scripts folder for ${id}`);
-        const { code, levels } = readCareer(root, id);
-        const rows = thug2Resolved(code, readSource(folder), thug2, hosts);
-        report[id] = { levels, rows };
-        unlisted += rows.filter((r) => !r.alike && r.host === null).length;
-    }
+    const report = auditGame(values.game, values.career ?? [], installs);
+    const unlisted = Object.values(report).reduce(
+        (a, r) => a + r.rows.filter((x) => !x.alike && x.host === null).length,
+        0,
+    );
+    const problems = Object.values(report).reduce((a, r) => a + r.problems.length, 0);
     if (values.json) print(JSON.stringify(report, null, 2));
     else {
-        for (const [id, { levels, rows }] of Object.entries(report)) {
+        for (const [id, { levels, rows, problems: wrong }] of Object.entries(report)) {
             print(`== ${id} (career levels: ${levels.join(" ")})`);
             for (const r of rows.filter((x) => !x.alike))
                 print(
                     `${r.host === null ? "THUG2" : "host "} ${r.kind} ${r.file} ${r.name} (${r.callers.length} callers: ${r.callers.slice(0, 2).join(", ")}${r.callers.length > 2 ? " ..." : ""})`,
                 );
-            const count = (k: string, alike: boolean): number =>
-                rows.filter((r) => r.kind === k && r.alike === alike).length;
+            for (const p of wrong) print(`value: ${p}`);
+            const count = (k: string, alike: boolean, host: boolean): number =>
+                rows.filter((r) => r.kind === k && r.alike === alike && (r.host !== null) === host).length;
             print(
-                `${id}: resolved to THUG2's where the source defines the name - scripts ${count("script", false)} different + ${count("script", true)} alike, globals ${count("global", false)} different + ${count("global", true)} alike; host entries ${rows.filter((r) => r.host !== null).length}`,
+                `${id}: resolved to THUG2's where the source defines the name - scripts ${count("script", false, false)} different + ${count("script", true, false)} alike, globals ${count("global", false, false)} different + ${count("global", true, false)} alike; host entries: scripts ${rows.filter((r) => r.kind === "script" && r.host !== null).length}, globals ${rows.filter((r) => r.kind === "global" && r.host !== null).length}; value problems ${wrong.length}`,
             );
         }
     }
-    if (values.check && unlisted) {
-        print(`career_resolution.ts: ${unlisted} names resolve to THUG2's own different definition with no host entry`);
+    if (values.check && (unlisted || problems)) {
+        print(
+            `career_resolution.ts: ${unlisted} names resolve to THUG2's own different definition with no host entry; ${problems} engine values differ in meaning`,
+        );
         return 1;
     }
     return 0;

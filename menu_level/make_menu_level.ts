@@ -1117,6 +1117,10 @@ async function main(): Promise<number> {
                 print(`career menu skin: ${skin.game}'s - ${careerSkin.writeSkin(out, skin)} fonts and sounds`);
             }
         }
+        // (round SRCDEFS) every career's own game's definitions of the names its code reaches (career_definitions.ts) -
+        // after its other parts (trick set, Create-a-Skater, HUD): what they install is theirs
+        for (const line of portedCareers.addSourceDefinitions(careers, game, decompile, scriptsAsNs)) print(line);
+        for (const line of portedCareers.writeSourceDefinitions(careers, out)) print(line);
         // (round T3COMP) THPS3's fonts for its messages (ported_career_hud.ts writeMessageFonts): wherever THPS3's levels
         // are - career or free skate - their messages load them; without them a message would have no font.
         {

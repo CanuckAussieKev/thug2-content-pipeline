@@ -101,6 +101,15 @@ export interface TrickSet {
     ns: string; // `<global> = {...}` and the scripts, NeverScript
     // (round T4SEL) its special items made its game's own (career_special_items.ts)
     specialItems?: CareerSpecialItems;
+    // (round SRCDEFS) the set's translated scripts, by their names in the overlay - the career's code
+    // career_definitions.ts reads (what they name of the source game's)
+    translated: ReadonlyMap<number, Buffer>;
+    layerNames: number[]; // (round SRCDEFS) THUG2's names its skater layer installs
+    // (round SRCDEFS) its translation's statement rewrites (its messages, blood, the pause key's binding) and the
+    // commands and scripts it takes as there (the career engine's commands, its messages' and blood scripts): the
+    // career's other layers translate so too
+    rewrites: ReadonlyMap<number, (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null>;
+    provided: readonly number[];
     counts: {
         tricks: number;
         lists: number;
@@ -608,7 +617,7 @@ function parsed(data: Uint8Array, name: string, weights = false): qb.QbFile | un
 }
 
 // The source game's scripts folder's .qb files, sorted (later files win, as the game loads them all).
-function readSources(folder: string): { files: qb.QbFile[]; sources: scriptPort.Source[] } {
+export function readSources(folder: string): { files: qb.QbFile[]; sources: scriptPort.Source[] } {
     const names = fs
         .readdirSync(folder)
         .filter((n) => n.toLowerCase().endsWith(".qb"))
@@ -1489,6 +1498,10 @@ export function buildTrickSet(
         fields,
         layerGlobal,
         ns,
+        translated: translatedOut,
+        layerNames: installs.map(([k]) => k),
+        rewrites,
+        provided: [...careerCommands, ...messageScripts],
         ...(specialItems === undefined ? {} : { specialItems }),
         ...(madeSounds === undefined ? {} : { sounds: madeSounds }),
         ...(soundNs === "" ? {} : { soundLoader: loaderName(id) }),

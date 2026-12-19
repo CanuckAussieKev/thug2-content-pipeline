@@ -1,1 +1,175 @@
-[]
+[
+    {
+        "prefix": "TERRAIN_",
+        "check": "names",
+        "reason": "engine value by name: a terrain is the name to THUG2's engine (its own checksum per terrain; the source games numbered theirs) - the source's number would be no terrain THUG2 knows",
+        "engine": "src/engine/sound/surface_kind.h get_terrain_index (LoadTerrainSounds terrain=, the collision's terrain table)"
+    },
+    {
+        "prefix": "CANCEL_",
+        "check": "flags",
+        "bits": "CANCEL_",
+        "reason": "engine value by name: a gap's cancel bits, which THUG2's engine reads by its own bit layout (THUG2 inserted wallplant / hang / ladder / skate / walk / drive bits)",
+        "engine": "src/game/rider/gap_entry.h (the gap entry's flags +0x18: StartGap / EndGap flags=)"
+    },
+    {
+        "prefix": "PURE_",
+        "check": "flags",
+        "bits": "CANCEL_",
+        "reason": "engine value by name: a gap's cancel mask (every state but one), read by THUG2's engine by its own bit layout",
+        "engine": "src/game/rider/gap_entry.h (the gap entry's flags +0x18: StartGap / EndGap flags=)"
+    },
+    {
+        "prefix": "REQUIRE_",
+        "check": "flags",
+        "bits": "REQUIRE_",
+        "reason": "engine value by name: a gap's require bits (the high half), read by THUG2's engine by its own bit layout",
+        "engine": "src/game/rider/gap_entry.h (the gap entry's flags +0x18, bits << 16: StartGap / EndGap flags=)"
+    },
+    {
+        "name": "BLOOD_OFF",
+        "check": "names",
+        "reason": "engine value by name: the global flag THUG2's options set for the blood setting (the career's GetGlobalFlag flag=BLOOD_OFF reads the player's setting)",
+        "engine": "THUG2's options menu (gameoptions) SetGlobalFlag / UnSetGlobalFlag flag=BLOOD_OFF; src/game/skate/story_progress (global flags)"
+    },
+    {
+        "name": "create_dialog_box",
+        "reason": "a screen the new front end draws: every dialog box (dialog_box_container) is mirrored and drawn in the new front end's design from THUG2's elements (memory new-ui-only); the source's text and choices are shown",
+        "engine": "src/frontend/new_frontend_widgets.cpp (kDialogContainer), new_frontend_mirror.h (A dialog box)"
+    },
+    {
+        "name": "create_snazzy_dialog_box",
+        "reason": "a screen the new front end draws: the game's dialog boxes (QUIT?, confirmations, level unlocked) in the new front end's design, title / text / choices from the source's call",
+        "engine": "src/frontend/new_frontend.h (every dialog box - create_snazzy_dialog_box), new_frontend_mirror.h"
+    },
+    {
+        "name": "dialog_box_exit",
+        "reason": "a screen the new front end draws: closes THUG2's dialog box the new front end mirrors (create_dialog_box / create_snazzy_dialog_box)",
+        "engine": "src/frontend/new_frontend_widgets.cpp (kDialogContainer)"
+    },
+    {
+        "name": "create_error_box",
+        "reason": "a screen the new front end draws: a dialog box (create_dialog_box's)",
+        "engine": "src/frontend/new_frontend_widgets.cpp (kDialogContainer)"
+    },
+    {
+        "name": "create_edit_tricks_menu",
+        "reason": "a screen the new front end draws: Edit Tricks - its rows read from THUG2's edit_tricks_menu elements (the career's trick set fills it with the source's tricks)",
+        "engine": "src/frontend/new_frontend_widgets.cpp (edit_tricks_menu.qb's rows, edit_tricks_menu_special_tricks_focus)"
+    },
+    {
+        "name": "create_stats_menu",
+        "reason": "a screen the new front end draws: the stats screen - its rows (stats_menu_names_<n>) read by the new front end; the career's stats are the source's (career_physics)",
+        "engine": "src/frontend/new_frontend_widgets.cpp (stats_menu_names_<n>, build_stat_slider)"
+    },
+    {
+        "name": "exit_pause_menu",
+        "reason": "the pause menu the new front end draws: closes THUG2's pause screen, which the new front end and the career's pause (career_pause.ts) are built on",
+        "engine": "src/frontend/new_frontend.cpp (the pause design); tools/pipeline/menu_level/career_pause.ts; src/editor/level_editor_play.cpp"
+    },
+    {
+        "name": "handle_start_pressed",
+        "reason": "the pause menu the new front end draws: the start key's handler opens THUG2's pause screen",
+        "engine": "src/game/front_end/live_pause.cpp; src/frontend/new_frontend.cpp"
+    },
+    {
+        "name": "kill_start_key_binding",
+        "reason": "the pause menu the new front end draws: unbinds THUG2's pause key handler (the career's pause key binding: career_tricks.ts pauseKeyRewrite)",
+        "engine": "src/game/front_end/live_pause.cpp; tools/pipeline/menu_level/career_tricks.ts pauseKeyRewrite"
+    },
+    {
+        "name": "restore_start_key_binding",
+        "reason": "the pause menu the new front end draws: binds THUG2's pause key handler again (career_front_end.ts, comp_steps.ts)",
+        "engine": "src/game/front_end/live_pause.cpp; tools/pipeline/menu_level/career_front_end.ts"
+    },
+    {
+        "name": "menu_select",
+        "reason": "a menu the new front end draws: THUG2's menu choice sound / handler the screen elements run (the pause items' choose)",
+        "engine": "src/engine/ui/screen_element_cfuncs.cpp; src/engine/sound/menu_voice.h"
+    },
+    {
+        "name": "level_select_change_level",
+        "reason": "the level change the new front end's level select runs: the ported career's gate (ported_career_level_allowed) is in THUG2's script; the source's call names the level as it did",
+        "engine": "src/frontend/new_frontend.cpp (spawn_script level_select_change_level); src/game/front_end/start_level.cpp"
+    },
+    {
+        "name": "create_helper_text",
+        "reason": "a screen the new front end draws: the key hint bars (helper_text_anchor) the new front end reads and draws in its design",
+        "engine": "src/frontend/new_frontend_widgets.cpp (helper_text_anchor)"
+    },
+    {
+        "name": "select_skater_menu_animate_stats",
+        "reason": "a screen the new front end draws: the skater select (the career's own glue, ported_careers.ts thps4_cas_screen, calls THUG2's)",
+        "engine": "src/frontend/new_frontend_skater.cpp (the skater select)"
+    },
+    {
+        "name": "select_skater_menu_animate_top",
+        "reason": "a screen the new front end draws: the skater select (the career's own glue, ported_careers.ts thps4_cas_screen, calls THUG2's)",
+        "engine": "src/frontend/new_frontend_skater.cpp (the skater select)"
+    },
+    {
+        "name": "ingame_play_movie",
+        "reason": "the movie player: THUG2's script drives the engine's movie playback (FFmpeg), the source's call names the movie as it did",
+        "engine": "src/engine/media (movie playback); THUG2's movies.qb PlayMovie"
+    },
+    {
+        "name": "script_assert",
+        "reason": "the engine's script assertion (a debug report), no game behaviour",
+        "engine": "src/engine/script/script_util_cfuncs.cpp (ScriptAssert)"
+    },
+    {
+        "name": "add_multiplayer_mode_goals",
+        "reason": "network modes are THUG2's engine's: the goals of a network game (the goal manager's net goal types); a career is never a network game (the script adds nothing outside one)",
+        "engine": "src/game/goals/goal_life.cpp (network goals), net.qb InNetGame"
+    },
+    {
+        "name": "load_level",
+        "reason": "a ported career's levels are THUG2's converted levels, loaded by THUG2's load_level - the career's goals in the free-skate goals' place (ported_career_level_goals): the source game's load_level loads its own level files",
+        "engine": "tools/pipeline/menu_level/ported_careers.ts ported_career_level_goals; src/game/front_end/start_level.cpp"
+    },
+    {
+        "name": "change_level",
+        "reason": "the level change THUG2's engine and front end start (level_select_change_level) - into a converted level",
+        "engine": "src/frontend/new_frontend.cpp level_select_change_level; src/app/command_table.cpp"
+    },
+    {
+        "file": "gameflow.qb",
+        "reason": "the game flow THUG2's engine runs (StandardGameFlow and its steps): its run / end-of-run states are THUG2's engine's",
+        "engine": "src/game/skate/skate_module_skaters.cpp (StandardGameFlow)"
+    },
+    {
+        "file": "Levels.qb",
+        "reason": "the source game's level table and load scripts: a ported career's levels are the converters' (levels.json, ported_levels.ts), loaded as THUG2's",
+        "engine": "tools/pipeline/menu_level/ported_levels (thug2-level-converter-core level_port/ported_levels.ts)"
+    },
+    {
+        "file": "startup.qb",
+        "reason": "start-up: the permanent / unloadable animation loads and the start-up menu - THUG2's engine's resident set (the career's own animations load through its anims load script, career_anims.ts)",
+        "engine": "src/game/skate/resident_front_end.cpp; tools/pipeline/menu_level/career_anims.ts"
+    },
+    {
+        "prefix": "do_load_",
+        "reason": "the resident / unloadable asset loads THUG2's engine runs around a level change",
+        "engine": "src/game/skate/resident_front_end.cpp (do_load_unloadable)"
+    },
+    {
+        "prefix": "do_unload_",
+        "reason": "the resident / unloadable asset unloads THUG2's engine runs around a level change",
+        "engine": "src/game/skate/resident_front_end.cpp"
+    },
+    {
+        "name": "master_skater_list",
+        "reason": "the skater roster THUG2's engine reads (skater profiles, names, appearances): a career without a Create-a-Skater set of its own (THUG1's) keeps THUG2's roster and parts",
+        "engine": "src/game/commands/game_util_cfuncs.cpp kMasterSkaterList; src/game/rider/rider.cpp"
+    },
+    {
+        "file": "terrain.qb",
+        "reason": "the terrain sounds THUG2's engine plays: THUG2's terrain scripts set them through its own command (LoadTerrainSounds); the source game's (THPS3's SetTerrainSfxProperties) is a command THUG2's engine hasn't - the source's scripts would set nothing",
+        "engine": "src/app/command_table.cpp LoadTerrainSounds (cfunc_load_terrain_sounds)"
+    },
+    {
+        "prefix": "animload_",
+        "reason": "the animation sets the engine loads by file name: a level's peds' and objects' clips are the converters' (the level's own load_level_anims), a career's skater clips its anims load script's (career_anims.ts), its special items' made the game's own (career_special_items.ts); the source game's animload scripts name its own files, which THUG2's animation loader reads only as converted",
+        "engine": "tools/pipeline/menu_level/career_anims.ts; career_special_items.ts; src/engine/gfx/anim loading (LoadAnim)"
+    }
+]
