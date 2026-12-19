@@ -154,7 +154,14 @@ export type Unlock =
     | Part
     | CashUnlock
     | { kind: "all"; of: Part[] }
-    | { kind: "none"; reason: string };
+    | { kind: "none"; reason: string }
+    | StoryUnlock;
+// (round THUG1CAREER) a story career's level (flow "story": THUG1's): opened by the story as it reaches the level's
+// first chapter (`chapter`: its index in the story's chapters); `open`: that chapter is open at a new career (THUG1's
+// CHAPTER_STATUS). A level the story doesn't name has `flag` in place of `chapter`: the source game's flag that opens
+// it (THUG1's level select: Hotter Than Hell's LEVEL_UNLOCKED_SE, set at the story's end). Until the story engine
+// (round T1STORY) opens the others, a level that isn't open stays closed (its flag only).
+export type StoryUnlock = { kind: "story"; chapter?: number; flag?: string; open: boolean };
 
 export interface CareerLevel {
     level: string;
@@ -228,7 +235,14 @@ export interface Career {
     // The source game's release year when GAME_RELEASE_YEAR doesn't know the game.
     released?: number;
     points: { kind: "goal_points"; per_goal: number } | { kind: "none" };
-    flow?: "career" | "classic";
+    // (round THUG1CAREER) "story": THUG1's chapters and stages (`story`, the converter's data from the source game's own
+    // tables; the story engine - round T1STORY - reads it). Played in the career's mode, as "career".
+    flow?: "career" | "classic" | "story";
+    story?: unknown;
+    // (round T1STORY) a story career's difficulty menu at a new career (THUG1's skateshop.qb
+    // create_career_difficulty_menu: each row's text, level - dif, -1 TOO EASY: level 0 and too_easy_flags set - and
+    // description)
+    difficulty?: unknown;
     // (round C3STATS) the career's own skater stats: put on the skater while it runs (THUG2's put aside), saved with
     // its progress; `start` each of THUG2's stats at a new career, `points_available` the stat points to spend then.
     // A career without them plays on THUG2's own stats (THPS4's, for now).
@@ -600,8 +614,11 @@ function checkCareer(career: Career, file: string): void {
     const bad = (why: string): never => exitWith(`${file}: ${why}`);
     if (career.format !== 1) bad(`format ${String(career.format)}, not 1`);
     if (!/^[a-z0-9_]+$/.test(career.id)) bad(`id "${career.id}" isn't [a-z0-9_]+`);
-    if (career.flow !== undefined && career.flow !== "career" && career.flow !== "classic")
-        bad(`flow "${String(career.flow)}" isn't career or classic`);
+    if (career.flow !== undefined && career.flow !== "career" && career.flow !== "classic" && career.flow !== "story")
+        bad(`flow "${String(career.flow)}" isn't career, classic or story`);
+    if (career.flow === "story" && (typeof career.story !== "object" || career.story === null))
+        bad(`flow "story" without a story`);
+    if (career.story !== undefined) checkStory(career, bad);
     if (career.stats !== undefined) {
         const whole = (v: unknown, most: number): boolean =>
             Number.isInteger(v) && (v as number) >= 0 && (v as number) <= most;
@@ -672,6 +689,17 @@ function checkCareer(career: Career, file: string): void {
         if (level.start_goal !== undefined) named.push(level.start_goal);
         for (const name of named) {
             if (!NAME.test(name)) bad(`"${name}" isn't a script name`);
+        }
+        if (level.unlock.kind === "story") {
+            if (career.flow !== "story") bad(`${level.level}: a story unlock in a career whose flow isn't story`);
+            const { chapter, flag } = level.unlock;
+            if ((chapter === undefined) === (flag === undefined))
+                bad(`${level.level}: a story unlock has a chapter or a flag`);
+            if (chapter !== undefined && (!Number.isInteger(chapter) || chapter < 0))
+                bad(`${level.level}: the story unlock's chapter isn't a chapter index`);
+            if (flag !== undefined && !NAME.test(flag))
+                bad(`${level.level}: the story unlock's flag isn't a flag name`);
+            if (typeof level.unlock.open !== "boolean") bad(`${level.level}: the story unlock has no open`);
         }
         if (level.unlock.kind === "cash") {
             if (career.cash === undefined) bad(`${level.level}: a cash price in a career without cash`);
@@ -1345,6 +1373,116 @@ function quoted(text: string): string {
     return `"${text.replaceAll('"', "")}"`;
 }
 
+// (round T1STORY) a story career's story and difficulty as the engine reads them (src/game/skate/ported_career_story.h)
+export interface StoryGoalData {
+    text: string;
+    goal?: string;
+    final?: boolean;
+}
+export interface StoryChapterData {
+    title: string;
+    description: string;
+    level: string | null;
+    level_title: string;
+    num: number;
+    open: boolean;
+    stages: { needed: number; completion_script: string | null; goals: StoryGoalData[] }[];
+}
+export interface StoryData {
+    chapters: StoryChapterData[];
+    tables: Record<string, string>;
+    // (the source game's chapter menu - its pause menu's VIEW GOALS - and the global of the chapter it shows)
+    menu?: { script: string; chapter: string };
+}
+export interface DifficultyData {
+    rows: { text: string; dif: number; description: string }[];
+    too_easy_flags: string[];
+}
+// The engine's tables: THUG1's names (the keys) of the story's globals it reads
+export const STORY_ENGINE_TABLES = [
+    "CHAPTER_GOALS",
+    "CHAPTER_NUM_GOALS_TO_COMPLETE",
+    "CHAPTER_COMPLETION_SCRIPTS",
+    "CHAPTER_STATUS",
+];
+const STORY_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+function checkStory(career: Career, bad: (why: string) => never): void {
+    const story = career.story as StoryData;
+    if (!Array.isArray(story.chapters) || !story.chapters.length) bad("the story has no chapters");
+    if (typeof story.tables !== "object" || story.tables === null) bad("the story has no tables");
+    if (story.menu !== undefined && (!STORY_NAME.test(story.menu.script) || !STORY_NAME.test(story.menu.chapter)))
+        bad("the story's menu isn't a script and a global");
+    for (const t of STORY_ENGINE_TABLES)
+        if (typeof story.tables[t] !== "string" || !STORY_NAME.test(story.tables[t]!))
+            bad(`the story's table ${t} is missing`);
+    const levels = new Set(career.levels.map((l) => l.level));
+    story.chapters.forEach((c, i) => {
+        if (typeof c.title !== "string" || typeof c.open !== "boolean" || !Array.isArray(c.stages))
+            bad(`story chapter ${i}: no title, open or stages`);
+        if (c.level !== null && !levels.has(c.level))
+            bad(`story chapter ${i}: level ${String(c.level)} isn't the career's`);
+        for (const st of c.stages) {
+            if (!Number.isInteger(st.needed) || !Array.isArray(st.goals))
+                bad(`story chapter ${i}: a stage without needed / goals`);
+            for (const g of st.goals)
+                if (typeof g.text !== "string" || (g.goal !== undefined && !STORY_NAME.test(g.goal)))
+                    bad(`story chapter ${i}: a goal without text or with a bad id`);
+        }
+    });
+    if (career.difficulty !== undefined) {
+        const d = career.difficulty as DifficultyData;
+        if (!Array.isArray(d.rows) || !d.rows.length || !Array.isArray(d.too_easy_flags))
+            bad("the difficulty has no rows / too_easy_flags");
+        for (const r of d.rows)
+            if (typeof r.text !== "string" || !Number.isInteger(r.dif) || typeof r.description !== "string")
+                bad("a difficulty row without text, dif or description");
+        for (const f of d.too_easy_flags) if (!STORY_NAME.test(f)) bad(`difficulty flag ${f} isn't a name`);
+    }
+}
+
+// story={tables={CHAPTER_GOALS=<global> ..} chapters=[{load=<load script>|none open=0|1 title=".." description=".."
+// level_title=".." num=N stages=[{needed=N goals=[{text=".." [goal=<id>] [final]}]}]}]} difficulty={rows=[{text=".."
+// dif=N description=".."}] too_easy_flags=[..]}
+export function storyEntryText(career: Career): string {
+    if (career.story === undefined) return "";
+    const story = career.story as StoryData;
+    const loadOf = new Map(career.levels.map((l) => [l.level, l.load_script]));
+    const tables = Object.entries(story.tables)
+        .map(([k, v]) => `${nsKey(k)}=${v}`)
+        .join(" ");
+    const chapters = story.chapters
+        .map((c) => {
+            const stages = c.stages
+                .map(
+                    (st) =>
+                        `{needed=${st.needed} goals=[${st.goals
+                            .map(
+                                (g) =>
+                                    `{text=${quoted(g.text)}${g.goal === undefined ? "" : ` goal=${g.goal}`}${g.final ? " final" : ""}}`,
+                            )
+                            .join(" ")}]}`,
+                )
+                .join(" ");
+            const load = c.level === null ? "none" : loadOf.get(c.level)!;
+            return (
+                `{load=${load} open=${c.open ? 1 : 0} title=${quoted(c.title)} description=${quoted(c.description)} ` +
+                `level_title=${quoted(c.level_title)} num=${c.num} stages=[${stages}]}`
+            );
+        })
+        .join(" ");
+    // (`create`, not `script`: a word of the script language)
+    const menu = story.menu === undefined ? "" : ` menu={create=${story.menu.script} chapter=${story.menu.chapter}}`;
+    let text = ` story={tables={${tables}} chapters=[${chapters}]${menu}}`;
+    if (career.difficulty !== undefined) {
+        const d = career.difficulty as DifficultyData;
+        text += ` difficulty={rows=[${d.rows
+            .map((r) => `{text=${quoted(r.text)} dif=${r.dif} description=${quoted(r.description)}}`)
+            .join(" ")}] too_easy_flags=[${d.too_easy_flags.join(" ")}]}`;
+    }
+    return text;
+}
+
 function partText(part: Part): string {
     if (part.kind === "points") return `unlock=points points=${part.points}`;
     if (part.kind === "levels_open") return `unlock=levels_open open_levels=[${part.levels.map(quoted).join(" ")}]`;
@@ -1356,6 +1494,8 @@ export function unlockText(unlock: Unlock): string {
     if (unlock.kind === "start") return "unlock=start";
     if (unlock.kind === "none") return "unlock=none";
     if (unlock.kind === "cash") return `unlock=cash cash_price=${unlock.price}`;
+    // (a story level: open from the start when its first chapter is; else closed until the story opens it - its flag)
+    if (unlock.kind === "story") return unlock.open ? "unlock=start" : "unlock=story";
     if (unlock.kind === "all") return `unlock=all parts=[${unlock.of.map((p) => `{${partText(p)}}`).join(" ")}]`;
     return partText(unlock);
 }
@@ -1640,7 +1780,7 @@ export function careersGlobal(careers: readonly Career[]): string {
         );
         const rules = ruleText ? ` ${ruleText}` : "";
         lines.push(
-            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${unlockScript}${music}${tiers}${perSkater}${cheats}${moves}${pauseMusic}${pictures}${tricks}${cas}${menu}${practice}${frontEndLayerText}${skaterProfile}${saveImport}${casFiles}${hud}${rules} levels=[`,
+            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${unlockScript}${music}${tiers}${perSkater}${cheats}${moves}${pauseMusic}${pictures}${tricks}${cas}${menu}${practice}${frontEndLayerText}${skaterProfile}${saveImport}${casFiles}${hud}${rules}${storyEntryText(career)} levels=[`,
         );
         for (const level of career.levels) {
             const extra = [
@@ -1817,10 +1957,44 @@ script ported_career_level_qb {
     if StructureContains structure=<level_info> career_qb {
         printf "ported career: the level's career qb"
         LoadQB (<level_info>.career_qb) LevelSpecific KeepNames
+        PortedCareer_StoryTables
         if StructureContains structure=<level_info> career_nodes {
             PortedCareer_AddNodes nodes=(<level_info>.career_nodes)
             CleanUpAndRemoveSymbol (<level_info>.career_nodes)
         }
+    }
+}
+script ported_career_story_place_goals {
+    if InNetGame {
+        return
+    }
+    if PortedCareer_HasStory {
+        PortedCareer_SetGoalChaptersAndStages
+    }
+}
+script ported_career_story_level_loaded {
+    if InNetGame {
+        return
+    }
+    if ! PortedCareer_HasStory {
+        return
+    }
+    if ! GameModeEquals is_ported_career {
+        return
+    }
+    if ! PortedCareer_StoryLevel own {
+        return
+    }
+    chapter_level = <level>
+    GetCurrentLevel
+    if (<level> = <chapter_level>) {
+        PortedCareer_RunLastStageScript
+    }
+}
+script ported_career_story_play {
+    if PortedCareer_StoryLevel {
+        printf "ported career story: the story's level"
+        ported_career_play level=<level>
     }
 }
 script ported_career_level_goals {
@@ -2538,6 +2712,7 @@ script ported_career_front_end_leave {
 // in the career's front-end level, and a career row's in a level's pause, where the front end's mainmenu_scripts.qb
 // isn't loaded - the callback named no script, Back left no menu)
 script ported_career_select_back {
+    change ported_career_menu_story=0
     if (ported_career_menu_start = 1) {
         change ported_career_menu_start=0
         change ported_career_menu_open=0
@@ -2616,6 +2791,14 @@ script ported_career_menu_reopen {
     front_end_place screen=menu ported_career_front_end_from
     change ported_career_front_end_from={}
     change ported_career_front_end_lane=0
+    // (round T1STORY: a new story's skater chosen - the skater select's choice comes here, launch_ss_menu - loads the
+    // story's first level, as THUG1's new story went on into the game; no career list in a story)
+    if (ported_career_menu_story = 1) {
+        change ported_career_menu_story=0
+        change ported_career_menu_focus=none
+        ported_career_story_play
+        return
+    }
     newfe_ported_career_menu career=(ported_career_menu_career) back=(ported_career_menu_back) focus=(ported_career_menu_focus)
     change ported_career_menu_focus=none
 }
@@ -3535,6 +3718,7 @@ export function addToLevels(text: string, careers: readonly Career[]): string {
         exitWith("Levels.qb: load_level's `do_unload_unloadable` not found once");
     text = text.replace(UNLOAD_ANCHOR, UNLOAD_IN_NET);
     text = replaceFirst(text, GOALS_ANCHOR, GOALS_DISPATCH + GOALS_ANCHOR);
+    if (careers.some((c) => c.story !== undefined)) text = withStoryGoalManager(text);
     // (round T3SHOP) classic's timed run (load_level's AddGoal_TimedScorerun, skipped in THUG2's front end -
     // Load_Mainmenu) not added in a career's front end either: no run there, as its game's front end
     const timed = [...text.matchAll(TIMED_RUN)];
@@ -3563,6 +3747,27 @@ export function addToLevels(text: string, careers: readonly Career[]): string {
             shopGlobalScripts(careers) +
             careersHudScripts(careers),
     );
+}
+
+// (round T1STORY) init_goal_manager as THUG1's, in a story career: before the family trees, outside a network game,
+// each goal given its chapter and stage (THUG1's GoalManager_SetGoalChaptersAndStages, which THUG2's own else-branch
+// lost); after the goals' initialization, the story's level loaded again plays the last stage's script
+// (GoalManager_RunLastStageScript when CHAPTER_LEVELS [currentChapter] is the level) - ported_career_story_*.
+const GOAL_MANAGER_INIT =
+    /^([ \t]*)GoalManager_UpdateFamilyTrees[ \t]*\r?\n([ \t]*)GoalManager_InitializeAllGoals[ \t]*\r?\n/m;
+export function withStoryGoalManager(text: string): string {
+    const start = text.search(/^script init_goal_manager \{/m);
+    if (start < 0) exitWith("Levels.qb: init_goal_manager not found");
+    const end = text.indexOf("\n}", start);
+    const body = text.slice(start, end);
+    if ([...body.matchAll(new RegExp(GOAL_MANAGER_INIT, "gm"))].length !== 1)
+        exitWith("Levels.qb: init_goal_manager's UpdateFamilyTrees / InitializeAllGoals not found once");
+    const edited = body.replace(
+        GOAL_MANAGER_INIT,
+        (_m, a: string, b: string) =>
+            `${a}ported_career_story_place_goals\n${a}GoalManager_UpdateFamilyTrees\n${b}GoalManager_InitializeAllGoals\n${b}ported_career_story_level_loaded\n`,
+    );
+    return text.slice(0, start) + edited + text.slice(end);
 }
 
 // (round CAREERSHOP) A career's front-end level (front_end - its game's skate shop) loads THUG2's front end's menu
@@ -3767,10 +3972,23 @@ export function addCareerPauseExitMusic(text: string, required = true): string {
 // gone): the goal chosen becomes the career's last goal (PortedCareer_PickReplayGoal) and the career's own retry
 // (THPS4's RetryCurrentGoal, as RETRY LAST GOAL) starts it, ending any active goal first. A locked or not found goal is
 // not focusable, nor any in a competition or a network game (PortedCareer_CanReplayGoals) - the list still shows. A
-// beaten goal replayed gives no reward again (the career's reward record).
+// beaten goal replayed gives no reward again (the career's reward record). (round T1STORY) A story career's VIEW GOALS
+// is its game's own chapter menu (THUG1's pause menu View Goals: create_chapter_menu - the entry's story.menu), the
+// chapter's goals by stage; the new front end draws it (src/frontend story_chapter_view).
 export const REPLAY_SCRIPTS = String.raw`script ported_career_view_goals_item {
     ported_career_active_index
     if ! GotParam index {
+        return
+    }
+    if StructureContains structure=(ported_careers [<index>]) story {
+        story = (ported_careers [<index>].story)
+        if StructureContains structure=<story> menu {
+            menu = (<story>.menu)
+            menu_script = (<menu>.create)
+            if ScriptExists <menu_script> {
+                add_roundbar_menu_item text="VIEW GOALS" id=menu_view_goals pad_choose_script=ported_career_story_menu pad_choose_params={menu_script=<menu_script>}
+            }
+        }
         return
     }
     if ! StructureContains structure=(ported_careers [<index>]) script_prefix {
@@ -3831,6 +4049,10 @@ script ported_career_view_goals_menu {
         add_roundbar_menu_item text="NO GOALS" not_focusable
     }
     roundbar_menu_finish
+}
+script ported_career_story_menu {
+    printf "ported career story: the chapter menu"
+    <menu_script>
 }
 script ported_career_view_goals_choose {
     if PortedCareer_PickReplayGoal Name=<replay_goal> {
@@ -4262,6 +4484,89 @@ export function addToLevelSelect(text: string, careers: readonly Career[]): stri
     return afterHead(text, CHANGE_LEVEL_ANCHOR, CHANGE_LEVEL_GATE, "level_select_change_level");
 }
 
+// (round T1STORY) A story career's start (THUG1's: skateshop.qb's CONTINUE STORY - memcard.qb
+// career_autoload_launch_current_level, the current chapter's level - and NEW STORY - create_career_difficulty_menu,
+// set_career_difficulty, then the skater): the difficulty menu's rows the career's (its `difficulty`), TOO EASY's flags
+// set by the career's flags, the level GoalManager_SetDifficultyLevel keeps by the game mode. The focus starts on the
+// row of the goal manager's default level (1 - GoalManager_GetDifficultyLevel's without one set). The new front end draws
+// the menu (newfe_ported_difficulty_vmenu) with each row's description.
+const STORY_START_SCRIPTS = String.raw`script newfe_ported_career_story_start {
+    if (<saved> = 1) {
+        ported_career_story_play
+        return
+    }
+    if StructureContains structure=(ported_careers [<index>]) difficulty {
+        newfe_ported_career_difficulty_menu career=<career>
+        return
+    }
+    newfe_ported_career_story_skater career=<career>
+}
+script newfe_ported_career_difficulty_menu {
+    ported_career_index career=<career>
+    difficulty = (ported_careers [<index>].difficulty)
+    rows = (<difficulty>.rows)
+    make_new_roundbar_menu title="DIFFICULTY" pos=(130.0, 100.0) spacing=6 pad_back_script=generic_menu_pad_back pad_back_params={callback=newfe_career_menu} vmenu_id=newfe_ported_difficulty_vmenu
+    GetArraySize <rows>
+    num_rows = <array_size>
+    focus_id = none
+    i = 0
+    while {
+        FormatText ChecksumName=item_id "menu_newfe_difficulty_%i" i=<i>
+        row_text = (<rows> [<i>].text)
+        row_dif = (<rows> [<i>].dif)
+        add_roundbar_menu_item text=<row_text> id=<item_id> pad_choose_script=newfe_ported_career_set_difficulty pad_choose_params={career=<career> dif=<row_dif>}
+        if (<row_dif> = 1) {
+            focus_id = <item_id>
+        }
+        i = (<i> + 1)
+    } repeat <num_rows>
+    if (<focus_id> = none) {
+        roundbar_menu_finish build_pause_parts=0
+    } else {
+        roundbar_menu_finish build_pause_parts=0 data={child_id=<focus_id>}
+    }
+}
+script newfe_ported_career_set_difficulty {
+    ported_career_index career=<career>
+    difficulty = (ported_careers [<index>].difficulty)
+    flags = (<difficulty>.too_easy_flags)
+    GetArraySize <flags>
+    num_flags = <array_size>
+    if (<dif> = -1) {
+        if (<num_flags> > 0) {
+            i = 0
+            while {
+                flag = (<flags> [<i>])
+                PortedCareer_SetFlag flag=<flag>
+                i = (<i> + 1)
+            } repeat <num_flags>
+        }
+        dif = 0
+    } else {
+        if (<num_flags> > 0) {
+            i = 0
+            while {
+                flag = (<flags> [<i>])
+                PortedCareer_UnSetFlag flag=<flag>
+                i = (<i> + 1)
+            } repeat <num_flags>
+        }
+    }
+    printf "ported career story: difficulty %d" d=<dif>
+    GoalManager_SetDifficultyLevel <dif>
+    newfe_ported_career_story_skater career=<career>
+}
+script newfe_ported_career_story_skater {
+    change ported_career_menu_open=1
+    change ported_career_menu_start=1
+    change ported_career_menu_career=<career>
+    change ported_career_menu_back=newfe_career_menu
+    change ported_career_menu_focus=none
+    change ported_career_menu_story=1
+    launch_select_skater_menu
+}
+`;
+
 const CAREER_START_SCRIPTS = String.raw`script newfe_ported_career_start_menu {
     ported_career_index career=<career>
     if ! GotParam index {
@@ -4396,11 +4701,21 @@ script newfe_ported_career_open {
     newfe_ported_career_begin career=<career>
 }
 script newfe_ported_career_begin {
+    saved = 0
+    if PortedCareer_HasSave career=<career> {
+        saved = 1
+    }
     PortedCareer_Begin career=<career>
     ported_career_shop_skaters
     ported_career_index career=<career>
     if GotParam index {
         change_gamemode_portedcareer mode=(ported_careers [<index>].mode)
+        // (round T1STORY: a story career - THUG1's: CONTINUE STORY loads the story's level; a new story asks its
+        // difficulty, then its skater, then loads the first chapter's level)
+        if StructureContains structure=(ported_careers [<index>]) story {
+            newfe_ported_career_story_start career=<career> index=<index> saved=<saved>
+            return
+        }
         if StructureContains structure=(ported_careers [<index>]) choose_skater {
             // (round CAREERUI2: the skater asked for at every start - choose_skater, career_menu.ts ASKS_SKATER - its
             // choice opens the career's list, its Back the menu the career was opened from)
@@ -4428,7 +4743,9 @@ script newfe_ported_career_begin {
     }
     newfe_ported_career_menu career=<career>
 }
-` + CAREER_START_SCRIPTS;
+` +
+    CAREER_START_SCRIPTS +
+    STORY_START_SCRIPTS;
 
 // The year each source game came out - a fact of the game: the CAREER menu lists the ported careers by it (after
 // THUG2's own modes and the EXTRAS divider). A career may carry its own `released`.
@@ -4460,6 +4777,7 @@ const SELECT_BACK_RETURN =
     "    if (ported_career_menu_open = 1) {\n        callback = ported_career_select_back\n    }\n";
 const MENU_GLOBALS =
     "ported_career_menu_open = 0\nported_career_menu_career = none\nported_career_menu_back = none\n" +
+    "ported_career_menu_story = 0\n" +
     "ported_career_after_quit = none\nported_career_after_quit_career = none\n" +
     "ported_career_menu_focus = none\nported_career_cas_stats_open = 0\nported_career_menu_start = 0\n" +
     "ported_career_front_end_pending = 0\nported_career_run_started = 0\nported_career_front_end_up = 0\n" +
