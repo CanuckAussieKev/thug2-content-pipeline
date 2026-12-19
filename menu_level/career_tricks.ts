@@ -418,32 +418,10 @@ export function layerBlood(prefix: string): {
         `script ${prefix}_blood_off {\n    BloodParticlesOff\n}\n`;
     return { rewrites, scripts, ns };
 }
-// (round PUSHPED2) A ride ends at the skater's reset. The source games kept a ride in their skater's own script and tags
-// (THPS4's luge / slalom / cart: scripts\skater_shoppingcart.qb states, the `racemode` tag), and their SkaterInit replaced
-// that script and reset the tags (THPS4's tricks.qb SkaterInit: `SetTags state=skater_none racemode=None`), so every way
-// to the skater's reset ended a ride - a goal's end, a retry, the brake states' `Goto SkaterInit` (tricks.qb BigBrake /
-// SlalomBrake). A ported career's ride is THUG2's vehicle (thug2-thps4-level-converter thps4_rides.ts), a flag of the
-// skater's that THUG2's SkaterInit leaves on (skater_vehicle.qb kill_all_vehicles turns it off). So the layer's reset,
-// installed over THUG2's SkaterInit (THUG2's name for the skater's reset - every caller, the source's and THUG2's own,
-// reaches it), is a script of the career's (`<prefix>_SkaterInit`) that ends a vehicle ride, then runs the source game's
-// reset with the caller's parameters (a call: its ReturnControl returns to the caller, its Goto OnGroundAI takes the
-// skater's script as the source's did). kill_all_vehicles does nothing off a vehicle.
-export const SKATER_RESET = "SkaterInit";
-export function layerRideEnd(
-    prefix: string,
-    installs: [number, number][],
-    names: Map<number, string>,
-): { installs: [number, number][]; ns: string } {
-    const reset = qb.checksum(SKATER_RESET);
-    const at = installs.findIndex(([k]) => k === reset);
-    if (at < 0) return { installs, ns: "" };
-    const script = `${prefix}_${SKATER_RESET}`;
-    names.set(qb.checksum(script), script);
-    const source = nameText(installs[at]![1], names);
-    const out = installs.slice();
-    out[at] = [reset, qb.checksum(script)];
-    return { installs: out, ns: `script ${script} {\n    kill_all_vehicles\n    ${source} <...>\n}\n` };
-}
+// (round LUGE) The source game's reset is the layer's SkaterInit as it is: the career's rides are its game's own
+// skater states (thug2-thps4-level-converter thps4_rides.ts), which that reset ends as the source's did. (Rounds
+// PUSHPED2 / C4LUGE had wrapped it in a script of the career's running THUG2's kill_all_vehicles first, while a ride was
+// THUG2's vehicle.)
 // (round CAREERPLAY) The pause key: a source script's binding of the root window's pad_start (THPS4's start_practice_run:
 // `SetScreenElementProps id=root_window event_handlers=[{pad_start skateshop_practice_start_pressed}]`, the handler that
 // opens its practice pause menu) binds THUG2's pause key handler, handle_start_pressed - the port's pause, which shows the
@@ -1292,6 +1270,10 @@ export function buildTrickSet(
                 rewrites,
                 // (round T4GOALS5: its game's exception commands on the object when its engine had them so)
                 objectExceptions: scriptPort.OBJECT_EXCEPTION_GAMES.has(id),
+                // (round LUGE: a `Skater:command` statement of its scripts kept, run on the skater - THPS4's
+                // GetSkaterState is `Skater:GetTags` and `return state=<state>`: without the object, the translator left
+                // its one call out and every caller read no state - London's net trap D, the coppers' hats)
+                objects: new Map([[qb.checksum("Skater"), [scriptPort.SKATER, true]]]),
             });
             // (round SKINDARK: the model scripts as THUG2's model builder runs them - MODEL_BUILDER; round SKATERUI2: the
             // particle systems' scripts as the system runs them - PARTICLE_SYSTEM)
@@ -1455,19 +1437,12 @@ export function buildTrickSet(
         );
     }
     const soundNs = madeSounds === undefined ? "" : loaderNs(id, madeSounds, names);
-    // (round PUSHPED2: the layer's reset ends a vehicle ride - layerRideEnd)
-    const rideEnd = layerRideEnd(
-        `${id}_layer`,
-        [...layer].filter(([, to]) => translatedOut.has(to)),
-        names,
-    );
     const scriptsNs =
         (translatedOut.size ? compileScripts(translatedOut, names) : "") +
         (written?.ns() ?? "") +
         blood.ns +
         (engineParticles?.ns ?? "") +
         (shopRuns ? `script ${noInit} {\n}\n` : "") +
-        rideEnd.ns +
         soundNs;
 
     const unknown = new Set<number>();
@@ -1486,7 +1461,7 @@ export function buildTrickSet(
     const global = `${id}_trick_set`;
     const struct = new Struct([...fields].map(([k, v]) => [new Name(k), v]));
     // (round CAREERSKATER) the layer's install: each of THUG2's names its translated script
-    const installs = rideEnd.installs;
+    const installs = [...layer].filter(([, to]) => translatedOut.has(to));
     if (shopRuns) {
         installs.push([qb.checksum(FRONT_END_SKATER_INIT), qb.checksum(initOwn ? ownInit : noInit)]);
         installs.push([qb.checksum(FRONT_END_SKATER_BOARD_OFF), qb.checksum(noInit)]);
