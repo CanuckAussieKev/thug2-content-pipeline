@@ -39,8 +39,10 @@ import {
     REPLAY_SCRIPTS,
     saveImportText,
     shopGlobalScripts,
+    storyEntryText,
     unlockText,
     withFrontEndMenus,
+    withStoryGoalManager,
 } from "./ported_careers.ts";
 
 const CAREER: Career = {
@@ -435,7 +437,7 @@ test("front end: a saved career offers RESUME CAREER and NEW CAREER, NEW after a
         text,
         /script newfe_ported_career_open \{\n {4}if PortedCareer_HasSave career=<career> \{\n {8}newfe_ported_career_start_menu career=<career>\n {8}return\n {4}\}\n[\s\S]*\n {4}newfe_ported_career_begin career=<career>\n\}/,
     );
-    assert.match(text, /script newfe_ported_career_begin \{\n {4}PortedCareer_Begin career=<career>/);
+    assert.match(text, /script newfe_ported_career_begin \{\n(?: {4}.*\n)*? {4}PortedCareer_Begin career=<career>/);
     assert.match(
         text,
         /text="RESUME CAREER" [^\n]*pad_choose_script=newfe_ported_career_begin pad_choose_params=\{career=<career>\}/,
@@ -1368,7 +1370,43 @@ test("story unlock: a story career's levels open by its chapters (round THUG1CAR
         ...CAREER,
         id: "thug1",
         flow: "story",
-        story: { chapters: [] },
+        story: {
+            tables: {
+                CHAPTER_GOALS: "thug1_CHAPTER_GOALS",
+                CHAPTER_NUM_GOALS_TO_COMPLETE: "thug1_CHAPTER_NUM_GOALS_TO_COMPLETE",
+                CHAPTER_COMPLETION_SCRIPTS: "thug1_CHAPTER_COMPLETION_SCRIPTS",
+                CHAPTER_STATUS: "thug1_CHAPTER_STATUS",
+            },
+            chapters: [
+                {
+                    title: "HOMETOWN HIJINKS",
+                    description: "Clear your head.",
+                    level: "nj",
+                    level_title: "NEW JERSEY",
+                    num: 1,
+                    open: true,
+                    stages: [
+                        { needed: 1, completion_script: "s", goals: [{ text: "Help Eric", goal: "NJ_Goal_Collect5" }] },
+                    ],
+                },
+                {
+                    title: "JOIN A TEAM",
+                    description: "",
+                    level: null,
+                    level_title: "SPONSOR PICK",
+                    num: 10,
+                    open: false,
+                    stages: [{ needed: 1, completion_script: null, goals: [{ text: "Join Zero" }] }],
+                },
+            ],
+        },
+        difficulty: {
+            rows: [
+                { text: "Too Easy", dif: -1, description: "Easy physics" },
+                { text: "Normal", dif: 1, description: "Challenging" },
+            ],
+            too_easy_flags: ["DIFFICULTY_MODE_TOO_EASY"],
+        },
         levels: [
             { ...CAREER.levels[0]!, level: "nj", unlock: { kind: "story", chapter: 0, open: true } },
             { ...CAREER.levels[1]!, level: "ny", unlock: { kind: "story", chapter: 3, open: false } },
@@ -1389,4 +1427,62 @@ test("story unlock: a story career's levels open by its chapters (round THUG1CAR
         careersGlobal([{ ...story, levels: [...story.levels, hh] }]),
         /flag=ported_career_open_hh unlock=story /,
     );
+});
+
+test("story entry (round T1STORY): the story's tables, its chapters with their levels' load scripts, the difficulty", () => {
+    const story: Career = {
+        ...CAREER,
+        id: "thug1",
+        flow: "story",
+        story: {
+            tables: { CHAPTER_GOALS: "thug1_CHAPTER_GOALS" },
+            chapters: [
+                {
+                    title: "ONE",
+                    description: "d",
+                    level: "nj",
+                    level_title: "NEW JERSEY",
+                    num: 1,
+                    open: true,
+                    stages: [{ needed: 2, completion_script: null, goals: [{ text: "A", goal: "g_a", final: true }] }],
+                },
+                { title: "TWO", description: "", level: null, level_title: "X", num: 2, open: false, stages: [] },
+            ],
+        },
+        difficulty: { rows: [{ text: "Sick", dif: 2, description: "Hard" }], too_easy_flags: ["F"] },
+        levels: [{ ...CAREER.levels[0]!, level: "nj", load_script: "Load_nj" }],
+    };
+    const text = storyEntryText(story);
+    assert.match(
+        text,
+        /^ story=\{tables=\{CHAPTER_GOALS=thug1_CHAPTER_GOALS\} chapters=\[\{load=Load_nj open=1 title="ONE"/,
+    );
+    assert.match(text, /stages=\[\{needed=2 goals=\[\{text="A" goal=g_a final\}\]\}\]\}/);
+    assert.match(text, /\{load=none open=0 title="TWO"/);
+    assert.match(text, / difficulty=\{rows=\[\{text="Sick" dif=2 description="Hard"\}\] too_easy_flags=\[F\]\}$/);
+    assert.equal(storyEntryText(CAREER), "");
+    assert.ok(careersGlobal([story]).includes(text));
+});
+
+test("withStoryGoalManager (round T1STORY): init_goal_manager places the goals first and plays the last stage after", () => {
+    const levels = [
+        "script init_goal_manager {",
+        "    GoalManager_LevelLoad ",
+        "    GoalManager_UpdateFamilyTrees ",
+        "    GoalManager_InitializeAllGoals ",
+        "    GoalManager_SetCanStartGoal 1 ",
+        "}",
+        "script other {",
+        "    GoalManager_UpdateFamilyTrees ",
+        "    GoalManager_InitializeAllGoals ",
+        "}",
+        "",
+    ].join("\n");
+    const out = withStoryGoalManager(levels);
+    assert.match(
+        out,
+        /GoalManager_LevelLoad \n {4}ported_career_story_place_goals\n {4}GoalManager_UpdateFamilyTrees\n {4}GoalManager_InitializeAllGoals\n {4}ported_career_story_level_loaded\n {4}GoalManager_SetCanStartGoal/,
+    );
+    // (only init_goal_manager's)
+    assert.equal(out.split("ported_career_story_place_goals").length, 2);
 });
