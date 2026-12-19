@@ -1379,4 +1379,14 @@ test("story unlock: a story career's levels open by its chapters (round THUG1CAR
     assert.match(global, /flag=ported_career_open_nj unlock=start /);
     assert.match(global, /flag=ported_career_open_ny unlock=story /);
     assert.doesNotMatch(global, /portedclassic/);
+    // (a level the story doesn't name: its source flag in place of a chapter)
+    const hh = {
+        ...CAREER.levels[1]!,
+        level: "hh",
+        unlock: { kind: "story" as const, flag: "LEVEL_UNLOCKED_SE", open: false },
+    };
+    assert.match(
+        careersGlobal([{ ...story, levels: [...story.levels, hh] }]),
+        /flag=ported_career_open_hh unlock=story /,
+    );
 });

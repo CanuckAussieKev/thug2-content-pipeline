@@ -158,9 +158,10 @@ export type Unlock =
     | StoryUnlock;
 // (round THUG1CAREER) a story career's level (flow "story": THUG1's): opened by the story as it reaches the level's
 // first chapter (`chapter`: its index in the story's chapters); `open`: that chapter is open at a new career (THUG1's
-// CHAPTER_STATUS). Until the story engine (round T1STORY) opens the others, a level whose chapter isn't open stays
-// closed (its flag only).
-export type StoryUnlock = { kind: "story"; chapter: number; open: boolean };
+// CHAPTER_STATUS). A level the story doesn't name has `flag` in place of `chapter`: the source game's flag that opens
+// it (THUG1's level select: Hotter Than Hell's LEVEL_UNLOCKED_SE, set at the story's end). Until the story engine
+// (round T1STORY) opens the others, a level that isn't open stays closed (its flag only).
+export type StoryUnlock = { kind: "story"; chapter?: number; flag?: string; open: boolean };
 
 export interface CareerLevel {
     level: string;
@@ -686,8 +687,13 @@ function checkCareer(career: Career, file: string): void {
         }
         if (level.unlock.kind === "story") {
             if (career.flow !== "story") bad(`${level.level}: a story unlock in a career whose flow isn't story`);
-            if (!Number.isInteger(level.unlock.chapter) || level.unlock.chapter < 0)
+            const { chapter, flag } = level.unlock;
+            if ((chapter === undefined) === (flag === undefined))
+                bad(`${level.level}: a story unlock has a chapter or a flag`);
+            if (chapter !== undefined && (!Number.isInteger(chapter) || chapter < 0))
                 bad(`${level.level}: the story unlock's chapter isn't a chapter index`);
+            if (flag !== undefined && !NAME.test(flag))
+                bad(`${level.level}: the story unlock's flag isn't a flag name`);
             if (typeof level.unlock.open !== "boolean") bad(`${level.level}: the story unlock has no open`);
         }
         if (level.unlock.kind === "cash") {
