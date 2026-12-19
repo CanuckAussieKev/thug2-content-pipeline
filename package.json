@@ -20,6 +20,7 @@
     "menu_level/make_menu_level.ts",
     "menu_level/negation_audit.ts",
     "menu_level/overlay_names.ts",
+    "menu_level/proxim_cycles.ts",
     "menu_level/scenic_art.ts",
     "menu_level/scenic_capture.ts",
     "menu_level/scenic_spots.ts",

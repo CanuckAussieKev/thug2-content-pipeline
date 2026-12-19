@@ -100,6 +100,7 @@ import * as overlayNames from "./overlay_names.ts"; // (the level files' names a
 import { addPhotoMenu } from "./photo_menu.ts"; // (the pause menu's PHOTO MODE: the game's src/devtools/photo_mode.h)
 import * as portedCareerHud from "./ported_career_hud.ts";
 import * as portedCareers from "./ported_careers.ts"; // (the ported careers: <staging>/careers/*.json)
+import * as proximCycles from "./proxim_cycles.ts"; // (round SCHCRASH: ProximNodes killing each other)
 import * as scenicArt from "./scenic_art.ts"; // (pictures of the levels themselves, filtered, in place of the crops)
 import * as sourceNames from "./source_names.ts";
 import * as thugproNet from "./thugpro_net.ts"; // (THUGPRO's host flags and host scripts: TP-R17)
@@ -1737,6 +1738,12 @@ async function main(): Promise<number> {
         for (const problem of nameProblems) print(`ERROR - overlay names: ${problem}`);
         print(`overlay names: ${nameProblems.length} problem(s)`);
         if (nameProblems.length > 0) return 1;
+        // And the proximity nodes whose scripts switch each other off without end (proxim_cycles.ts - round
+        // SCHCRASH): every converted level of the game and the overlay's - a cycle is a stack overflow as the level
+        // loads; the run fails.
+        const cycles = proximCycles.checkGame(game);
+        for (const line of proximCycles.reportLines(cycles).filter((l) => !l.endsWith("no cycle"))) print(line);
+        if (cycles.some((l) => l.cycles.length)) return 1;
     } finally {
         fs.rmSync(work, { recursive: true, force: true });
     }
