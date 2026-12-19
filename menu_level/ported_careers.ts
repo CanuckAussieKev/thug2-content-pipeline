@@ -154,7 +154,13 @@ export type Unlock =
     | Part
     | CashUnlock
     | { kind: "all"; of: Part[] }
-    | { kind: "none"; reason: string };
+    | { kind: "none"; reason: string }
+    | StoryUnlock;
+// (round THUG1CAREER) a story career's level (flow "story": THUG1's): opened by the story as it reaches the level's
+// first chapter (`chapter`: its index in the story's chapters); `open`: that chapter is open at a new career (THUG1's
+// CHAPTER_STATUS). Until the story engine (round T1STORY) opens the others, a level whose chapter isn't open stays
+// closed (its flag only).
+export type StoryUnlock = { kind: "story"; chapter: number; open: boolean };
 
 export interface CareerLevel {
     level: string;
@@ -228,7 +234,10 @@ export interface Career {
     // The source game's release year when GAME_RELEASE_YEAR doesn't know the game.
     released?: number;
     points: { kind: "goal_points"; per_goal: number } | { kind: "none" };
-    flow?: "career" | "classic";
+    // (round THUG1CAREER) "story": THUG1's chapters and stages (`story`, the converter's data from the source game's own
+    // tables; the story engine - round T1STORY - reads it). Played in the career's mode, as "career".
+    flow?: "career" | "classic" | "story";
+    story?: unknown;
     // (round C3STATS) the career's own skater stats: put on the skater while it runs (THUG2's put aside), saved with
     // its progress; `start` each of THUG2's stats at a new career, `points_available` the stat points to spend then.
     // A career without them plays on THUG2's own stats (THPS4's, for now).
@@ -600,8 +609,10 @@ function checkCareer(career: Career, file: string): void {
     const bad = (why: string): never => exitWith(`${file}: ${why}`);
     if (career.format !== 1) bad(`format ${String(career.format)}, not 1`);
     if (!/^[a-z0-9_]+$/.test(career.id)) bad(`id "${career.id}" isn't [a-z0-9_]+`);
-    if (career.flow !== undefined && career.flow !== "career" && career.flow !== "classic")
-        bad(`flow "${String(career.flow)}" isn't career or classic`);
+    if (career.flow !== undefined && career.flow !== "career" && career.flow !== "classic" && career.flow !== "story")
+        bad(`flow "${String(career.flow)}" isn't career, classic or story`);
+    if (career.flow === "story" && (typeof career.story !== "object" || career.story === null))
+        bad(`flow "story" without a story`);
     if (career.stats !== undefined) {
         const whole = (v: unknown, most: number): boolean =>
             Number.isInteger(v) && (v as number) >= 0 && (v as number) <= most;
@@ -672,6 +683,12 @@ function checkCareer(career: Career, file: string): void {
         if (level.start_goal !== undefined) named.push(level.start_goal);
         for (const name of named) {
             if (!NAME.test(name)) bad(`"${name}" isn't a script name`);
+        }
+        if (level.unlock.kind === "story") {
+            if (career.flow !== "story") bad(`${level.level}: a story unlock in a career whose flow isn't story`);
+            if (!Number.isInteger(level.unlock.chapter) || level.unlock.chapter < 0)
+                bad(`${level.level}: the story unlock's chapter isn't a chapter index`);
+            if (typeof level.unlock.open !== "boolean") bad(`${level.level}: the story unlock has no open`);
         }
         if (level.unlock.kind === "cash") {
             if (career.cash === undefined) bad(`${level.level}: a cash price in a career without cash`);
@@ -1356,6 +1373,8 @@ export function unlockText(unlock: Unlock): string {
     if (unlock.kind === "start") return "unlock=start";
     if (unlock.kind === "none") return "unlock=none";
     if (unlock.kind === "cash") return `unlock=cash cash_price=${unlock.price}`;
+    // (a story level: open from the start when its first chapter is; else closed until the story opens it - its flag)
+    if (unlock.kind === "story") return unlock.open ? "unlock=start" : "unlock=story";
     if (unlock.kind === "all") return `unlock=all parts=[${unlock.of.map((p) => `{${partText(p)}}`).join(" ")}]`;
     return partText(unlock);
 }

@@ -1360,3 +1360,23 @@ test("no HUD shown in a career's front end (round T3SHOP)", () => {
     );
     assert.throws(() => addFrontEndHudGate("script other {\n}\n"));
 });
+
+test("story unlock: a story career's levels open by its chapters (round THUG1CAREER)", () => {
+    assert.equal(unlockText({ kind: "story", chapter: 0, open: true }), "unlock=start");
+    assert.equal(unlockText({ kind: "story", chapter: 3, open: false }), "unlock=story");
+    const story: Career = {
+        ...CAREER,
+        id: "thug1",
+        flow: "story",
+        story: { chapters: [] },
+        levels: [
+            { ...CAREER.levels[0]!, level: "nj", unlock: { kind: "story", chapter: 0, open: true } },
+            { ...CAREER.levels[1]!, level: "ny", unlock: { kind: "story", chapter: 3, open: false } },
+        ],
+    };
+    const global = careersGlobal([story]);
+    // (played in the career's mode, as a career flow; a closed story level waits for its flag)
+    assert.match(global, /flag=ported_career_open_nj unlock=start /);
+    assert.match(global, /flag=ported_career_open_ny unlock=story /);
+    assert.doesNotMatch(global, /portedclassic/);
+});
