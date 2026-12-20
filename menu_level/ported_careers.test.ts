@@ -1500,13 +1500,16 @@ test("story Create-a-Skater (round T1CAS): a story with its game's Create-a-Skat
     // (the career's cas_set decides: its Create-a-Skater, else THUG2's skater select as before)
     assert.ok(skater.indexOf("cas_set {\n        ported_career_story_cas\n        return") > 0);
     assert.ok(skater.indexOf("ported_career_story_cas") < skater.indexOf("launch_select_skater_menu"));
-    assert.match(text, /script ported_career_story_cas \{\n[\s\S]*?load_pro_skater profile=0 skater=0 name=custom\n/);
+    // (its Create-a-Skater in Levels.qb: any level may open it - round T1CUT2, THUG1's CAS room)
+    const levels = addToLevels(LEVELS, [CAREER]);
+    assert.ok(!text.includes("script ported_career_story_cas {"));
+    assert.match(levels, /script ported_career_story_cas \{\n[\s\S]*?load_pro_skater profile=0 skater=0 name=custom\n/);
     // (its create options: EDIT CURRENT the career's CAS, DONE the hook point, the rows not ported yet not focusable)
-    assert.match(text, /text="EDIT CURRENT" id=menu_newfe_story_cas_edit pad_choose_script=ported_career_cas_open\n/);
-    assert.match(text, /text="DONE" id=menu_newfe_story_cas_done pad_choose_script=ported_career_story_cas_done\n/);
-    assert.match(text, /text="DESIGN DECK" id=menu_newfe_story_cas_deck not_focusable\n/);
+    assert.match(levels, /text="EDIT CURRENT" id=menu_newfe_story_cas_edit pad_choose_script=ported_career_cas_open\n/);
+    assert.match(levels, /text="DONE" id=menu_newfe_story_cas_done pad_choose_script=ported_career_story_cas_done\n/);
+    assert.match(levels, /text="DESIGN DECK" id=menu_newfe_story_cas_deck not_focusable\n/);
     assert.match(
-        text,
+        levels,
         /script ported_career_story_cas_done \{\n[\s\S]*?PortedCareer_Save\n[\s\S]*?ported_career_story_play\n\}/,
     );
     // (the CAS's exit comes back to the create options while the story's CAS is open)
@@ -1514,4 +1517,41 @@ test("story Create-a-Skater (round T1CAS): a story with its game's Create-a-Skat
         addToLevels(LEVELS, [CAREER]),
         /script ported_career_cas_close \{\n {4}ported_career_cas_leave\n[\s\S]*?if \(ported_career_story_cas_open = 1\) \{\n {8}ported_career_story_cas_menu\n {8}return\n/,
     );
+});
+
+test("new story (round T1CUT2): its start level, its cinematics by level, its Create-a-Skater going on with the source's script", () => {
+    const story: Career = {
+        ...CAREER,
+        id: "thug1",
+        flow: "story",
+        story: {
+            tables: {},
+            chapters: [
+                { title: "ONE", description: "", level: "nj", level_title: "NJ", num: 1, open: true, stages: [] },
+            ],
+            new_story: {
+                start: "Load_bed",
+                global: "in_cinematic_sequence",
+                after_cas: "show_intro_2",
+                cinematics: [{ load_script: "Load_bed", script: "thug1_new_story_load_cas" }],
+                levels: [{ ...CAREER.levels[0]!, level: "bed", load_script: "Load_bed", goals: [] }],
+            },
+        },
+        levels: [{ ...CAREER.levels[0]!, level: "nj", load_script: "Load_nj" }],
+    };
+    const text = storyEntryText(story);
+    assert.match(
+        text,
+        / new_story=\{start=Load_bed after_cas=show_intro_2 cinematics=\[\{load=Load_bed cinematic=thug1_new_story_load_cas\}\] levels=\[\{level="bed" load_script=Load_bed /,
+    );
+    const front = addToFrontEnd(FRONT_END, [story]);
+    // (a new story begins in its start level with the sequence's global set; without one, as before)
+    assert.match(front, /if ChecksumEquals a=<career> b=thug1 \{\n {8}change in_cinematic_sequence=1\n {4}\}/);
+    assert.match(front, /script ported_career_new_story \{[\s\S]*?ported_career_play level=\(<new_story>\.start\)\n\}/);
+    assert.match(front, /new_story \{\n {12}ported_career_new_story career=<career>\n {12}return/);
+    assert.match(
+        addToLevels(LEVELS, [CAREER]),
+        /script ported_career_story_cas_done \{[\s\S]*?<after_cas>\n[\s\S]*?ported_career_story_play\n\}/,
+    );
+    assert.ok(!addToFrontEnd(FRONT_END, [CAREER]).includes("change in_cinematic_sequence"));
 });

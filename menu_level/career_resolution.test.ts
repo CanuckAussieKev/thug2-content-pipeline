@@ -1,11 +1,15 @@
 // NOT ORIGINAL - (round LUGE) career_resolution.ts's rule on made-up definitions (no game data).
 
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { test } from "node:test";
 import { checksum, Name, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import { Tok } from "thug2-level-converter-core/level_port/script_port.ts";
 import {
     type CareerCode,
+    careerEntries,
     casLayer,
     checkEnums,
     emptyDefinitions,
@@ -249,4 +253,34 @@ test("(round SRCDEFS2) the engine's list loads: hook_script's names among it, ev
     for (const e of list) assert.ok(e.sites.length > 0);
     const horse = list.find((e) => e.name === "goal_horse_next_spot");
     assert.ok(horse?.hook);
+});
+
+test("a career's story data names entry points of its levels: the new story's start, cinematics and after_cas", () => {
+    const staging = fs.mkdtempSync(path.join(os.tmpdir(), "entries-"));
+    try {
+        fs.mkdirSync(path.join(staging, "careers"));
+        fs.writeFileSync(
+            path.join(staging, "careers", "x.json"),
+            JSON.stringify({
+                levels: [{ level: "NJ", load_script: "Load_nj", goals_script: "nj_goals" }],
+                story: {
+                    new_story: {
+                        start: "Load_bed",
+                        after_cas: "show_intro_2",
+                        cinematics: [
+                            { load_script: "Load_bed", script: "bed_cinematic" },
+                            { load_script: "Load_nj", script: "nj_cinematic" },
+                        ],
+                        levels: [{ level: "bed", load_script: "Load_bed", goals_script: "bed_goals" }],
+                    },
+                },
+            }),
+        );
+        const entries = careerEntries(staging, "x");
+        const names = (level: string): number[] => (entries.get(level) ?? []).sort();
+        assert.deepEqual(names("bed"), ["bed_goals", "Load_bed", "bed_cinematic", "show_intro_2"].map(checksum).sort());
+        assert.deepEqual(names("nj"), ["nj_goals", "Load_nj", "nj_cinematic"].map(checksum).sort());
+    } finally {
+        fs.rmSync(staging, { recursive: true, force: true });
+    }
 });

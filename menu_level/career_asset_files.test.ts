@@ -5,8 +5,9 @@
 // Neversoft heads under other names than its files'), which the engine's texture swap leaves as it was.
 
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
 import { test } from "node:test";
-import { auditFiles, namedFile } from "./career_asset_files.ts";
+import { auditFiles, namedFile, SOURCE_HAS, SOURCE_INSTALLS } from "./career_asset_files.ts";
 import { convertedCareers } from "./career_resolution.ts";
 
 test("namedFile: a texture's and a model's file as the game holds them; other strings name none", () => {
@@ -39,4 +40,22 @@ test("every file a ported career's installed globals name is in the game", { ski
             .map((m) => `${id} ${m.set} ${m.global}: ${m.value}`),
     );
     assert.deepEqual(missing, []);
+});
+
+const THUG1 = SOURCE_INSTALLS["thug1"] as string;
+const noThug1 = !fs.existsSync(THUG1) && `needs THUG1 installed (${THUG1})`;
+
+test("a set's model its source game lacks too is the source's gap, listed apart from the port's losses", {
+    skip: noThug1,
+}, () => {
+    assert.equal(SOURCE_HAS["thug1"]?.(THUG1, "ped_male/ped_testing.skin"), false); // (only a loose, older-format file)
+    assert.equal(SOURCE_HAS["thug1"]?.(THUG1, "ped_male/head_blk_01.skin"), true);
+    if (skip) return;
+    const report = auditFiles(GAME)["thug1"];
+    if (report === undefined) return;
+    assert.ok(report.sourceGaps.every((m) => m.file.startsWith("models/thug1_cas/")));
+    assert.deepEqual(
+        report.missing.filter((m) => m.file.startsWith("models/thug1_cas/")),
+        [],
+    );
 });
