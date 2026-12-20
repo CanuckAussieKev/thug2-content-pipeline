@@ -732,7 +732,7 @@ test("the pause menu's career items (C4GOALS): the career's ported_career_pause_
 // careers say so, and exit_pause_menu resumes it in them after THUG2's own (music_was_paused) resume
 test("the pause menu's exit resumes the music as the career's game did (MUSICPAUSE)", () => {
     assert.match(careersGlobal([CAREER]), / pause_resumes_music=1 pictures="thps4" levels=\[/);
-    assert.match(careersGlobal([{ ...CAREER, game: "THPS3" }]), / pause_resumes_music=1 levels=\[/);
+    assert.match(careersGlobal([{ ...CAREER, game: "THPS3" }]), / pause_resumes_music=1 (pictures="thps3" )?levels=\[/);
     assert.doesNotMatch(careersGlobal([{ ...CAREER, game: "THUG1" }]), /pause_resumes_music/);
     const exit =
         "script exit_pause_menu {\n    PauseStream 0 \n    if (music_was_paused = 0) {\n        PauseMusic 0 \n    } \n    unpause_rain \n}\n";

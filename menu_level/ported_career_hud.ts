@@ -37,43 +37,89 @@ export function writeCashPanel(overlay: string, thps4Install: string | undefined
     return [CASH_PANEL_NAME];
 }
 
-// (round GOALTRICKS 2) A career's own screen pictures: the folder of the source game's install its sprites' pictures
-// are read from, by name - facts of each game. THPS4's screens name their pictures (`texture=goal_right`, the pro
-// challenge's `pro_<last name>`) and ask for them with AddTextureToVram, a stub on its PC, where every picture under
-// data\images\PanelSprites (its subfolders too) is found by its name; the ported career's scripts load them with the
-// engine's PortedCareer_LoadTexture (the converter's thps4_pictures.ts) from images\<the career's `pictures` folder>.
+// (round GOALTRICKS 2, round CAREERSPRITES) A career's own screen pictures: the source game's picture files, by name -
+// facts of each game. Its screens name their pictures (`texture=goal_right`, THPS4's pro challenge's `pro_<last name>`)
+// and the game finds each by its name wherever it keeps them (THPS4 asks for them with AddTextureToVram, a stub on its
+// PC: every picture under data\images, its subfolders too, is found by name). The ported career's screens
+// are drawn from images\<the career's `pictures` folder> first - the source game's own picture of the name -, THUG2's
+// only where the game has none (the engine's ported_career.cpp; THPS4's AddTextureToVram is the converter's thps4_pictures.ts).
 // Every picture of the folder is written (whatever a script names at run time, e.g. pro_<name>, is there).
-export const GAME_PICTURES: Readonly<Record<string, readonly string[]>> = {
-    THPS4: ["data", "images", "PanelSprites"],
+//   - THPS4: data\images\**\<name>img.dat (8-bit with a 16 / 256 colour palette, or 32-bit; the texture's
+//     sizes as powers of two - nativeCashPanel);
+//   - THUG1: data\images\**\<name>.img (the same layout, the sizes themselves; +4 holds something else than THUG2's 8);
+//   - THPS3: data\images\**\<name>.png (its HUD's pictures, the GameSpy menu's; the career's HUD takes its own, thps3Name).
+export interface PictureSource {
+    parts: readonly string[]; // the folder under the install
+    pattern: RegExp; // a picture file; group 1 its name
+}
+export const GAME_PICTURES: Readonly<Record<string, PictureSource>> = {
+    THPS4: { parts: ["data", "images"], pattern: /^(.*)img\.dat$/i },
+    THUG1: { parts: ["data", "images"], pattern: /^(.*)\.img$/i },
+    THPS3: { parts: ["data", "images"], pattern: /^(.*)\.png$/i },
 };
 // The overlay's folder under images\ for a game's pictures, or undefined when the game has none.
 export function picturesFolder(game: string): string | undefined {
     return GAME_PICTURES[game.toUpperCase()] === undefined ? undefined : game.toLowerCase();
 }
 
-// THPS4's picture files (<name>img.dat) under a folder and its subfolders: [name, file], sorted by name.
-export function pictureFiles(folder: string): [string, string][] {
-    const out: [string, string][] = [];
-    for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
-        const file = path.join(folder, entry.name);
-        if (entry.isDirectory()) out.push(...pictureFiles(file));
-        else if (/img\.dat$/i.test(entry.name)) out.push([entry.name.slice(0, -"img.dat".length), file]);
+export interface SourcePicture {
+    name: string;
+    file: string;
+}
+// A game's picture files (under a folder and its subfolders; the first of a name wins; loadscrn_* pictures, the loading
+// screens, are the level select's), sorted by name.
+export function sourcePictureFiles(game: string, install: string): SourcePicture[] {
+    const source = GAME_PICTURES[game.toUpperCase()];
+    if (source === undefined) return [];
+    const root = findCaseless(install, ...source.parts);
+    if (root === null) return [];
+    const seen = new Set<string>();
+    const out: SourcePicture[] = [];
+    const walk = (folder: string): void => {
+        for (const entry of fs
+            .readdirSync(folder, { withFileTypes: true })
+            .sort((a, b) => (a.name < b.name ? -1 : 1))) {
+            const file = path.join(folder, entry.name);
+            if (entry.isDirectory()) {
+                walk(file);
+                continue;
+            }
+            const name = source.pattern.exec(entry.name)?.[1];
+            if (name === undefined || name === "" || /^loadscrn/i.test(name) || seen.has(name.toLowerCase())) continue;
+            seen.add(name.toLowerCase());
+            out.push({ name, file });
+        }
+    };
+    walk(root);
+    return out.sort((a, b) => (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1));
+}
+
+// A source picture file as THUG2's .img.xbx.
+export function nativeSourcePicture(game: string, data: Buffer): Buffer {
+    switch (game.toUpperCase()) {
+        case "THPS4":
+            return nativeCashPanel(data);
+        case "THPS3":
+            return writeImg32(readPngBgra(data));
+        default: {
+            const out = Buffer.from(data);
+            out.writeUInt32LE(8, 4);
+            out.writeUInt32LE(0, 20);
+            return out;
+        }
     }
-    return out.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 }
 
 // Writes a game's pictures into the overlay's images\<folder> when its install is there; the number written.
 export function writeCareerPictures(overlay: string, game: string, install: string | undefined): number {
     const folder = picturesFolder(game);
-    const parts = GAME_PICTURES[game.toUpperCase()];
-    if (folder === undefined || parts === undefined || install === undefined) return 0;
-    const source = findCaseless(install, ...parts);
-    if (source === null) return 0;
+    if (folder === undefined || install === undefined) return 0;
+    const files = sourcePictureFiles(game, install);
+    if (files.length === 0) return 0;
     const out = path.join(overlay, "images", folder);
     fs.mkdirSync(out, { recursive: true });
-    const files = pictureFiles(source);
-    for (const [name, file] of files) {
-        fs.writeFileSync(path.join(out, `${name}.img.xbx`), nativeCashPanel(fs.readFileSync(file)));
+    for (const { name, file } of files) {
+        fs.writeFileSync(path.join(out, `${name}.img.xbx`), nativeSourcePicture(game, fs.readFileSync(file)));
     }
     return files.length;
 }

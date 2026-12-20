@@ -12,6 +12,7 @@ import {
     MESSAGE_FONT_PREFIX,
     nativeCashPanel,
     nativeFont,
+    nativeSourcePicture,
     picturesFolder,
     readPngBgra,
     SHARP_PAGE_MARK,
@@ -43,7 +44,7 @@ test("nativeCashPanel: the sizes of the texture written out, the palette and tex
     assert.equal(native.length, dat.length);
 });
 
-test("writeCareerPictures: every THPS4 PanelSprites picture, subfolders too, as images\\thps4\\<name>.img.xbx", () => {
+test("writeCareerPictures: every THPS4 picture of its images folder, subfolders too, as images\\thps4\\<name>.img.xbx", () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "pictures-"));
     try {
         const install = path.join(root, "THPS4");
@@ -65,7 +66,8 @@ test("writeCareerPictures: every THPS4 PanelSprites picture, subfolders too, as 
         ]);
         const written = fs.readFileSync(path.join(overlay, "images", "thps4", "pro_thomas.img.xbx"));
         assert.equal(written.readUInt32LE(8), 4);
-        assert.equal(writeCareerPictures(overlay, "THUG1", install), 0);
+        assert.equal(writeCareerPictures(overlay, "THUG1", install), 0); // (no THUG1 pictures in this install)
+        assert.equal(writeCareerPictures(overlay, "THAW", install), 0);
         assert.equal(writeCareerPictures(overlay, "THPS4", undefined), 0);
     } finally {
         fs.rmSync(root, { recursive: true, force: true });
@@ -75,7 +77,9 @@ test("writeCareerPictures: every THPS4 PanelSprites picture, subfolders too, as 
 test("picturesFolder: a folder for the games whose pictures the careers bring", () => {
     assert.equal(picturesFolder("THPS4"), "thps4");
     assert.equal(picturesFolder("thps4"), "thps4");
-    assert.equal(picturesFolder("THUG1"), undefined);
+    assert.equal(picturesFolder("THUG1"), "thug1");
+    assert.equal(picturesFolder("THPS3"), "thps3");
+    assert.equal(picturesFolder("THAW"), undefined);
 });
 
 // A font of THPS3 / THPS4's form (readSourceFont): glyphs packed edge to edge in one row of a 16-wide page, each glyph
@@ -285,4 +289,21 @@ test("THPS3's message fonts: every font of its Data\\Fonts into the overlay unde
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }
+});
+
+test("nativeSourcePicture: THUG1's picture keeps its sizes and takes THUG2's +4; THPS4's sizes are powers of two", () => {
+    const img = Buffer.alloc(32 + 64 + 16);
+    img.writeUInt32LE(2, 0);
+    img.writeUInt32LE(0xbd0000, 4);
+    img.writeUInt32LE(16, 8);
+    img.writeUInt32LE(1, 12);
+    img.writeUInt32LE(0x13, 16);
+    img.writeUInt32LE(64, 28);
+    const t1 = nativeSourcePicture("THUG1", img);
+    assert.equal(t1.readUInt32LE(4), 8);
+    assert.equal(t1.readUInt32LE(8), 16);
+    assert.equal(t1.readUInt32LE(12), 1);
+    assert.equal(t1.subarray(32).equals(img.subarray(32)), true);
+    const t4 = nativeSourcePicture("THPS4", Buffer.from(img));
+    assert.equal(t4.readUInt32LE(8), 1 << 16);
 });

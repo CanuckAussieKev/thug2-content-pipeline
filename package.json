@@ -11,6 +11,7 @@
     "editor_import/import_levels.ts",
     "menu_level/art_picks.ts",
     "menu_level/career_asset_files.ts",
+    "menu_level/career_pictures.ts",
     "menu_level/career_resolution.ts",
     "menu_level/font_preview.ts",
     "menu_level/frontend_art.ts",
