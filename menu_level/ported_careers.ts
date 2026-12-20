@@ -481,8 +481,7 @@ export const STAT_NAMES = [
 ] as const;
 const STAT_MAX = 10;
 // A name as a NeverScript key: one of its keywords (the switch stat) in backquotes.
-// (names NeverScript reads as its own words: written quoted - `switch`, `script`)
-const nsKey = (name: string): string => (name === "switch" || name === "script" ? `\`${name}\`` : name);
+const nsKey = (name: string): string => (name === "switch" ? "`switch`" : name);
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const DATA_PATH = /^[A-Za-z0-9_\\]+\.qb$/;
@@ -1671,7 +1670,7 @@ export function storyEntryText(career: Career): string {
         start === undefined
             ? ""
             : ` new_story={start=${start.start}${start.after_cas === undefined ? "" : ` after_cas=${start.after_cas}`} ` +
-              `cinematics=[${start.cinematics.map((c) => `{load=${c.load_script} ${nsKey("script")}=${c.script}}`).join(" ")}] ` +
+              `cinematics=[${start.cinematics.map((c) => `{load=${c.load_script} cinematic=${c.script}}`).join(" ")}] ` +
               `levels=[${start.levels.map((l) => levelEntryText(career, l)).join(" ")}]}`;
     let text = ` story={tables={${tables}} chapters=[${chapters}]${menu}${newStory}}`;
     if (career.difficulty !== undefined) {
@@ -1996,6 +1995,8 @@ export function careersGlobal(careers: readonly Career[]): string {
     lines.push("]");
     // (the level's start goal while its level is up: activated again by classic's retry - ported_career_retry)
     lines.push("ported_career_level_start_goal = none");
+    // (round T1CUT2: the new story's cinematic of the level being loaded - ported_career_new_story_level)
+    lines.push("ported_career_new_story_next = none");
     lines.push("ported_career_level_competition = 0");
     lines.push("ported_career_comp_ending = 0");
     // (round COMPS: a competition's own intro due - the level loaded since it last ran - and its standings' step,
@@ -2196,8 +2197,10 @@ script ported_career_story_level_loaded {
         PortedCareer_RunLastStageScript
     }
 }
-// (round T1CUT2) A level of the new story's sequence loaded: its cinematic (THUG1's StandardGameFlow branch - it tests
-// the sequence's global itself) once the skater is in it.
+// (round T1CUT2) A level of the new story's sequence loading: its cinematic (THUG1's StandardGameFlow branch - it tests
+// the sequence's global itself) runs where THUG1's ran it, in the game flow once the level is loaded: THUG2's
+// StandardGameFlowBody spawns next_level_script there (a cutscene played during the load had its scripts unloaded with
+// the load's end and stayed black).
 script ported_career_new_story_level {
     ported_career_active_index
     if ! GotParam index {
@@ -2218,22 +2221,18 @@ script ported_career_new_story_level {
     i = 0
     while {
         if ((<cinematics> [<i>].load) = <level>) {
-            SpawnScript ported_career_new_story_cinematic params={script=(<cinematics> [<i>].script)}
+            change ported_career_new_story_next=(<cinematics> [<i>].cinematic)
+            change next_level_script=ported_career_new_story_cinematic
         }
         i = (<i> + 1)
     } repeat <num_cinematics>
 }
 script ported_career_new_story_cinematic {
-    while {
-        if SkaterExists skater=0 {
-            break
-        }
-        wait 1 gameframe
-    } repeat
-    wait 1 gameframe
-    if ScriptExists <script> {
+    cinematic = (ported_career_new_story_next)
+    change ported_career_new_story_next=none
+    if ScriptExists <cinematic> {
         printf "ported career story: the new story's cinematic"
-        <script>
+        <cinematic>
     }
 }
 script ported_career_story_play {
@@ -3995,6 +3994,9 @@ export function addToLevels(text: string, careers: readonly Career[]): string {
             sets +
             careerSoundsScript(careers) +
             LEVEL_SCRIPTS +
+            // (round T1CUT2: the story's Create-a-Skater in any level - THUG1's new story opens it in its CAS room, from
+            // Intro_01's exitScript; the front end's scripts aren't loaded there)
+            STORY_CAS_SCRIPTS +
             shopGlobalScripts(careers) +
             careersHudScripts(careers),
     );
@@ -4814,8 +4816,7 @@ script ported_career_story_cas_done {
 // set by the career's flags, the level GoalManager_SetDifficultyLevel keeps by the game mode. The focus starts on the
 // row of the goal manager's default level (1 - GoalManager_GetDifficultyLevel's without one set). The new front end draws
 // the menu (newfe_ported_difficulty_vmenu) with each row's description.
-const STORY_START_SCRIPTS =
-    String.raw`script newfe_ported_career_story_start {
+const STORY_START_SCRIPTS = String.raw`script newfe_ported_career_story_start {
     if (<saved> = 1) {
         ported_career_story_play
         return
@@ -4904,7 +4905,7 @@ script newfe_ported_career_story_skater {
     change ported_career_menu_story=1
     launch_select_skater_menu
 }
-` + STORY_CAS_SCRIPTS;
+`;
 
 const CAREER_START_SCRIPTS = String.raw`script newfe_ported_career_start_menu {
     ported_career_index career=<career>

@@ -61,6 +61,7 @@ export function standInsOnRig(data: Buffer, cut: string, retarget: Retarget): St
     let worst = 0;
     let worstAt = "";
     let sum = 0;
+    let measured = 0; // (clips with a bone to measure)
     let moved = 0;
     const out = objects.map((o) => {
         if (!cuts.isStandIn(o) || o.skeleton === 0) return o;
@@ -78,7 +79,10 @@ export function standInsOnRig(data: Buffer, cut: string, retarget: Retarget): St
                 const clip = readClip(anim.data, NO_TABLES, `${cut} ${hex8(o.anim)}`);
                 const on = retarget.clip(clip);
                 const e = retarget.poseError(clip, on);
-                sum += e.mean;
+                if (Number.isFinite(e.mean)) {
+                    sum += e.mean;
+                    measured++;
+                }
                 if (e.worst > worst) {
                     worst = e.worst;
                     worstAt = `${cut} bone ${hex8(retarget.target.ids[e.bone] ?? 0)}`;
@@ -95,7 +99,7 @@ export function standInsOnRig(data: Buffer, cut: string, retarget: Retarget): St
             return anim === undefined ? e : { ...e, data: anim };
         }),
     );
-    return { bundle, standIns: moved, clips: done.size, worst, worstAt, mean: done.size ? sum / done.size : 0, report };
+    return { bundle, standIns: moved, clips: done.size, worst, worstAt, mean: measured ? sum / measured : 0, report };
 }
 
 // Every cutscene a staging brings (<staging>\cutscenes, installed into the overlay's cutscenes folder by core's
