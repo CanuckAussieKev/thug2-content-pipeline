@@ -159,7 +159,7 @@
     },
     {
         "set": "create_a_skater",
-        "reason": "the Create-a-Skater layer (career_resolution.ts casLayer: what the source's master_editable_list / master_scaling_list / master_skater_list reach - the part lists, their options, the pros' appearances, the body shapes, the roster): its models and textures are the source game's own files, which only a career's Create-a-Skater set converts (career_cas.ts) and installs whole. A career with a set of its own (THPS3, THPS4) runs its set; a career without one (THUG1's, until its Create-a-Skater is ported - round T1SKATER) keeps THUG2's whole layer: its game's part lists alone name files the game hasn't (THUG1's deck_graphic: textures/boards/PR_AL_deck01...; THPS4's ped_m_head: models/ped_m/head01.skin)",
+        "reason": "the Create-a-Skater layer (career_resolution.ts casLayer: what the source's master_editable_list / master_scaling_list / master_skater_list reach - the part lists, their options, the pros' appearances, the body shapes, the roster): its models and textures are the source game's own files, which only a career's Create-a-Skater set converts (career_cas.ts) and installs whole. A career with a set of its own (THPS3, THPS4, THUG1 - round T1CAS) runs its set; a career without one keeps THUG2's whole layer: its game's part lists alone name files the game hasn't (THUG1's deck_graphic: textures/boards/PR_AL_deck01...; THPS4's ped_m_head: models/ped_m/head01.skin)",
         "engine": "src/engine/gfx/model_builder.cpp ModelAssembler (the part options' mesh / replace / with: RenderModel::swap_texture); src/game/commands/game_util_cfuncs.cpp kMasterSkaterList; src/game/rider/rider.cpp"
     },
     {
