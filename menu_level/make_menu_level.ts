@@ -1277,6 +1277,8 @@ async function main(): Promise<number> {
             print(
                 `Converted levels (THPS4 / THUG1): ${ported.levels.length} added to the level select; copied ${installed.join(", ")}`,
             );
+            // (round T1CUT2) the careers' cutscenes' stand-ins on the career skater's rig (career_cutscenes.ts)
+            for (const line of portedCareers.writeCareerCutscenes(careers, out)) print(line);
         }
         write(levelsWithShop, "scripts/game/Levels.qb");
         const overlayGameModes = (text: string): string => portedCareers.addToGameModes(text, careers);

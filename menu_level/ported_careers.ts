@@ -20,6 +20,7 @@ import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import { exitWith } from "thug2-level-converter-core/lib/cli.ts";
 import * as thps3Messages from "thug2-thps3-level-converter/thps3_levels/thps3_career_scripts.ts";
+import type { Retarget } from "../retarget/retarget.ts";
 import {
     type BuiltAnims,
     buildAnims,
@@ -31,6 +32,7 @@ import {
 import { buildCasSet, CAS_RIGS, type CasSet, type Decompile, thug2MenuScripts, writeCasFiles } from "./career_cas.ts";
 import { buildThps3CasSet } from "./career_cas_thps3.ts";
 import { type CareerCheats, CHEAT_SCRIPTS, careerCheats, unlockGlobalsText } from "./career_cheats.ts";
+import * as careerCutscenes from "./career_cutscenes.ts";
 import * as careerDefinitions from "./career_definitions.ts";
 import {
     addCasExitHook,
@@ -479,7 +481,8 @@ export const STAT_NAMES = [
 ] as const;
 const STAT_MAX = 10;
 // A name as a NeverScript key: one of its keywords (the switch stat) in backquotes.
-const nsKey = (name: string): string => (name === "switch" ? "`switch`" : name);
+// (names NeverScript reads as its own words: written quoted - `switch`, `script`)
+const nsKey = (name: string): string => (name === "switch" || name === "script" ? `\`${name}\`` : name);
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const DATA_PATH = /^[A-Za-z0-9_\\]+\.qb$/;
@@ -1244,7 +1247,31 @@ function addCasOf(
               );
     if (tricks !== undefined && set.owned?.length) tricks.ns = set.owned[0]!;
     careerCas.set(career, set);
+    if ("retarget" in skin) careerRig.set(career, skin.retarget);
     report.push(`career ${career.id}: its Create-a-Skater - ${set.report.join("; ")}`);
+    return report;
+}
+
+// (round T1CUT2) the rig a career's skater parts were re-skinned by (addCasOf), for its cutscenes' stand-ins
+const careerRig = new WeakMap<Career, Retarget>();
+
+// (round T1CUT2) The careers' cutscenes (their staging's cutscenes folder, installed by core's installFiles) with their
+// stand-ins on the career skater's rig (career_cutscenes.ts) - after the install. Returns report lines.
+export function writeCareerCutscenes(careers: readonly Career[], overlay: string): string[] {
+    const report: string[] = [];
+    for (const career of careers) {
+        const rig = careerRig.get(career);
+        const folder = careerFolder.get(career);
+        if (rig === undefined || folder === undefined) continue;
+        report.push(
+            ...careerCutscenes.writeStandIns(
+                path.join(path.dirname(folder), "cutscenes"),
+                overlay,
+                rig,
+                `career ${career.id}`,
+            ),
+        );
+    }
     return report;
 }
 
@@ -1511,6 +1538,19 @@ export interface StoryData {
     tables: Record<string, string>;
     // (the source game's chapter menu - its pause menu's VIEW GOALS - and the global of the chapter it shows)
     menu?: { script: string; chapter: string };
+    // (round T1CUT2) the new story's start (the converter's, from THUG1's scripts - its thug1_new_story.ts): a new story
+    // begins with the sequence's global set (`global`: THUG1's story_options_change_level) in its start level (`start`,
+    // a load script; `levels`: its career entry - a level of no goals, outside the career's level list); each level of
+    // the sequence runs its script once loaded (`cinematics`: THUG1's StandardGameFlow branches); the career's
+    // Create-a-Skater's DONE goes on with `after_cas` (THUG1's show_intro_2)
+    new_story?: NewStoryData;
+}
+export interface NewStoryData {
+    start: string;
+    global: string;
+    cinematics: { load_script: string; script: string }[];
+    after_cas?: string;
+    levels: CareerLevel[];
 }
 export interface DifficultyData {
     rows: { text: string; dif: number; description: string }[];
@@ -1531,6 +1571,19 @@ function checkStory(career: Career, bad: (why: string) => never): void {
     if (typeof story.tables !== "object" || story.tables === null) bad("the story has no tables");
     if (story.menu !== undefined && (!STORY_NAME.test(story.menu.script) || !STORY_NAME.test(story.menu.chapter)))
         bad("the story's menu isn't a script and a global");
+    const start = story.new_story;
+    if (start !== undefined) {
+        const names = [
+            start.start,
+            start.global,
+            ...(start.after_cas === undefined ? [] : [start.after_cas]),
+            ...start.cinematics.flatMap((c) => [c.load_script, c.script]),
+        ];
+        if (!names.every((n) => typeof n === "string" && STORY_NAME.test(n)))
+            bad("the new story's start, global, scripts or levels aren't names");
+        if (!Array.isArray(start.levels) || !start.levels.some((l) => l.load_script === start.start))
+            bad("the new story's start level has no career entry");
+    }
     for (const t of STORY_ENGINE_TABLES)
         if (typeof story.tables[t] !== "string" || !STORY_NAME.test(story.tables[t]!))
             bad(`the story's table ${t} is missing`);
@@ -1557,6 +1610,28 @@ function checkStory(career: Career, bad: (why: string) => never): void {
                 bad("a difficulty row without text, dif or description");
         for (const f of d.too_easy_flags) if (!STORY_NAME.test(f)) bad(`difficulty flag ${f} isn't a name`);
     }
+}
+
+// A career level's entry in ported_careers (its levels, its new story's start level).
+export function levelEntryText(career: Career, level: CareerLevel): string {
+    const extra = [
+        level.career_qb !== undefined ? ` career_qb=${quoted(level.career_qb)}` : "",
+        level.career_nodes !== undefined ? ` career_nodes=${level.career_nodes}` : "",
+        level.start_goal !== undefined ? ` start_goal=${level.start_goal}` : "",
+        level.competition ? " competition=1" : "",
+        levelScreenText(level),
+        levelTvText(careerLevelTv.get(career)?.get(level.level), careerLevelModels.has(career)),
+    ].join("");
+    return (
+        `{level=${quoted(level.level)} load_script=${level.load_script} title=${quoted(level.title)} ` +
+        `goals_script=${level.goals_script} flag=ported_career_open_${level.level.toLowerCase()} ` +
+        // (round T3COMP: a career whose unlock script announces its levels - the flag of one opened, not yet announced:
+        // ported_career_open_by_goals / ported_career_show_unlocks)
+        (career.unlock_script === undefined
+            ? ""
+            : `announce_flag=ported_career_announce_${level.level.toLowerCase()} `) +
+        `${unlockText(level.unlock)} goals=[${level.goals.join(" ")}]${extra}}`
+    );
 }
 
 // story={tables={CHAPTER_GOALS=<global> ..} chapters=[{load=<load script>|none open=0|1 title=".." description=".."
@@ -1591,7 +1666,14 @@ export function storyEntryText(career: Career): string {
         .join(" ");
     // (`create`, not `script`: a word of the script language)
     const menu = story.menu === undefined ? "" : ` menu={create=${story.menu.script} chapter=${story.menu.chapter}}`;
-    let text = ` story={tables={${tables}} chapters=[${chapters}]${menu}}`;
+    const start = story.new_story;
+    const newStory =
+        start === undefined
+            ? ""
+            : ` new_story={start=${start.start}${start.after_cas === undefined ? "" : ` after_cas=${start.after_cas}`} ` +
+              `cinematics=[${start.cinematics.map((c) => `{load=${c.load_script} ${nsKey("script")}=${c.script}}`).join(" ")}] ` +
+              `levels=[${start.levels.map((l) => levelEntryText(career, l)).join(" ")}]}`;
+    let text = ` story={tables={${tables}} chapters=[${chapters}]${menu}${newStory}}`;
     if (career.difficulty !== undefined) {
         const d = career.difficulty as DifficultyData;
         text += ` difficulty={rows=[${d.rows
@@ -1906,26 +1988,7 @@ export function careersGlobal(careers: readonly Career[]): string {
         lines.push(
             `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${unlockScript}${music}${tiers}${perSkater}${cheats}${moves}${pauseMusic}${pictures}${tricks}${cas}${ownDefs}${menu}${practice}${frontEndLayerText}${skaterProfile}${saveImport}${casFiles}${hud}${rules}${storyEntryText(career)} levels=[`,
         );
-        for (const level of career.levels) {
-            const extra = [
-                level.career_qb !== undefined ? ` career_qb=${quoted(level.career_qb)}` : "",
-                level.career_nodes !== undefined ? ` career_nodes=${level.career_nodes}` : "",
-                level.start_goal !== undefined ? ` start_goal=${level.start_goal}` : "",
-                level.competition ? " competition=1" : "",
-                levelScreenText(level),
-                levelTvText(careerLevelTv.get(career)?.get(level.level), careerLevelModels.has(career)),
-            ].join("");
-            lines.push(
-                `        {level=${quoted(level.level)} load_script=${level.load_script} title=${quoted(level.title)} ` +
-                    `goals_script=${level.goals_script} flag=ported_career_open_${level.level.toLowerCase()} ` +
-                    // (round T3COMP: a career whose unlock script announces its levels - the flag of one opened, not
-                    // yet announced: ported_career_open_by_goals / ported_career_show_unlocks)
-                    (career.unlock_script === undefined
-                        ? ""
-                        : `announce_flag=ported_career_announce_${level.level.toLowerCase()} `) +
-                    `${unlockText(level.unlock)} goals=[${level.goals.join(" ")}]${extra}}`,
-            );
-        }
+        for (const level of career.levels) lines.push(`        ${levelEntryText(career, level)}`);
         lines.push(
             `    ]${pauseLists}${resetGoals}${skaterVoice}${movies}${skin}${levelModelsText(career)}${shopText(career.shop)}}`,
         );
@@ -2067,6 +2130,23 @@ script ported_career_level {
                 }
                 l = (<l> + 1)
             } repeat <num_levels>
+            // (round T1CUT2: its new story's start level - outside its level list)
+            if StructureContains structure=(ported_careers [<c>]) story {
+                story = (ported_careers [<c>].story)
+                if StructureContains structure=<story> new_story {
+                    new_story = (<story>.new_story)
+                    levels = (<new_story>.levels)
+                    GetArraySize <levels>
+                    num_levels = <array_size>
+                    l = 0
+                    while {
+                        if ((<levels> [<l>].load_script) = <load_script>) {
+                            return career=<c> level_info=(<levels> [<l>])
+                        }
+                        l = (<l> + 1)
+                    } repeat <num_levels>
+                }
+            }
         }
         c = (<c> + 1)
     } repeat <num_careers>
@@ -2106,6 +2186,7 @@ script ported_career_story_level_loaded {
     if ! GameModeEquals is_ported_career {
         return
     }
+    ported_career_new_story_level
     if ! PortedCareer_StoryLevel own {
         return
     }
@@ -2113,6 +2194,46 @@ script ported_career_story_level_loaded {
     GetCurrentLevel
     if (<level> = <chapter_level>) {
         PortedCareer_RunLastStageScript
+    }
+}
+// (round T1CUT2) A level of the new story's sequence loaded: its cinematic (THUG1's StandardGameFlow branch - it tests
+// the sequence's global itself) once the skater is in it.
+script ported_career_new_story_level {
+    ported_career_active_index
+    if ! GotParam index {
+        return
+    }
+    if ! StructureContains structure=(ported_careers [<index>]) story {
+        return
+    }
+    story = (ported_careers [<index>].story)
+    if ! StructureContains structure=<story> new_story {
+        return
+    }
+    new_story = (<story>.new_story)
+    cinematics = (<new_story>.cinematics)
+    GetCurrentLevel
+    GetArraySize <cinematics>
+    num_cinematics = <array_size>
+    i = 0
+    while {
+        if ((<cinematics> [<i>].load) = <level>) {
+            SpawnScript ported_career_new_story_cinematic params={script=(<cinematics> [<i>].script)}
+        }
+        i = (<i> + 1)
+    } repeat <num_cinematics>
+}
+script ported_career_new_story_cinematic {
+    while {
+        if SkaterExists skater=0 {
+            break
+        }
+        wait 1 gameframe
+    } repeat
+    wait 1 gameframe
+    if ScriptExists <script> {
+        printf "ported career story: the new story's cinematic"
+        <script>
     }
 }
 script ported_career_story_play {
@@ -4667,6 +4788,22 @@ script ported_career_story_cas_done {
     }
     PortedCareer_Save
     printf "ported career story: its skater made"
+    // (round T1CUT2: a new story's sequence goes on after its Create-a-Skater - THUG1's show_intro_2)
+    ported_career_active_index
+    if GotParam index {
+        if StructureContains structure=(ported_careers [<index>]) story {
+            story = (ported_careers [<index>].story)
+            if StructureContains structure=<story> new_story {
+                if StructureContains structure=(<story>.new_story) after_cas {
+                    after_cas = ((<story>.new_story).after_cas)
+                    if ScriptExists <after_cas> {
+                        <after_cas>
+                        return
+                    }
+                }
+            }
+        }
+    }
     ported_career_story_play
 }
 `;
@@ -4752,6 +4889,14 @@ script newfe_ported_career_story_skater {
     change ported_career_menu_focus=none
     // (round T1CAS: a story whose game's Create-a-Skater is the career's - THUG1's - makes its skater there)
     ported_career_index career=<career>
+    // (round T1CUT2: a story with its game's new-story start begins there - THUG1's cinematic sequence, whose
+    // Create-a-Skater is the career's)
+    if StructureContains structure=(ported_careers [<index>]) story {
+        if StructureContains structure=(ported_careers [<index>].story) new_story {
+            ported_career_new_story career=<career>
+            return
+        }
+    }
     if StructureContains structure=(ported_careers [<index>]) cas_set {
         ported_career_story_cas
         return
@@ -5286,5 +5431,38 @@ export function addToFrontEnd(text: string, careers: readonly Career[]): string 
     // (stable: the same year keeps the staging folders' order; the placeholder goes after the careers of its year)
     entries.sort((a, b) => a.year - b.year);
     text = replaceFirst(text, divider + story, divider + entries.map((e) => e.line).join(""));
-    return beforeRegister(text, MENU_SCRIPTS);
+    return beforeRegister(text, MENU_SCRIPTS + newStoryScripts(careers));
+}
+
+// (round T1CUT2) A new story's start, as its game began one (THUG1's skateshop.qb story_options_change_level for the
+// start level: its custom skater, the sequence's global set, the level - the career's StoryData new_story): the
+// career's front-end menus closed, the start level loaded. The global is the career's own name (`change` takes a name):
+// one branch per career with a new story.
+export function newStoryScripts(careers: readonly Career[]): string {
+    const begins = careers.flatMap((c) => {
+        const start = (c.story as StoryData | undefined)?.new_story;
+        return start === undefined
+            ? []
+            : [`    if ChecksumEquals a=<career> b=${c.id} {\n        change ${start.global}=1\n    }\n`];
+    });
+    return `script ported_career_new_story {
+    change ported_career_menu_open=0
+    change ported_career_menu_start=0
+    if ObjectExists id=current_menu_anchor {
+        DestroyScreenElement id=current_menu_anchor
+    }
+    select_skater_get_current_skater_name
+    if ! (<current_skater> = custom) {
+        load_pro_skater profile=0 skater=0 name=custom
+    }
+    ported_career_new_story_begin career=<career>
+    ported_career_index career=<career>
+    story = (ported_careers [<index>].story)
+    new_story = (<story>.new_story)
+    printf "ported career story: the new story's start"
+    ported_career_play level=(<new_story>.start)
+}
+script ported_career_new_story_begin {
+${begins.join("")}}
+`;
 }

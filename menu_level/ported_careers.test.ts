@@ -1515,3 +1515,40 @@ test("story Create-a-Skater (round T1CAS): a story with its game's Create-a-Skat
         /script ported_career_cas_close \{\n {4}ported_career_cas_leave\n[\s\S]*?if \(ported_career_story_cas_open = 1\) \{\n {8}ported_career_story_cas_menu\n {8}return\n/,
     );
 });
+
+test("new story (round T1CUT2): its start level, its cinematics by level, its Create-a-Skater going on with the source's script", () => {
+    const story: Career = {
+        ...CAREER,
+        id: "thug1",
+        flow: "story",
+        story: {
+            tables: {},
+            chapters: [
+                { title: "ONE", description: "", level: "nj", level_title: "NJ", num: 1, open: true, stages: [] },
+            ],
+            new_story: {
+                start: "Load_bed",
+                global: "in_cinematic_sequence",
+                after_cas: "show_intro_2",
+                cinematics: [{ load_script: "Load_bed", script: "thug1_new_story_load_cas" }],
+                levels: [{ ...CAREER.levels[0]!, level: "bed", load_script: "Load_bed", goals: [] }],
+            },
+        },
+        levels: [{ ...CAREER.levels[0]!, level: "nj", load_script: "Load_nj" }],
+    };
+    const text = storyEntryText(story);
+    assert.match(
+        text,
+        / new_story=\{start=Load_bed after_cas=show_intro_2 cinematics=\[\{load=Load_bed `script`=thug1_new_story_load_cas\}\] levels=\[\{level="bed" load_script=Load_bed /,
+    );
+    const front = addToFrontEnd(FRONT_END, [story]);
+    // (a new story begins in its start level with the sequence's global set; without one, as before)
+    assert.match(front, /if ChecksumEquals a=<career> b=thug1 \{\n {8}change in_cinematic_sequence=1\n {4}\}/);
+    assert.match(front, /script ported_career_new_story \{[\s\S]*?ported_career_play level=\(<new_story>\.start\)\n\}/);
+    assert.match(front, /new_story \{\n {12}ported_career_new_story career=<career>\n {12}return/);
+    assert.match(
+        front,
+        /script ported_career_story_cas_done \{[\s\S]*?<after_cas>\n[\s\S]*?ported_career_story_play\n\}/,
+    );
+    assert.ok(!addToFrontEnd(FRONT_END, [CAREER]).includes("change in_cinematic_sequence"));
+});
