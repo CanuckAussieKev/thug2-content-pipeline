@@ -10,6 +10,7 @@ import {
     LANDING_GAPS,
     LIP_START_CARRIED,
     OBJECT_EXISTS_ZERO,
+    OBJECT_SOUND_RANGE,
     RUN_START_RESEED,
     SPARKS_END,
     statIndexOf,
@@ -151,8 +152,8 @@ test("careerPhysics: the source game's skater exception list becomes the profile
 // (round T3SHOP2, D-121) THPS3 seeded its random streams again at every run's start (ReplayInit), THPS4 never
 // - both ended a grind's sparks off the rail
 test("withEngineFacts: what a career's game's engine did added, once", () => {
-    assert.deepEqual(withEngineFacts("thps3", ["no_robot_rail"]), ["no_robot_rail", RUN_START_RESEED, SPARKS_END]);
-    assert.deepEqual(withEngineFacts("THPS3", [RUN_START_RESEED]), [RUN_START_RESEED, SPARKS_END]);
+    assert.deepEqual(withEngineFacts("thps3", ["no_robot_rail"]), ["no_robot_rail", RUN_START_RESEED, SPARKS_END, OBJECT_SOUND_RANGE]);
+    assert.deepEqual(withEngineFacts("THPS3", [RUN_START_RESEED]), [RUN_START_RESEED, SPARKS_END, OBJECT_SOUND_RANGE]);
     assert.deepEqual(withEngineFacts("thps4", ["no_robot_rail", SPARKS_END]), [
         "no_robot_rail",
         SPARKS_END,
@@ -161,6 +162,7 @@ test("withEngineFacts: what a career's game's engine did added, once", () => {
         LANDING_GAPS,
         LIP_START_CARRIED,
         OBJECT_EXISTS_ZERO,
+        OBJECT_SOUND_RANGE,
     ]);
-    assert.deepEqual(withEngineFacts("thug1"), []);
+    assert.deepEqual(withEngineFacts("thug1"), [OBJECT_EXISTS_ZERO]);
 });

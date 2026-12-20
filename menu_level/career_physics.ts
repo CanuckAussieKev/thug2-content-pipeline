@@ -113,6 +113,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "landing_frame_keeps_ground_gaps",
     "lip_start_rides_object",
     "object_exists_reads_id_zero",
+    "object_sound_range_from_wave",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -178,13 +179,30 @@ export const LIP_START_RIDES_OBJECT: Readonly<Record<string, string>> = {
 export const LIP_START_CARRIED = "lip_start_rides_object";
 // (round LIONS2) Which source games' ObjectExists looked up id 0 - the local skater - when it was given no id= (the id
 // unnamed, as in THPS4's skutils.qb ped_speech_accept: `if NOT ObjectExists <ped_id> return`) - where; made the engine
-// difference object_exists_reads_id_zero (THUG2's is false then). THPS3's scripts never call it without id=.
+// difference object_exists_reads_id_zero (THUG2's is false then). THPS3's scripts never call it without id=. THUG1's (`ObjectExists nixon_timer_box`) does.
 export const OBJECT_EXISTS_ID_ZERO: Readonly<Record<string, string>> = {
     THPS4:
         "ObjectExists 0x00428170 looks up (0x004281B9-0x004281F2) whatever its id resolver 0x00475010 gives back - id= " +
         "as a structure, a name or a number, else 0 - with no test that one was found",
+    // (round SOUNDDROP) THUG.exe's ObjectExists 0x0041FD90 does the same with its resolver 0x00491660 (0 when the id= key
+    // is absent, as for `ObjectExists nixon_timer_box`): it looks up id 0 and takes whatever it finds
+    THUG1:
+        "ObjectExists 0x0041FD90 looks up (0x0041FDAA-0x0041FDDB) whatever its id resolver 0x00491660 gives back - 0 when " +
+        "the id= key is absent - with no test that one was found",
 };
 export const OBJECT_EXISTS_ZERO = "object_exists_reads_id_zero";
+// (round SOUNDDROP) Which source games' object sounds started from the WAVE's own range (its sound-table entry's
+// dropoff, 0: the default 1020), the call's dropoff= only going into the playing sound's record for the frame updates -
+// where; made the engine difference object_sound_range_from_wave. THUG1 (0x0042F070) starts from the call's, as THUG2.
+export const OBJECT_SOUND_RANGE_FROM_WAVE: Readonly<Record<string, string>> = {
+    THPS3:
+        "the start 0x004C5A90 works the volume out with 0x004C5580 from the table entry's dropoff (0x008E8E58 + 0x20 * " +
+        "entry), the call's dropoff (its struct's [2]) only stored in the voice by 0x004C4DA0",
+    THPS4:
+        "Obj_Playsound 0x00424130 -> 0x00437B00 -> 0x004376F0 with the table entry's +0x10; the call's dropoff only stored " +
+        "in the voice by 0x00437100 (read by the positional update 0x004369D0)",
+};
+export const OBJECT_SOUND_RANGE = "object_sound_range_from_wave";
 // The career's engine flags with its game's facts above added.
 export function withEngineFacts(game: string, engine: readonly string[] = []): string[] {
     const source = game.toUpperCase();
@@ -196,6 +214,7 @@ export function withEngineFacts(game: string, engine: readonly string[] = []): s
         ...(LANDING_FRAME_KEEPS_GAPS[source] !== undefined ? [LANDING_GAPS] : []),
         ...(LIP_START_RIDES_OBJECT[source] !== undefined ? [LIP_START_CARRIED] : []),
         ...(OBJECT_EXISTS_ID_ZERO[source] !== undefined ? [OBJECT_EXISTS_ZERO] : []),
+        ...(OBJECT_SOUND_RANGE_FROM_WAVE[source] !== undefined ? [OBJECT_SOUND_RANGE] : []),
     ];
     return [...engine, ...facts.filter((fact) => !engine.includes(fact))];
 }
