@@ -184,6 +184,10 @@ export interface CareerLevel {
     // (round THPS3PAUSE) the level is a competition level (THPS3's IsCompetition: its level byte): the pause menu's
     // Restart Comp / End Competition and the goal lists it leaves out are tests of it
     competition?: boolean;
+    // (round T1BEDROOM) the level is the career's front end (its game's level structure's frontend_level - THUG1's CAS
+    // room, where its create options and Create-a-Skater run): the engine draws no menu skater beside its menus there,
+    // the level's own skater stands posed for them (src/game/skate/ported_career.h is_career_front_end)
+    frontend_level?: number;
     // (round CAREERUI) what the source game's level screens showed of the level: the goals of each goal tier after the
     // main one (goal_tiers' order - THPS4's pro challenges and Master goals: its level select counted the main goals
     // until the skater turned pro, then the Master goals with them), its stat point pick-ups' and cash icons' career
@@ -1541,7 +1545,9 @@ export interface StoryData {
     // begins with the sequence's global set (`global`: THUG1's story_options_change_level) in its start level (`start`,
     // a load script; `levels`: its career entry - a level of no goals, outside the career's level list); each level of
     // the sequence runs its script once loaded (`cinematics`: THUG1's StandardGameFlow branches); the career's
-    // Create-a-Skater's DONE goes on with `after_cas` (THUG1's show_intro_2)
+    // Create-a-Skater's DONE goes on with `after_cas` (THUG1's show_intro_2); (round T1BEDROOM) its create options spawn
+    // `cas_spawns` each time they open (what THUG1's create_pre_cas_menu spawned: set_cas_cam - the room's camera, the
+    // skater posed for the menu)
     new_story?: NewStoryData;
 }
 export interface NewStoryData {
@@ -1549,6 +1555,7 @@ export interface NewStoryData {
     global: string;
     cinematics: { load_script: string; script: string }[];
     after_cas?: string;
+    cas_spawns?: string[];
     levels: CareerLevel[];
 }
 export interface DifficultyData {
@@ -1576,6 +1583,7 @@ function checkStory(career: Career, bad: (why: string) => never): void {
             start.start,
             start.global,
             ...(start.after_cas === undefined ? [] : [start.after_cas]),
+            ...(start.cas_spawns ?? []),
             ...start.cinematics.flatMap((c) => [c.load_script, c.script]),
         ];
         if (!names.every((n) => typeof n === "string" && STORY_NAME.test(n)))
@@ -1618,6 +1626,7 @@ export function levelEntryText(career: Career, level: CareerLevel): string {
         level.career_nodes !== undefined ? ` career_nodes=${level.career_nodes}` : "",
         level.start_goal !== undefined ? ` start_goal=${level.start_goal}` : "",
         level.competition ? " competition=1" : "",
+        level.frontend_level === 1 ? " frontend_level=1" : "",
         levelScreenText(level),
         levelTvText(careerLevelTv.get(career)?.get(level.level), careerLevelModels.has(career)),
     ].join("");
@@ -1670,6 +1679,7 @@ export function storyEntryText(career: Career): string {
         start === undefined
             ? ""
             : ` new_story={start=${start.start}${start.after_cas === undefined ? "" : ` after_cas=${start.after_cas}`} ` +
+              (start.cas_spawns?.length ? `cas_spawns=[${start.cas_spawns.join(" ")}] ` : "") +
               `cinematics=[${start.cinematics.map((c) => `{load=${c.load_script} cinematic=${c.script}}`).join(" ")}] ` +
               `levels=[${start.levels.map((l) => levelEntryText(career, l)).join(" ")}]}`;
     let text = ` story={tables={${tables}} chapters=[${chapters}]${menu}${newStory}}`;
@@ -4780,6 +4790,38 @@ script ported_career_story_cas_menu {
     add_roundbar_menu_item text="DESIGN DECK" id=menu_newfe_story_cas_deck not_focusable
     add_roundbar_menu_item text="DONE" id=menu_newfe_story_cas_done pad_choose_script=ported_career_story_cas_done
     roundbar_menu_finish build_pause_parts=0 data={child_id=menu_newfe_story_cas_edit}
+    // (round T1BEDROOM: what the source's create options spawned - THUG1's set_cas_cam: its room's camera, the skater
+    // posed beside the menu - each time they open, back from EDIT CURRENT too)
+    ported_career_story_cas_spawns
+}
+script ported_career_story_cas_spawns {
+    ported_career_active_index
+    if ! GotParam index {
+        return
+    }
+    if ! StructureContains structure=(ported_careers [<index>]) story {
+        return
+    }
+    story = (ported_careers [<index>].story)
+    if ! StructureContains structure=<story> new_story {
+        return
+    }
+    if ! StructureContains structure=(<story>.new_story) cas_spawns {
+        return
+    }
+    spawns = ((<story>.new_story).cas_spawns)
+    GetArraySize <spawns>
+    if (<array_size> = 0) {
+        return
+    }
+    i = 0
+    while {
+        spawn = (<spawns> [<i>])
+        if ScriptExists <spawn> {
+            spawnscript <spawn>
+        }
+        i = (<i> + 1)
+    } repeat <array_size>
 }
 script ported_career_story_cas_done {
     change ported_career_story_cas_open=0

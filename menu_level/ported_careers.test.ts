@@ -1533,8 +1533,9 @@ test("new story (round T1CUT2): its start level, its cinematics by level, its Cr
                 start: "Load_bed",
                 global: "in_cinematic_sequence",
                 after_cas: "show_intro_2",
+                cas_spawns: ["set_cas_cam"],
                 cinematics: [{ load_script: "Load_bed", script: "thug1_new_story_load_cas" }],
-                levels: [{ ...CAREER.levels[0]!, level: "bed", load_script: "Load_bed", goals: [] }],
+                levels: [{ ...CAREER.levels[0]!, level: "bed", load_script: "Load_bed", goals: [], frontend_level: 1 }],
             },
         },
         levels: [{ ...CAREER.levels[0]!, level: "nj", load_script: "Load_nj" }],
@@ -1542,8 +1543,10 @@ test("new story (round T1CUT2): its start level, its cinematics by level, its Cr
     const text = storyEntryText(story);
     assert.match(
         text,
-        / new_story=\{start=Load_bed after_cas=show_intro_2 cinematics=\[\{load=Load_bed cinematic=thug1_new_story_load_cas\}\] levels=\[\{level="bed" load_script=Load_bed /,
+        / new_story=\{start=Load_bed after_cas=show_intro_2 cas_spawns=\[set_cas_cam\] cinematics=\[\{load=Load_bed cinematic=thug1_new_story_load_cas\}\] levels=\[\{level="bed" load_script=Load_bed /,
     );
+    // (round T1BEDROOM: the start level is the career's front end, as its game's level structure says)
+    assert.match(text, /levels=\[\{level="bed" load_script=Load_bed [^}]* frontend_level=1/);
     const front = addToFrontEnd(FRONT_END, [story]);
     // (a new story begins in its start level with the sequence's global set; without one, as before)
     assert.match(front, /if ChecksumEquals a=<career> b=thug1 \{\n {8}change in_cinematic_sequence=1\n {4}\}/);
@@ -1552,6 +1555,15 @@ test("new story (round T1CUT2): its start level, its cinematics by level, its Cr
     assert.match(
         addToLevels(LEVELS, [CAREER]),
         /script ported_career_story_cas_done \{[\s\S]*?<after_cas>\n[\s\S]*?ported_career_story_play\n\}/,
+    );
+    // (round T1BEDROOM: the create options spawn what the source's menu spawned - THUG1's set_cas_cam - each time they open)
+    assert.match(
+        addToLevels(LEVELS, [CAREER]),
+        /script ported_career_story_cas_menu \{[\s\S]*?roundbar_menu_finish[^\n]*\n(?: {4}\/\/[^\n]*\n)* {4}ported_career_story_cas_spawns\n/,
+    );
+    assert.match(
+        addToLevels(LEVELS, [CAREER]),
+        /spawns = \(\(<story>\.new_story\)\.cas_spawns\)[\s\S]*?spawnscript <spawn>/,
     );
     assert.ok(!addToFrontEnd(FRONT_END, [CAREER]).includes("change in_cinematic_sequence"));
 });
