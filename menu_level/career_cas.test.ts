@@ -9,6 +9,7 @@ import { checksum, RANDOM_WEIGHTS } from "thug2-level-converter-core/level_port/
 import { scriptsDefinedIn } from "thug2-level-converter-core/level_port/script_port.ts";
 import {
     CAREER_COMMANDS,
+    CAS_RIGS,
     CATEGORIES,
     CATEGORY_ICONS,
     type CasRig,
@@ -22,6 +23,8 @@ import {
     NONLOCAL_BONES,
     namesInText,
     nonlocalBonesField,
+    qbFiles,
+    ROSTER_BINDINGS,
     renameBoneList,
     renameShape,
     screenAsTheSets,
@@ -31,6 +34,7 @@ import {
     withCareerCommands,
     withFamilies,
     withLastNames,
+    withoutFields,
 } from "./career_cas.ts";
 
 test("splitGlobals: each top-level global's text; scripts and the checksum list end one", () => {
@@ -413,4 +417,34 @@ test("menuRowScripts: a script named as a value - a row's pad_choose_script, a p
 test("nonlocalBonesField: the source game's list, none (empty) when it has none - its body shapes scale every bone locally (round SKATERUI)", () => {
     assert.deepEqual(nonlocalBonesField(undefined), [NONLOCAL_BONES, "[\n    ]"]);
     assert.deepEqual(nonlocalBonesField("[\n    left_collar\n]"), [NONLOCAL_BONES, "[\n    left_collar\n]"]);
+});
+
+test("withoutFields (round T1CAS): a roster's key bindings left out of the closure, at any depth", () => {
+    const roster =
+        "[\n    {\n        name=custom\n        trick_mapping={}\n        default_trick_mapping=CustomTricks\n" +
+        "        specials={\n            [\n                {trickslot=SpAir_R_D_Circle trickname=Trick_McTwist}\n            ]\n        }\n" +
+        "        default_appearance=appearance_custom_skater_male\n    }\n]";
+    const out = withoutFields(roster, ROSTER_BINDINGS);
+    assert.doesNotMatch(out, /CustomTricks|Trick_McTwist|trick_mapping|specials/);
+    assert.match(out, /name=custom/);
+    assert.match(out, /default_appearance=appearance_custom_skater_male/);
+    // (a key that only ends in a binding's name is kept)
+    assert.match(withoutFields("{my_specials=1}", ROSTER_BINDINGS), /my_specials=1/);
+});
+
+test("CAS_RIGS.THUG1 (round T1CAS): its main page and item command, its Create-a-Skater level's scripts, its own rig", () => {
+    const rig = CAS_RIGS.THUG1!;
+    assert.equal(rig.install, "thug1");
+    assert.deepEqual(rig.menu, { script: "edit_skater_create_main_menu", item: "edit_skater_icon_menu_add_item" });
+    assert.equal(rig.levelScripts, "CAS_BEDROOM");
+    assert.equal(typeof rig.retarget, "function");
+});
+
+test("qbFiles (round T1CAS): the staged .qb in name order, then the level's script files", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "qbfiles"));
+    fs.writeFileSync(path.join(dir, "b.qb"), Buffer.from([0]));
+    fs.writeFileSync(path.join(dir, "a.qb"), Buffer.from([0]));
+    fs.writeFileSync(path.join(dir, "c.txt"), "x");
+    const names = qbFiles(dir, new Map([["cas_bedroom_scripts.qb", Buffer.from([0])]])).map(([n]) => n);
+    assert.deepEqual(names, ["a.qb", "b.qb", "cas_bedroom_scripts.qb"]);
 });

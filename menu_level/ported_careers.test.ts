@@ -1493,3 +1493,25 @@ test("withStoryGoalManager (round T1STORY): init_goal_manager places the goals f
     // (only init_goal_manager's)
     assert.equal(out.split("ported_career_story_place_goals").length, 2);
 });
+
+test("story Create-a-Skater (round T1CAS): a story with its game's Create-a-Skater makes its skater there - one entry, one hook", () => {
+    const text = addToFrontEnd(FRONT_END, [CAREER]);
+    const skater = /script newfe_ported_career_story_skater \{\n[\s\S]*?\n\}\n/.exec(text)?.[0] ?? "";
+    // (the career's cas_set decides: its Create-a-Skater, else THUG2's skater select as before)
+    assert.ok(skater.indexOf("cas_set {\n        ported_career_story_cas\n        return") > 0);
+    assert.ok(skater.indexOf("ported_career_story_cas") < skater.indexOf("launch_select_skater_menu"));
+    assert.match(text, /script ported_career_story_cas \{\n[\s\S]*?load_pro_skater profile=0 skater=0 name=custom\n/);
+    // (its create options: EDIT CURRENT the career's CAS, DONE the hook point, the rows not ported yet not focusable)
+    assert.match(text, /text="EDIT CURRENT" id=menu_newfe_story_cas_edit pad_choose_script=ported_career_cas_open\n/);
+    assert.match(text, /text="DONE" id=menu_newfe_story_cas_done pad_choose_script=ported_career_story_cas_done\n/);
+    assert.match(text, /text="DESIGN DECK" id=menu_newfe_story_cas_deck not_focusable\n/);
+    assert.match(
+        text,
+        /script ported_career_story_cas_done \{\n[\s\S]*?PortedCareer_Save\n[\s\S]*?ported_career_story_play\n\}/,
+    );
+    // (the CAS's exit comes back to the create options while the story's CAS is open)
+    assert.match(
+        addToLevels(LEVELS, [CAREER]),
+        /script ported_career_cas_close \{\n {4}ported_career_cas_leave\n[\s\S]*?if \(ported_career_story_cas_open = 1\) \{\n {8}ported_career_story_cas_menu\n {8}return\n/,
+    );
+});

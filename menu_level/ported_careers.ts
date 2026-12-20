@@ -949,6 +949,7 @@ export function addMoves(
 }
 // (round CAREERCAS) each career's Create-a-Skater set (addCas)
 const careerCas = new WeakMap<Career, CasSet>();
+export const casSetOf = (career: Career): CasSet | undefined => careerCas.get(career);
 // (round T3CAS4) each career's own menu rows (addCas)
 const careerMenu = new WeakMap<Career, MenuRow[]>();
 // (round T3CHEATS) each career's cheats (addCas; career_cheats.ts)
@@ -1092,7 +1093,13 @@ export function addCas(
     const report: string[] = [];
     const menus = thug2MenuScripts(game);
     for (const career of careers) {
-        if (career.trick_set === undefined) continue;
+        // (round T1CAS: a career without a trick set gets its game's Create-a-Skater from its staged scripts - THUG1's)
+        const staged = career.trick_set ?? career.source_scripts;
+        if (staged === undefined) continue;
+        if (career.trick_set === undefined) {
+            report.push(...addCasOf(career, staged.scripts, game, decompile, compileScripts, installs, menus));
+            continue;
+        }
         // (round T3CAS4) its game's own career menu rows (career_menu.ts)
         const rows = careerMenuRows(career.game, path.join(careerFolder.get(career) ?? "", career.trick_set.scripts));
         if (rows !== undefined) {
@@ -1167,61 +1174,80 @@ export function addCas(
                     `career ${career.id}: its front end${rows.some((r) => r.action === "practice") ? " and Practice" : ""} - ${entry === undefined ? `no converted level of ${source}: not run` : `${source}, the converted level Load_${portedLevels.loadOf(entry)}`}`,
                 );
         }
-        const rigOf = CAS_RIGS[career.game.toUpperCase()];
-        const install = rigOf === undefined ? undefined : installs[rigOf.install];
-        const tricks = careerTricks.get(career);
-        const built = builtAnims(career);
-        // (round T4CAS3: the skater on its game's own skeleton - the parts as they are - or re-skinned onto THUG2's by
-        // the clips' rig)
-        const skin =
-            built?.own !== undefined
-                ? { own: built.own }
-                : built?.retarget !== undefined
-                  ? { retarget: built.retarget }
-                  : undefined;
-        if (rigOf === undefined || install === undefined || skin === undefined) {
-            report.push(
-                `career ${career.id}: its Create-a-Skater: THUG2's (${rigOf === undefined ? `no CAS rig for ${career.game}` : `no ${career.game} install`})`,
-            );
-            continue;
-        }
-        const scripts = path.join(careerFolder.get(career) ?? "", career.trick_set.scripts);
-        // (round T3CAS2: THPS3's CAS translated - career_cas_thps3.ts; round T3CAS8: its parts on THPS3's own skeleton)
-        if (rigOf.translate && !("own" in skin)) {
-            report.push(
-                `career ${career.id}: its Create-a-Skater: THUG2's (THPS3's translated CAS needs its own skeleton)`,
-            );
-            continue;
-        }
-        const set =
-            rigOf.translate && "own" in skin
-                ? buildThps3CasSet(career.id, scripts, install, skin.own, decompile)
-                : buildCasSet(
-                      career.id,
-                      scripts,
-                      game,
-                      install,
-                      skin,
-                      decompile,
-                      compileScripts,
-                      new Set(tricks?.fields.keys() ?? []),
-                      rigOf,
-                      menus,
-                      // (round CAREERPLAY: the shop rows' screens of its game, and the port's screens of its menu)
-                      (career.shop?.lists ?? []).flatMap((l) => (l.opens === undefined ? [] : [l.opens.script])),
-                      menuScreenScripts(career.game),
-                      // (round CAREERPLAY2: its menu's Create-a-Skater row's script - a brought call of it enters the CAS in
-                      // its game's screen)
-                      appearanceScript(career.game),
-                      // (round SHOPCAM3: the textures its trick set's scripts name - the shop skater's blink - its own too)
-                      tricks === undefined ? [] : [tricks.ns],
-                  );
-        if (tricks !== undefined && set.owned?.length) tricks.ns = set.owned[0]!;
-        careerCas.set(career, set);
-        report.push(`career ${career.id}: its Create-a-Skater - ${set.report.join("; ")}`);
+        report.push(...addCasOf(career, career.trick_set.scripts, game, decompile, compileScripts, installs, menus));
     }
     return report;
 }
+// (round CAREERCAS) A career's Create-a-Skater set (career_cas.ts) from its staged scripts (`scriptsFolder`, under the
+// career's folder): its game's CAS rig, its install and the rig its parts are re-skinned by - its clips' (the trick set's
+// anims), or (round T1CAS) the rig's own when the career brings no clips (THUG1's: CasRig.retarget). Returns report lines.
+function addCasOf(
+    career: Career,
+    scriptsFolder: string,
+    game: string,
+    decompile: Decompile,
+    compileScripts: (scripts: ReadonlyMap<number, Uint8Array>, names: ReadonlyMap<number, string>) => string,
+    installs: Readonly<Partial<Record<string, string>>>,
+    menus: ReadonlySet<number>,
+): string[] {
+    const report: string[] = [];
+    const rigOf = CAS_RIGS[career.game.toUpperCase()];
+    const install = rigOf === undefined ? undefined : installs[rigOf.install];
+    const tricks = careerTricks.get(career);
+    const built = builtAnims(career);
+    // (round T4CAS3: the skater on its game's own skeleton - the parts as they are - or re-skinned onto THUG2's by
+    // the clips' rig; round T1CAS: a career without clips of its game by its rig's own)
+    const skin =
+        built?.own !== undefined
+            ? { own: built.own }
+            : built?.retarget !== undefined
+              ? { retarget: built.retarget }
+              : rigOf?.retarget !== undefined && install !== undefined
+                ? { retarget: rigOf.retarget(install, game) }
+                : undefined;
+    if (rigOf === undefined || install === undefined || skin === undefined) {
+        report.push(
+            `career ${career.id}: its Create-a-Skater: THUG2's (${rigOf === undefined ? `no CAS rig for ${career.game}` : `no ${career.game} install`})`,
+        );
+        return report;
+    }
+    const scripts = path.join(careerFolder.get(career) ?? "", scriptsFolder);
+    // (round T3CAS2: THPS3's CAS translated - career_cas_thps3.ts; round T3CAS8: its parts on THPS3's own skeleton)
+    if (rigOf.translate && !("own" in skin)) {
+        report.push(
+            `career ${career.id}: its Create-a-Skater: THUG2's (THPS3's translated CAS needs its own skeleton)`,
+        );
+        return report;
+    }
+    const set =
+        rigOf.translate && "own" in skin
+            ? buildThps3CasSet(career.id, scripts, install, skin.own, decompile)
+            : buildCasSet(
+                  career.id,
+                  scripts,
+                  game,
+                  install,
+                  skin,
+                  decompile,
+                  compileScripts,
+                  new Set(tricks?.fields.keys() ?? []),
+                  rigOf,
+                  menus,
+                  // (round CAREERPLAY: the shop rows' screens of its game, and the port's screens of its menu)
+                  (career.shop?.lists ?? []).flatMap((l) => (l.opens === undefined ? [] : [l.opens.script])),
+                  menuScreenScripts(career.game),
+                  // (round CAREERPLAY2: its menu's Create-a-Skater row's script - a brought call of it enters the CAS in
+                  // its game's screen)
+                  appearanceScript(career.game),
+                  // (round SHOPCAM3: the textures its trick set's scripts name - the shop skater's blink - its own too)
+                  tricks === undefined ? [] : [tricks.ns],
+              );
+    if (tricks !== undefined && set.owned?.length) tricks.ns = set.owned[0]!;
+    careerCas.set(career, set);
+    report.push(`career ${career.id}: its Create-a-Skater - ${set.report.join("; ")}`);
+    return report;
+}
+
 // The careers' CAS models and textures into the overlay. Returns report lines.
 export function writeCareerCas(careers: readonly Career[], overlay: string): string[] {
     const report: string[] = [];
@@ -2944,6 +2970,11 @@ script ported_career_board_open {
 }
 script ported_career_cas_close {
     ported_career_cas_leave
+    // (round T1CAS: a new story's Create-a-Skater - back to its create options)
+    if (ported_career_story_cas_open = 1) {
+        ported_career_story_cas_menu
+        return
+    }
     ported_career_menu_reopen
 }
 script ported_career_cas_stats {
@@ -4589,13 +4620,65 @@ export function addToLevelSelect(text: string, careers: readonly Career[]): stri
     return afterHead(text, CHANGE_LEVEL_ANCHOR, CHANGE_LEVEL_GATE, "level_select_change_level");
 }
 
+// (round T1CAS) A new story's skater, made in the career's own Create-a-Skater (its cas_set - career_cas.ts): THUG1's new
+// story had no skater select - its intro (edit_skater.qb play_first_cutscene: Intro_01.cut, exitScript
+// launch_pre_cas_menu) opened its Create-a-Skater level with the custom skater (launch_cas: load_pro_skater name=custom)
+// and its create options (CAS_BEDROOM_scripts.qb create_pre_cas_menu, in_cinematic_sequence 1: no Create New / Load
+// Skater; Face Mapping only on the Xbox, Debug CAS only off the disc), whose Done went on into the story (show_intro_2:
+// Intro_02.cut, then end_intro_2 - load_nj).
+//   ported_career_story_cas       the entry - THUG1's launch_pre_cas_menu: the custom skater, its create options. The
+//                                 story's start calls it (round T1CUT: as Intro_01's exitScript);
+//   ported_career_story_cas_menu  the create options (THUG1's rows in the new front end's menu): EDIT CURRENT - the
+//                                 career's Create-a-Skater (ported_career_cas_open: THUG2's screens with its game's
+//                                 categories, parts and options), back here on its exit (ported_career_cas_close);
+//                                 SAVE SKATER (its game's skater file - round T1SAVE) and DESIGN DECK (Create-A-Deck,
+//                                 locked until its game's CAD_UNLOCKED: a new story never has it) shown, not chosen yet;
+//                                 DONE;
+//   ported_career_story_cas_done  the one hook point after it - THUG1's show_intro_2: the skater kept with the career
+//                                 (PortedCareer_Save: its profile is the career's), then the story's first level
+//                                 (round T1CUT replaces the level with Intro_02 -> load_nj).
+const STORY_CAS_SCRIPTS = `script ported_career_story_cas {
+    change ported_career_story_cas_open=1
+    change ported_career_menu_open=1
+    select_skater_get_current_skater_name
+    if ! (<current_skater> = custom) {
+        load_pro_skater profile=0 skater=0 name=custom
+    }
+    printf "ported career story: its Create-a-Skater"
+    ported_career_story_cas_menu
+}
+script ported_career_story_cas_menu {
+    if ObjectExists id=current_menu_anchor {
+        DestroyScreenElement id=current_menu_anchor
+    }
+    make_new_roundbar_menu title="CREATE OPTIONS" pos=(130.0, 100.0) spacing=6 pad_back_script=nullscript vmenu_id=newfe_ported_story_cas_vmenu
+    add_roundbar_menu_item text="EDIT CURRENT" id=menu_newfe_story_cas_edit pad_choose_script=ported_career_cas_open
+    add_roundbar_menu_item text="SAVE SKATER" id=menu_newfe_story_cas_save not_focusable
+    add_roundbar_menu_item text="DESIGN DECK" id=menu_newfe_story_cas_deck not_focusable
+    add_roundbar_menu_item text="DONE" id=menu_newfe_story_cas_done pad_choose_script=ported_career_story_cas_done
+    roundbar_menu_finish build_pause_parts=0 data={child_id=menu_newfe_story_cas_edit}
+}
+script ported_career_story_cas_done {
+    change ported_career_story_cas_open=0
+    change ported_career_menu_open=0
+    change ported_career_menu_start=0
+    if ObjectExists id=current_menu_anchor {
+        DestroyScreenElement id=current_menu_anchor
+    }
+    PortedCareer_Save
+    printf "ported career story: its skater made"
+    ported_career_story_play
+}
+`;
+
 // (round T1STORY) A story career's start (THUG1's: skateshop.qb's CONTINUE STORY - memcard.qb
 // career_autoload_launch_current_level, the current chapter's level - and NEW STORY - create_career_difficulty_menu,
 // set_career_difficulty, then the skater): the difficulty menu's rows the career's (its `difficulty`), TOO EASY's flags
 // set by the career's flags, the level GoalManager_SetDifficultyLevel keeps by the game mode. The focus starts on the
 // row of the goal manager's default level (1 - GoalManager_GetDifficultyLevel's without one set). The new front end draws
 // the menu (newfe_ported_difficulty_vmenu) with each row's description.
-const STORY_START_SCRIPTS = String.raw`script newfe_ported_career_story_start {
+const STORY_START_SCRIPTS =
+    String.raw`script newfe_ported_career_story_start {
     if (<saved> = 1) {
         ported_career_story_play
         return
@@ -4667,10 +4750,16 @@ script newfe_ported_career_story_skater {
     change ported_career_menu_career=<career>
     change ported_career_menu_back=newfe_career_menu
     change ported_career_menu_focus=none
+    // (round T1CAS: a story whose game's Create-a-Skater is the career's - THUG1's - makes its skater there)
+    ported_career_index career=<career>
+    if StructureContains structure=(ported_careers [<index>]) cas_set {
+        ported_career_story_cas
+        return
+    }
     change ported_career_menu_story=1
     launch_select_skater_menu
 }
-`;
+` + STORY_CAS_SCRIPTS;
 
 const CAREER_START_SCRIPTS = String.raw`script newfe_ported_career_start_menu {
     ported_career_index career=<career>
@@ -4882,7 +4971,7 @@ const SELECT_BACK_RETURN =
     "    if (ported_career_menu_open = 1) {\n        callback = ported_career_select_back\n    }\n";
 const MENU_GLOBALS =
     "ported_career_menu_open = 0\nported_career_menu_career = none\nported_career_menu_back = none\n" +
-    "ported_career_menu_story = 0\n" +
+    "ported_career_menu_story = 0\nported_career_story_cas_open = 0\n" +
     "ported_career_after_quit = none\nported_career_after_quit_career = none\n" +
     "ported_career_menu_focus = none\nported_career_cas_stats_open = 0\nported_career_menu_start = 0\n" +
     "ported_career_front_end_pending = 0\nported_career_run_started = 0\nported_career_front_end_up = 0\n" +

@@ -35,11 +35,13 @@ import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import * as thug2Col from "thug2-level-converter-core/level_port/thug2_col.ts";
 import * as thug2Scene from "thug2-level-converter-core/level_port/thug2_scene.ts";
+import type { Quat, Vec } from "thug2-level-converter-core/level_port/thug2_skeleton.ts";
 import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
 import * as thps4Peds from "thug2-thps4-level-converter/thps4_levels/thps4_peds.ts";
 import * as thps4Scripts from "thug2-thps4-level-converter/thps4_levels/thps4_scripts.ts";
+import { Thug1CasFiles } from "thug2-thug1-level-converter/thug1_levels/thug1_cas.ts";
 import { makeRebind, type Rebind, type RebindStats, rebindScene } from "../retarget/rebind.ts";
-import type { Retarget } from "../retarget/retarget.ts";
+import { type BoneRule, checkHierarchy, Retarget } from "../retarget/retarget.ts";
 import type * as ska from "../thaw_bmx/ska.ts";
 import * as thps4Skater from "../thps4_skater/convert.ts";
 import type { OwnSkater } from "../thps4_skater/own_skeleton.ts";
@@ -90,8 +92,15 @@ export const textureFolder = (id: string): string => `textures/${id}_cas`;
 // top level - the script that makes it and the command it adds a category with (THPS4's skateshop.qb).
 // (round T3CAS2) `translate`: the game's CAS isn't THUG2-shaped - its set is made by career_cas_thps3.ts, not copied.
 export interface CasRig {
-    install: "thps3" | "thps4";
+    install: "thps3" | "thps4" | "thug1";
     menu: { script: string; item: string };
+    // (round T1CAS) the level whose own script file holds its game's Create-a-Skater screens (THUG1's ran in its
+    // Create-a-Skater level, load_CAS: CAS_BEDROOM_scripts.qb has create_pre_cas_menu, create_edit_skater_menu and the
+    // main page edit_skater_create_main_menu) - read from the install beside the career's staged scripts
+    levelScripts?: string;
+    // (round T1CAS) the rig its parts are re-skinned by when the career's clips bring none (a career without its game's
+    // trick set - THUG1's, whose skater plays THUG2's clips until round T1SKATER): its skeleton onto THUG2's skater's
+    retarget?: (install: string, game: string) => Retarget;
     translate?: true;
     // (round CAREERSHOP) the commands THUG2 has that its game's converter keeps in the career's scripts although the core's
     // script port leaves them out of level scripts (thug2-thps4-level-converter thps4_scripts.ts KEPT_IN) - the screens
@@ -110,6 +119,14 @@ export const CAS_RIGS: Readonly<Record<string, CasRig>> = {
         install: "thps4",
         menu: { script: "edit_skater_create_main_menu", item: "edit_skater_menu_add_item" },
         keptIn: thps4Scripts.KEPT_IN,
+    },
+    // (round T1CAS) THUG1's main page adds its categories with edit_skater_icon_menu_add_item (Pre-made Skaters,
+    // Information, Head, Torso, Leg, Tattoo, Scale and Pad Options; its Done row alone with edit_skater_menu_add_item)
+    THUG1: {
+        install: "thug1",
+        menu: { script: "edit_skater_create_main_menu", item: "edit_skater_icon_menu_add_item" },
+        levelScripts: "CAS_BEDROOM",
+        retarget: (install, game) => thug1Retarget(install, game),
     },
 };
 
@@ -184,18 +201,25 @@ const nameKey = (name: string): number => {
     return qb.checksum(name);
 };
 
+// (round T1CAS) The source's script files: the career's staged .qb (in name order), then `extra` - its game's level script
+// files the set reads too (CasRig.levelScripts), in name order.
+export type ExtraScripts = ReadonlyMap<string, Buffer>;
+export function qbFiles(folder: string, extra: ExtraScripts = new Map()): [string, Buffer][] {
+    const staged = fs
+        .readdirSync(folder)
+        .filter((n) => n.toLowerCase().endsWith(".qb"))
+        .sort()
+        .map((n): [string, Buffer] => [n, fs.readFileSync(path.join(folder, n))]);
+    return [...staged, ...[...extra].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))];
+}
+
 // (its game's .qb read as that game writes them - core's scriptsDefinedIn, round RNDTOK: THPS4's random tokens carry
 // no weights)
-function readSource(folder: string, decompile: Decompile, game: qb.QbGame): Source {
+function readSource(folder: string, decompile: Decompile, game: qb.QbGame, extra: ExtraScripts): Source {
     const text = new Map<number, { name: string; value: string; file: string }>();
     const scripts = new Set<number>();
     const names = new Map<number, string>();
-    const files = fs
-        .readdirSync(folder)
-        .filter((n) => n.toLowerCase().endsWith(".qb"))
-        .sort();
-    for (const file of files) {
-        const data = fs.readFileSync(path.join(folder, file));
+    for (const [file, data] of qbFiles(folder, extra)) {
         for (const s of scriptPort.scriptsDefinedIn(data, game)) scripts.add(s);
         let parsed: qb.QbFile | undefined;
         try {
@@ -223,6 +247,43 @@ function readSource(folder: string, decompile: Decompile, game: qb.QbGame): Sour
         }
     }
     return { text, scripts, names };
+}
+
+// (round T1CAS) The roster's fields that bind its skaters' tricks (the profile's trick_mapping, its default and the special
+// slots - src/game/skate/career_profile.h): the trick set's, not the Create-a-Skater's.
+export const ROSTER_BINDINGS: readonly string[] = ["trick_mapping", "default_trick_mapping", "specials"];
+
+// A value's text without its `<key>=<value>` fields of `keys` (at any depth; a value a name, number or a bracketed
+// structure / array).
+export function withoutFields(value: string, keys: readonly string[]): string {
+    const want = new Set(keys.map((k) => k.toLowerCase()));
+    let out = "";
+    let i = 0;
+    const key = /\b([A-Za-z_][A-Za-z0-9_]*)=/y;
+    while (i < value.length) {
+        key.lastIndex = i;
+        const m = (i === 0 || /[\s{[(]/.test(value[i - 1]!)) && key.exec(value);
+        if (!m || !want.has(m[1]!.toLowerCase())) {
+            out += value[i];
+            i++;
+            continue;
+        }
+        let j = i + m[0].length;
+        if (value[j] === "{" || value[j] === "[") {
+            let depth = 0;
+            for (; j < value.length; j++) {
+                if (value[j] === "{" || value[j] === "[") depth++;
+                if ((value[j] === "}" || value[j] === "]") && --depth === 0) {
+                    j++;
+                    break;
+                }
+            }
+        } else {
+            while (j < value.length && !/\s/.test(value[j]!)) j++;
+        }
+        i = j;
+    }
+    return out;
 }
 
 // The names a value's text uses (its strings left out).
@@ -283,11 +344,10 @@ export function categoriesValue(
     rig: CasRig,
     names: ReadonlyMap<number, string>,
     inScreen?: { screen: string; isPage: (script: number) => boolean },
+    extra: ExtraScripts = new Map(),
 ): { value: string; count: number } | undefined {
     const keys = new Set(CATEGORY_KEYS.map(qb.checksum));
-    for (const file of fs.readdirSync(folder).sort()) {
-        if (!file.toLowerCase().endsWith(".qb")) continue;
-        const data = fs.readFileSync(path.join(folder, file));
+    for (const [file, data] of qbFiles(folder, extra)) {
         const calls = callStructs(
             data,
             qb.checksum(rig.menu.script),
@@ -344,29 +404,98 @@ function pedParts(listText: string): Set<number> {
     return out;
 }
 
-// --- the rig: the source bind pose and its rebind onto THUG2's skater ---------------------------------------------------
+// --- the rig: the source game's files, its bind pose and its rebind onto THUG2's skater ----------------------------------
 
-function thps4Rebind(install: string, retarget: Retarget): Rebind {
+// (round T1CAS) A part's model in THUG2's form, on its game's skeleton.
+export interface CasModel {
+    skin: Buffer;
+    tex: Buffer;
+    cas: Buffer | null;
+}
+// (round T1CAS) The source game's Create-a-Skater files, by the paths its part lists name: a part's model (`rel` under
+// models\ - "skater_m/head_hawk.skin"; null: its game hasn't it; throws an error named FormatError on one it can't read),
+// a texture (`rel` under textures\ without its extension; null: none), its skater skeleton's bind pose (local, Hamilton -
+// the pose its models are modelled in) and its game's level script files the set reads (CasRig.levelScripts).
+export interface CasFiles {
+    model(rel: string, mesh: string): CasModel | null;
+    texture(rel: string): Buffer | null;
+    bind(): { q: Quat; t: Vec }[];
+    extraScripts: ExtraScripts;
+}
+
+// THPS4's: <stem>skin.dat / tex.dat (thps4_peds), <name>img.dat pictures (nativeCashPanel), anims\Ped_F\default.ska.
+function thps4Files(install: string): CasFiles {
     const data = findCaseless(install, "data");
     if (data === null) throw new Error(`${install}: no data folder`);
-    const tables: ska.KeyTables = {
-        q: fs.readFileSync(findCaseless(data, "anims", "standardkeyQ.bin")!),
-        t: fs.readFileSync(findCaseless(data, "anims", "standardkeyT.bin")!),
+    return {
+        model: (rel, mesh) => {
+            const found = thps4Peds.modelFilesIn(data, rel);
+            return found === null ? null : thps4Peds.convertModel(found, mesh);
+        },
+        texture: (rel) => {
+            const parts = rel.split("/");
+            const dir = findCaseless(data, "textures", ...parts.slice(0, -1));
+            const file = dir === null ? undefined : textureFile(fs.readdirSync(dir), parts.at(-1)!);
+            return dir === null || file === undefined ? null : nativeCashPanel(fs.readFileSync(path.join(dir, file)));
+        },
+        bind: () => {
+            const tables: ska.KeyTables = {
+                q: fs.readFileSync(findCaseless(data, "anims", "standardkeyQ.bin")!),
+                t: fs.readFileSync(findCaseless(data, "anims", "standardkeyT.bin")!),
+            };
+            const bindFile = thps4Skater.thps4File(data, "anims\\Ped_F\\default.ska");
+            if (bindFile === null)
+                throw new Error("THPS4: no anims\\Ped_F\\default.ska (the bind pose its models are in)");
+            const bind = thps4Skater.readClip(fs.readFileSync(bindFile), tables, "default.ska");
+            return bind.rotations.map((r, b) => ({
+                q: [...(r[0]?.q ?? ([0, 0, 0, 1] as const))] as Quat,
+                t: [...(bind.translations[b]![0]?.t ?? ([0, 0, 0] as const))] as Vec,
+            }));
+        },
+        extraScripts: new Map(),
     };
-    const bindFile = thps4Skater.thps4File(data, "anims\\Ped_F\\default.ska");
-    if (bindFile === null) throw new Error("THPS4: no anims\\Ped_F\\default.ska (the bind pose its models are in)");
-    const bind = thps4Skater.readClip(fs.readFileSync(bindFile), tables, "default.ska");
-    const local = bind.rotations.map((r, b) => ({
-        q: r[0]?.q ?? ([0, 0, 0, 1] as const),
-        t: bind.translations[b]![0]?.t ?? ([0, 0, 0] as const),
-    }));
-    return makeRebind(
-        retarget,
-        local.map((l) => ({
-            q: [...l.q] as [number, number, number, number],
-            t: [...l.t] as [number, number, number],
-        })),
-    );
+}
+
+// (round T1CAS) THUG1's: its archives' skater parts and pictures (thug2-thug1-level-converter thug1_cas.ts - skins on
+// THPS5_human, whose rest pose they are modelled in) and the Create-a-Skater level's script file.
+function thug1Files(install: string, rig: CasRig): CasFiles {
+    const files = new Thug1CasFiles(install);
+    const extra = new Map<string, Buffer>();
+    if (rig.levelScripts !== undefined) {
+        const data = files.levelScripts(rig.levelScripts);
+        if (data === null) throw new Error(`THUG1: no Levels\\${rig.levelScripts}\\${rig.levelScripts}_scripts.qb`);
+        extra.set(`${rig.levelScripts.toLowerCase()}_scripts.qb`, data);
+    }
+    return {
+        model: (rel) => files.model(rel),
+        texture: (rel) => files.texture(rel),
+        bind: () => files.skeleton().rest.map((r) => ({ q: [...r.q] as Quat, t: [...r.t] as Vec })),
+        extraScripts: extra,
+    };
+}
+
+export function casFiles(rig: CasRig, install: string): CasFiles {
+    return rig.install === "thug1" ? thug1Files(install, rig) : thps4Files(install);
+}
+
+// (round T1CAS) THUG1's skater on THUG2's: THPS5_human onto THPS6_Human - each THUG2 bone from THUG1's bone of the same
+// name (the two skeletons share 47 of their bones' names: THUG2's dropped THUG1's jaw, brow, second ponytail bone and
+// four others, and added three), the others at rest; the parts are re-skinned by it (rebind.ts: a THUG1-only bone's
+// vertices move with its nearest mapped ancestor - the jaw's with the head). The skater still plays THUG2's clips (its
+// own are round T1SKATER's).
+export function thug1Retarget(install: string, game: string): Retarget {
+    const source = new Thug1CasFiles(install).skeleton();
+    const target = thps4Skater.thug2Skeleton(thps4Skater.readThug2Skeleton(game));
+    const rules: BoneRule[] = target.ids.map((id) => {
+        const s = source.ids.indexOf(id);
+        return s < 0 ? { kind: "rest" } : { kind: "map", source: s, carry: null };
+    });
+    checkHierarchy(source, target, rules);
+    return new Retarget(source, target, { rules });
+}
+
+function rebindOf(files: CasFiles, retarget: Retarget): Rebind {
+    return makeRebind(retarget, files.bind());
 }
 
 // The source bone name -> THUG2 bone name of the rig's map (thps4_skater BONES, the plain entries).
@@ -493,12 +622,11 @@ export function casScreen(
     folder: string,
     rig: CasRig,
     names: ReadonlyMap<number, string> = new Map(),
+    extra: ExtraScripts = new Map(),
 ): { script: string; main: string } | undefined {
     const main = qb.checksum(rig.menu.script);
     const callers = new Map<number, string>();
-    for (const file of fs.readdirSync(folder).sort()) {
-        if (!file.toLowerCase().endsWith(".qb")) continue;
-        const data = fs.readFileSync(path.join(folder, file));
+    for (const [, data] of qbFiles(folder, extra)) {
         const toks = [...qb.tokens(data, qb.RANDOM_WEIGHTS[rig.install])];
         const nameOf = new Map<number, string>();
         for (const [, ty, p] of toks)
@@ -635,14 +763,17 @@ export function buildCasSet(
     // the texture files they name are the set's own too, as the set's scripts' (CasSet.owned: the texts rewritten)
     owned: readonly string[] = [],
 ): CasSet {
-    const source = readSource(folder, decompile, rig.install);
+    // (round T1CAS) its game's files - the parts, pictures, bind pose and the level script files the set reads too
+    const casFilesOf = casFiles(rig, install);
+    const extra = casFilesOf.extraScripts;
+    const source = readSource(folder, decompile, rig.install, extra);
     // the scripts the set names: THUG2's where it has one, else the source game's translated
     const t2 = new scriptPort.Thug2(game);
     // (round CAREERCAS2: THUG2's front-end menu scripts - the CAS screens' own, mainmenu_cas.qb's - are THUG2's too)
     const thug2Has = (k: number): boolean => t2.scripts.has(k) || thug2Menus.has(k);
     // (round CAREERPLAY2) its game's Create-a-Skater screen - the frame its pages are built in (casScreen) - and the
     // port's names for it
-    const screen = casScreen(folder, rig, source.names);
+    const screen = casScreen(folder, rig, source.names, extra);
     const portNames = casScreenNames(id);
     const names = new Map(source.names);
     for (const n of [...Object.values(portNames), "page", "page_params"]) names.set(qb.checksum(n), n);
@@ -655,6 +786,7 @@ export function buildCasSet(
         rig,
         names,
         screen === undefined ? undefined : { screen: portNames.open, isPage },
+        extra,
     );
     if (categories !== undefined)
         source.text.set(qb.checksum(CATEGORIES), { name: CATEGORIES, value: categories.value, file: "(its menu)" });
@@ -664,23 +796,50 @@ export function buildCasSet(
     const scriptsNamed = new Set<number>();
     const todo = [...roots];
     for (const k of roots) chosen.add(k);
-    while (todo.length) {
-        const k = todo.pop()!;
-        for (const n of namesInText(source.text.get(k)!.value)) {
-            if (chosen.has(n) || peds.has(n) || trickFields.has(n)) continue;
-            if (source.text.has(n)) {
+    // (round T1CAS) a career without its game's trick set skates with THUG2's tricks (THUG1's until round T1SKATER): its
+    // roster's key bindings - the tricks its skaters are given - aren't followed into its game's trick globals
+    const rosterKey = qb.checksum("master_skater_list");
+    const closureText = (k: number): string => {
+        const value = source.text.get(k)!.value;
+        return k === rosterKey && trickFields.size === 0 ? withoutFields(value, ROSTER_BINDINGS) : value;
+    };
+    const close = (): void => {
+        while (todo.length) {
+            for (const n of namesInText(closureText(todo.pop()!))) {
+                if (chosen.has(n) || peds.has(n) || trickFields.has(n)) continue;
+                if (source.text.has(n)) {
+                    chosen.add(n);
+                    todo.push(n);
+                } else if (source.scripts.has(n)) scriptsNamed.add(n);
+            }
+        }
+    };
+    close();
+    // (round T1CAS) a THUG2 Create-a-Skater screen the set names (kept THUG2's: a screen of the same name - THUG1's
+    // Pre-made Skaters row opens THUG2's edit_skater_premade_skater_menu) reads the set's data by name: a global it reads
+    // that its game defines and whose value is made of the set (names one of the set's globals) is
+    // the set's too - custom_male_appearances, THUG1's premade skaters' looks. Other globals such a screen reads (its
+    // helper texts, its variables) stay THUG2's.
+    const menuBodies = thug2MenuBodies(game);
+    for (let more = true; more; ) {
+        more = false;
+        for (const screenName of [...scriptsNamed].filter((n) => thug2Menus.has(n))) {
+            for (const n of menuBodies.get(screenName) ?? []) {
+                const g = source.text.get(n);
+                if (g === undefined || chosen.has(n) || peds.has(n) || trickFields.has(n)) continue;
+                if (![...namesInText(g.value)].some((m) => chosen.has(m))) continue;
                 chosen.add(n);
                 todo.push(n);
-            } else if (source.scripts.has(n)) scriptsNamed.add(n);
+                more = true;
+            }
         }
+        close();
     }
 
     // models and textures: the strings the set names, made the overlay's
     const files = new Map<string, Buffer>();
-    const data = findCaseless(install, "data");
-    if (data === null) throw new Error(`${install}: no data folder`);
     const own = "own" in skin ? skin.own : undefined;
-    const rebind = "retarget" in skin ? thps4Rebind(install, skin.retarget) : undefined;
+    const rebind = "retarget" in skin ? rebindOf(casFilesOf, skin.retarget) : undefined;
     const rebindStats: RebindStats = { vertices: 0, worst: 0, mean: 0 };
     const meshes = new Set<string>();
     const textures = new Set<string>();
@@ -689,10 +848,14 @@ export function buildCasSet(
     const texturesMissing: string[] = [];
     // (round T4CAS3: on its game's own skeleton every source bone is there - named as the skeleton names it)
     const sourceBones = new Set("own" in skin ? skin.own.sourceIds : skin.retarget.source.ids);
+    // (round T1CAS: THUG1's bones are THUG2's of the same names - thug1Retarget)
+    const targetBones = new Set("retarget" in skin ? skin.retarget.target.ids : []);
     const bones: BoneNames =
-        own === undefined
-            ? boneNames()
-            : { get: (name) => (sourceBones.has(qb.checksum(name)) ? own.boneName(name) : undefined) };
+        own !== undefined
+            ? { get: (name) => (sourceBones.has(qb.checksum(name)) ? own.boneName(name) : undefined) }
+            : rig.install === "thug1"
+              ? { get: (name) => (targetBones.has(qb.checksum(name)) ? name : undefined) }
+              : boneNames();
     const isBone = (name: string): boolean => sourceBones.has(qb.checksum(name));
     // (round CAREERSHOP) a texture its game's data names - a string "textures\..." in the set's globals and in the
     // scripts brought with it (THPS4's boardshop_create_deck_menu: a locked deck's "textures\boards\LockedB01", which
@@ -746,19 +909,18 @@ export function buildCasSet(
     // (each model's files as the converter's writeModel makes them: an empty collision beside it)
     const emptyCol = thug2Col.writeCol({ objects: [], pad: 0 });
     for (const rel of [...meshes].sort()) {
-        const found = thps4Peds.modelFilesIn(data, rel);
-        if (found === null) {
-            meshesMissing.push(rel);
-            continue;
-        }
         const mesh = `${modelFolder(id)}/${rel.toLowerCase()}`;
-        let converted: thps4Peds.ConvertedModel;
+        let converted: CasModel | null;
         try {
-            converted = thps4Peds.convertModel(found, mesh);
+            converted = casFilesOf.model(rel, mesh);
         } catch (e) {
             // (by name: a linked converter may bring its own copy of the core's class)
             if (!(e instanceof Error && e.name === "FormatError")) throw e;
             meshesUnread.push(`${rel}: ${e.message}`);
+            continue;
+        }
+        if (converted === null) {
+            meshesMissing.push(rel);
             continue;
         }
         // (round T4CAS3: on the game's own skeleton the part is the converter's skin as it is)
@@ -796,22 +958,16 @@ export function buildCasSet(
     // the deck page's `pad_back boardshop_menu_exit`), which the translator doesn't follow: the row did nothing
     const followed: number[] = [];
     if (brought.length) {
-        const sources = fs
-            .readdirSync(folder)
-            .filter((n) => n.toLowerCase().endsWith(".qb"))
-            .sort()
+        const sources = qbFiles(folder, extra)
             // (round CAREERPLAY2: its game's career commands the career's wherever they're named - statements, conditions,
             // values - before the translator reads them: SetGlobalFlag is one THUG2 leaves out of a level's scripts,
             // and a condition in brackets, `if NOT ( GetGlobalFlag ... )`, wasn't renamed)
             .map(
-                (n) =>
+                ([n, data]) =>
                     new scriptPort.Source(
-                        withCareerCommands(
-                            fs.readFileSync(path.join(folder, n)),
-                            qb.RANDOM_WEIGHTS[rig.install],
-                            renames,
-                        ),
+                        withCareerCommands(data, qb.RANDOM_WEIGHTS[rig.install], renames),
                         n,
+                        qb.RANDOM_WEIGHTS[rig.install],
                     ),
             );
         let out = new Map<number, Buffer>();
@@ -868,17 +1024,12 @@ export function buildCasSet(
     // THUG2's data hasn't: loaded as nothing and copied from, the game crashed on the skater select)
     const ownedNs = owned.map(ownTextures);
     for (const rel of [...textures].sort()) {
-        const parts2 = rel.split("/");
-        const dir = findCaseless(data, "textures", ...parts2.slice(0, -1));
-        const file = dir === null ? undefined : textureFile(fs.readdirSync(dir), parts2.at(-1)!);
-        if (dir === null || file === undefined) {
+        const picture = casFilesOf.texture(rel);
+        if (picture === null) {
             texturesMissing.push(rel);
             continue;
         }
-        files.set(
-            `${textureFolder(id)}/${rel.toLowerCase()}.img.xbx`,
-            nativeCashPanel(fs.readFileSync(path.join(dir, file))),
-        );
+        files.set(`${textureFolder(id)}/${rel.toLowerCase()}.img.xbx`, picture);
     }
     const nameText = (k: number): string => qb.nameText(k, names);
     const global = setGlobal(id);
@@ -962,6 +1113,28 @@ export function thug2MenuScripts(game: string): Set<number> {
     if (file === null) return out;
     for (const [, data] of prx.entries(file, (n) => n.toLowerCase().endsWith(".qb")))
         for (const s of scriptPort.scriptsDefinedIn(data, "thug2")) out.add(s);
+    return out;
+}
+
+// (round T1CAS) The names each script of THUG2's front-end level uses (its body's name tokens) - what its Create-a-Skater
+// screens read.
+export function thug2MenuBodies(game: string): Map<number, Set<number>> {
+    const file = findCaseless(game, ...MENU_SCRIPTS_PRX);
+    const out = new Map<number, Set<number>>();
+    if (file === null) return out;
+    for (const [, data] of prx.entries(file, (n) => n.toLowerCase().endsWith(".qb"))) {
+        const toks = [...qb.tokens(data, true)];
+        let body: Set<number> | null = null;
+        for (let i = 0; i < toks.length; i++) {
+            const [, ty, p] = toks[i]!;
+            if (ty === 0x23 && toks[i + 1]?.[1] === 0x16) {
+                body = new Set();
+                out.set(toks[i + 1]![2].readUInt32LE(0), body);
+                i++;
+            } else if (ty === 0x24) body = null;
+            else if (ty === 0x16 && body !== null) body.add(p.readUInt32LE(0));
+        }
+    }
     return out;
 }
 
