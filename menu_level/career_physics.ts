@@ -112,6 +112,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "goal_timers_off_run_clock",
     "landing_frame_keeps_ground_gaps",
     "lip_start_rides_object",
+    "object_exists_reads_id_zero",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -175,6 +176,15 @@ export const LIP_START_RIDES_OBJECT: Readonly<Record<string, string>> = {
         "leaving the lip puts the skater there (0x004BC960)",
 };
 export const LIP_START_CARRIED = "lip_start_rides_object";
+// (round LIONS2) Which source games' ObjectExists looked up id 0 - the local skater - when it was given no id= (the id
+// unnamed, as in THPS4's skutils.qb ped_speech_accept: `if NOT ObjectExists <ped_id> return`) - where; made the engine
+// difference object_exists_reads_id_zero (THUG2's is false then). THPS3's scripts never call it without id=.
+export const OBJECT_EXISTS_ID_ZERO: Readonly<Record<string, string>> = {
+    THPS4:
+        "ObjectExists 0x00428170 looks up (0x004281B9-0x004281F2) whatever its id resolver 0x00475010 gives back - id= " +
+        "as a structure, a name or a number, else 0 - with no test that one was found",
+};
+export const OBJECT_EXISTS_ZERO = "object_exists_reads_id_zero";
 // The career's engine flags with its game's facts above added.
 export function withEngineFacts(game: string, engine: readonly string[] = []): string[] {
     const source = game.toUpperCase();
@@ -185,6 +195,7 @@ export function withEngineFacts(game: string, engine: readonly string[] = []): s
         ...(GOAL_TIMERS_OFF_RUN_CLOCK[source] !== undefined ? [GOAL_TIMERS_OWN] : []),
         ...(LANDING_FRAME_KEEPS_GAPS[source] !== undefined ? [LANDING_GAPS] : []),
         ...(LIP_START_RIDES_OBJECT[source] !== undefined ? [LIP_START_CARRIED] : []),
+        ...(OBJECT_EXISTS_ID_ZERO[source] !== undefined ? [OBJECT_EXISTS_ZERO] : []),
     ];
     return [...engine, ...facts.filter((fact) => !engine.includes(fact))];
 }

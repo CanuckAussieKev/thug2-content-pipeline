@@ -9,6 +9,7 @@ import {
     GOALS_LATE,
     LANDING_GAPS,
     LIP_START_CARRIED,
+    OBJECT_EXISTS_ZERO,
     RUN_START_RESEED,
     SPARKS_END,
     statIndexOf,
@@ -159,6 +160,7 @@ test("withEngineFacts: what a career's game's engine did added, once", () => {
         GOAL_TIMERS_OWN,
         LANDING_GAPS,
         LIP_START_CARRIED,
+        OBJECT_EXISTS_ZERO,
     ]);
     assert.deepEqual(withEngineFacts("thug1"), []);
 });
