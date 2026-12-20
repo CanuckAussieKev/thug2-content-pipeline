@@ -358,18 +358,50 @@ export function freeSkateLevels(staging: string): { notRun: Map<string, number>;
 }
 
 // The career entry's own scripts per level (careers/<id>.json levels[]: goals_script, load_script).
+// (round GATEFIX) And the scripts the career's story data has the engine run in a level: its new story's start level's
+// entry (story.new_story.levels[]), each cinematic's script in the level its load script loads and the script the
+// Create-a-Skater's DONE goes on with (after_cas) in the start level. The overlay's story scripts call them by name, so
+// they are entry points of those levels (THUG1's show_intro_2 -> end_intro_2 -> exit_cas -> load_cas_textures_to_main_memory:
+// without them the conversion never saw the source's definition of what they reach, and the audit did).
 export function careerEntries(staging: string, id: string): Map<string, number[]> {
     const out = new Map<string, number[]>();
     const file = path.join(staging, "careers", `${id}.json`);
     if (!fs.existsSync(file)) return out;
+    interface Entry {
+        level: string;
+        goals_script?: string;
+        load_script?: string;
+    }
     const data = JSON.parse(fs.readFileSync(file, "utf-8")) as {
-        levels?: { level: string; goals_script?: string; load_script?: string }[];
+        levels?: Entry[];
+        story?: {
+            new_story?: {
+                start?: string;
+                after_cas?: string;
+                cinematics?: { load_script: string; script: string }[];
+                levels?: Entry[];
+            };
+        };
     };
-    for (const l of data.levels ?? [])
-        out.set(
-            l.level.toLowerCase(),
-            [l.goals_script, l.load_script].filter((s): s is string => s !== undefined).map((s) => qb.checksum(s)),
-        );
+    const add = (level: string, names: (string | undefined)[]): void => {
+        const key = level.toLowerCase();
+        const list = out.get(key) ?? [];
+        for (const n of names) if (n !== undefined) list.push(qb.checksum(n));
+        out.set(key, list);
+    };
+    const story = data.story?.new_story;
+    const entries = [...(data.levels ?? []), ...(story?.levels ?? [])];
+    for (const l of entries) add(l.level, [l.goals_script, l.load_script]);
+    if (story !== undefined) {
+        const levelOf = (load: string | undefined): string | undefined =>
+            load === undefined ? undefined : entries.find((l) => l.load_script === load)?.level;
+        for (const c of story.cinematics ?? []) {
+            const level = levelOf(c.load_script);
+            if (level !== undefined) add(level, [c.script]);
+        }
+        const start = levelOf(story.start);
+        if (start !== undefined) add(start, [story.after_cas]);
+    }
     return out;
 }
 

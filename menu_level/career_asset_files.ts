@@ -17,6 +17,13 @@
 //
 // <folder>: a THUG2 game folder with converted careers (an unpacked one is read from its thug2-decomp-backup's .qb;
 // its loose Data files count as the archives' would). Read only. --check: exit 1 on a missing file.
+//
+// (round GATEFIX) A model of a career's converted Create-a-Skater set (models/<id>_cas/...) its source game lacks too is
+// the source's own gap, not a port loss: THUG1's part lists name ped_male/ped_testing.skin and its archives hold no such
+// file (only a loose Ped_Testing.skin in an older format, which THUG1's loader - it reads <name>.skin.xbx - never opens).
+// The audit tells the two apart by asking the source install (SOURCE_HAS: one checker per source game that has one):
+// the file is reported under `sourceGaps`, not `missing`. The name stays in the set (ports drop nothing); a game with no
+// checker keeps every absent file in `missing`.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -24,7 +31,9 @@ import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import { exitWith, isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
+import { Thug1CasFiles } from "thug2-thug1-level-converter/thug1_levels/thug1_cas.ts";
 import { installPath } from "../install_path.ts";
+import { modelFolder } from "./career_cas.ts";
 import { gameRoot, INSTALLED_GLOBALS } from "./career_resolution.ts";
 
 // A file a string names, as the game's file system holds it (lower case, "/"), or null for a string that names none:
@@ -102,38 +111,71 @@ export function gameFiles(game: string): Set<string> {
 
 export interface CareerFiles {
     named: number;
-    missing: Named[];
+    missing: Named[]; // files the port should have brought (the game has none of them)
+    sourceGaps: Named[]; // files the career's source game lacks too (checked in its install)
 }
 
-export function auditFiles(game: string, careers?: readonly string[]): Record<string, CareerFiles> {
+// Whether a career's source game holds a model (`rel`: its path under models\\ as the part list names it, "ped_male/ped_testing.skin").
+export type SourceHas = (install: string, rel: string) => boolean;
+
+export const SOURCE_HAS: Readonly<Record<string, SourceHas>> = {
+    thug1: (install, rel) => new Thug1CasFiles(install).archived(`models\\${rel.replaceAll("/", "\\")}.xbx`) !== null,
+};
+
+// Where a source game is installed, by career id (read only).
+export const SOURCE_INSTALLS: Readonly<Record<string, string>> = { thug1: "C:/Games/THUG1" };
+
+export function auditFiles(
+    game: string,
+    careers?: readonly string[],
+    sources: Readonly<Record<string, string>> = SOURCE_INSTALLS,
+): Record<string, CareerFiles> {
     const levelsQb = fs.readFileSync(path.join(gameRoot(game), "thug2-decomp-data", "scripts", "game", "levels.qb"));
     const have = gameFiles(game);
     const report: Record<string, CareerFiles> = {};
     for (const n of namedFiles(levelsQb, careers)) {
-        const r = report[n.career] ?? { named: 0, missing: [] };
+        const r = report[n.career] ?? { named: 0, missing: [], sourceGaps: [] };
         report[n.career] = r;
         r.named++;
-        if (!have.has(n.file)) r.missing.push(n);
+        if (have.has(n.file)) continue;
+        (sourceLacks(n, sources) ? r.sourceGaps : r.missing).push(n);
     }
     return report;
 }
 
+// A converted set's model (models/<id>_cas/<rel>.xbx) the career's source game doesn't hold.
+function sourceLacks(n: Named, sources: Readonly<Record<string, string>>): boolean {
+    const has = SOURCE_HAS[n.career];
+    const install = sources[n.career];
+    const prefix = `${modelFolder(n.career)}/`;
+    if (has === undefined || install === undefined || !fs.existsSync(install) || !n.file.startsWith(prefix))
+        return false;
+    return !has(install, n.file.slice(prefix.length).replace(/\.xbx$/, ""));
+}
+
 export function main(argv: string[] = process.argv.slice(2)): number {
-    const { values } = parseCli("career_asset_files.ts --game <folder> [--career <id>]... [--json] [--check]", {
-        args: argv,
-        options: {
-            game: { type: "string" },
-            career: { type: "string", multiple: true },
-            json: { type: "boolean", default: false },
-            check: { type: "boolean", default: false },
+    const { values } = parseCli(
+        "career_asset_files.ts --game <folder> [--thug1 <THUG1>] [--career <id>]... [--json] [--check]",
+        {
+            args: argv,
+            options: {
+                game: { type: "string" },
+                thug1: { type: "string", default: "C:/Games/THUG1" },
+                career: { type: "string", multiple: true },
+                json: { type: "boolean", default: false },
+                check: { type: "boolean", default: false },
+            },
         },
-    });
+    );
     if (values.game === undefined) exitWith("career_asset_files.ts: --game is required");
-    const report = auditFiles(values.game, values.career ?? []);
+    const report = auditFiles(values.game, values.career ?? [], { thug1: values.thug1 });
     if (values.json) print(JSON.stringify(report, null, 2));
     else
         for (const [id, r] of Object.entries(report)) {
-            print(`== ${id}: ${r.named} files named, ${r.missing.length} missing`);
+            print(
+                `== ${id}: ${r.named} files named, ${r.missing.length} missing, ${r.sourceGaps.length} its source game lacks too`,
+            );
+            for (const m of r.sourceGaps) print(`source gap ${m.set} ${m.global}: ${m.value} (${m.file})`);
             for (const m of r.missing) print(`missing ${m.set} ${m.global}: ${m.value} (${m.file})`);
         }
     const missing = Object.values(report).reduce((a, r) => a + r.missing.length, 0);
