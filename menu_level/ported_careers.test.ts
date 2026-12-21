@@ -1,6 +1,9 @@
 // NOT ORIGINAL - ported_careers.ts: the careers' overlay edits, and none without a career.
 
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { test } from "node:test";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { type HudProfile, PAUSE_HUD } from "./ported_career_hud.ts";
@@ -43,6 +46,7 @@ import {
     shopGlobalScripts,
     storyCasNextScript,
     storyEntryText,
+    streamPacksBeside,
     unlockText,
     withFrontEndMenus,
     withStoryGoalManager,
@@ -1637,4 +1641,19 @@ test("new story (round T1CUT2): its start level, its cinematics by level, its Cr
         /spawns = \(\(<story>\.new_story\)\.cas_spawns\)[\s\S]*?spawnscript <spawn>/,
     );
     assert.ok(!addToFrontEnd(FRONT_END, [CAREER]).includes("change in_cinematic_sequence"));
+});
+
+test("streamPacksBeside: the staging folder's stream packs (a folder with pcm.wad), not its music (round T1VOICE)", () => {
+    const staging = fs.mkdtempSync(path.join(os.tmpdir(), "packs-"));
+    try {
+        fs.mkdirSync(path.join(staging, "careers"));
+        assert.deepEqual(streamPacksBeside(path.join(staging, "careers")), []);
+        fs.mkdirSync(path.join(staging, "streams", "thug1"), { recursive: true });
+        fs.mkdirSync(path.join(staging, "streams", "music"), { recursive: true });
+        fs.writeFileSync(path.join(staging, "streams", "thug1", "pcm.wad"), "");
+        fs.writeFileSync(path.join(staging, "streams", "music", "0badf00d.bik"), "");
+        assert.deepEqual(streamPacksBeside(path.join(staging, "careers")), ["thug1"]);
+    } finally {
+        fs.rmSync(staging, { recursive: true, force: true });
+    }
 });

@@ -1529,6 +1529,24 @@ export function loadCareers(game: string): Career[] {
     return careers;
 }
 
+// (round T1VOICE) A career's own stream packs: the folders of its converter's staging folder's streams that hold a pack
+// (<staging>\streams\<folder>\pcm.wad - core level_port/stream_pack.ts; installed into the overlay's streams\<folder>
+// as they are, core ported_levels.installFiles). The staging folder is the career json's (careers\..).
+export function careerStreamPacks(career: Career): string[] {
+    const folder = careerFolder.get(career);
+    return folder === undefined ? [] : streamPacksBeside(folder);
+}
+// The pack folders of the staging folder whose careers folder is `careersFolder`.
+export function streamPacksBeside(careersFolder: string): string[] {
+    const streams = path.join(careersFolder, "..", "streams");
+    if (!fs.existsSync(streams) || !fs.statSync(streams).isDirectory()) return [];
+    return fs
+        .readdirSync(streams, { withFileTypes: true })
+        .filter((e) => e.isDirectory() && fs.existsSync(path.join(streams, e.name, "pcm.wad")))
+        .map((e) => e.name)
+        .sort();
+}
+
 function quoted(text: string): string {
     return `"${text.replaceAll('"', "")}"`;
 }
@@ -1996,6 +2014,10 @@ export function careersGlobal(careers: readonly Career[]): string {
         // data\movies\bik\<movies>_<base name>.bik only, never THUG2's movie of the same base name - THPS4's "movies\hawk"
         // was THUG2's hawk.bik. No such file: not played, logged - engine/media/movie.h movie_source)
         const movies = ` movies=${quoted(career.game.toLowerCase())}`;
+        // (round T1VOICE: stream_packs - its game's stream packs, looked up first while it runs - the engine's
+        // ported_career.cpp use_career_streams, src/engine/audio/stream.h prefer_stream_packs)
+        const packs = careerStreamPacks(career);
+        const streamPacks = packs.length ? ` stream_packs=[${packs.map(quoted).join(" ")}]` : "";
         // (round GAMEUI: skin - the front end's look while the career runs, its game's: the engine's style system,
         // src/frontend/new_frontend_style.h, has a skin per source game; one it doesn't know is drawn in THUG2's)
         // (round UISKATER: skin_fonts / menu_sounds - its game's menu fonts and sounds, career_skin.ts)
@@ -2017,7 +2039,7 @@ export function careersGlobal(careers: readonly Career[]): string {
         );
         for (const level of career.levels) lines.push(`        ${levelEntryText(career, level)}`);
         lines.push(
-            `    ]${pauseLists}${resetGoals}${skaterVoice}${movies}${skin}${levelModelsText(career)}${shopText(career.shop)}}`,
+            `    ]${pauseLists}${resetGoals}${skaterVoice}${movies}${streamPacks}${skin}${levelModelsText(career)}${shopText(career.shop)}}`,
         );
     }
     lines.push("]");
