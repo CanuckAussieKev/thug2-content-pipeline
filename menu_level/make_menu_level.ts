@@ -1105,6 +1105,15 @@ async function main(): Promise<number> {
                 print(`career HUD: ${profile.game}'s - ${files} pictures and fonts`);
             }
         }
+        // (round T1GAP5) Each career's own fonts under its HUD scripts' names (ported_career_hud.ts writeCareerFonts):
+        // into the overlay, named in the career's entry.
+        {
+            const installs = loadingArtGames.findInstalls(loadingArtOverrides);
+            for (const line of portedCareers.addFonts(careers, (g) =>
+                portedCareerHud.writeCareerFonts(out, g, installs[g.toLowerCase() as loadingArtGames.Game]),
+            ))
+                print(line);
+        }
         // (round UISKATER) Each career's menu skin (career_skin.ts): its game's menu fonts and sounds into the overlay,
         // named in the career's entry.
         {

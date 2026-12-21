@@ -124,6 +124,51 @@ export function writeCareerPictures(overlay: string, game: string, install: stri
     return files.length;
 }
 
+// --- (round T1GAP5) A career's own fonts under its HUD scripts' names -------------------------------------------------
+//
+// A career whose HUD is its own game's scripts (THUG1's create_panel_stuff, brought by its converter) draws with the
+// font names those scripts give - the names THUG2's fonts have too. Its game's font of such a name is written into the
+// overlay as fonts\<file>.fnt.xbx and named in the career's entry (`fonts`): the engine loads it as the career begins and
+// draws it for the name while the career runs (src/game/skate/ported_career.cpp use_career_fonts, render::set_font_alias).
+// THUG1: the goal clock (create_panel_stuff's the_time: font=newtimerfont) - THUG1's newtimerfont is its own (31 texels
+// high to THUG2's 24), loaded by its new_screen_element_test (scripts\game\menu\gamemenu.qb) with char_spacing=0.5.
+export interface CareerFont {
+    name: string; // the name its scripts draw with
+    file: string; // the overlay's fonts\<file>.fnt.xbx
+    parts: readonly string[]; // the source font under the install
+    params: string; // its LoadFont parameters, as its game gave them
+}
+export const GAME_FONTS: Readonly<Record<string, readonly CareerFont[]>> = {
+    THUG1: [
+        {
+            name: "newtimerfont",
+            file: "thug1_newtimerfont",
+            parts: ["data", "fonts", "newtimerfont.fnt"],
+            params: "char_spacing=0.5",
+        },
+    ],
+};
+// Writes a game's career fonts into the overlay's fonts\ when its install is there: the entry's fonts=[...] text ("" for
+// none) and the number written.
+export function writeCareerFonts(
+    overlay: string,
+    game: string,
+    install: string | undefined,
+): { entry: string; written: number } {
+    const fonts = GAME_FONTS[game.toUpperCase()];
+    if (fonts === undefined || install === undefined) return { entry: "", written: 0 };
+    const out = path.join(overlay, "fonts");
+    const entries: string[] = [];
+    for (const font of fonts) {
+        const source = findCaseless(install, ...font.parts);
+        if (source === null) continue;
+        fs.mkdirSync(out, { recursive: true });
+        fs.writeFileSync(path.join(out, `${font.file}.fnt.xbx`), nativeFont(fs.readFileSync(source)));
+        entries.push(`{name=${font.name} font="${font.file}" ${font.params}}`);
+    }
+    return { entry: entries.length ? ` fonts=[${entries.join(" ")}]` : "", written: entries.length };
+}
+
 // --- (round CAREERHUD) Each ported career's HUD in its source game's look ----------------------------------------------
 //
 // While a ported career runs, the HUD is its source game's: the score, the trick string and its points, the special

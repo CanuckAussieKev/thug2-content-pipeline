@@ -1429,6 +1429,26 @@ export function addHud(
     return { profiles: [...profiles.values()].filter((p) => p !== undefined), report };
 }
 
+// (round T1GAP5) each career's own fonts' entry text (` fonts=[...]`, ported_career_hud.ts writeCareerFonts), set by
+// addFonts: `write(game)` writes a game's fonts once and gives the entry text and the count. A line per career.
+const careerFonts = new WeakMap<Career, string>();
+export function addFonts(
+    careers: readonly Career[],
+    write: (game: string) => { entry: string; written: number },
+): string[] {
+    const games = new Map<string, { entry: string; written: number }>();
+    const report: string[] = [];
+    for (const career of careers) {
+        const game = career.game.toUpperCase();
+        if (!games.has(game)) games.set(game, write(game));
+        const fonts = games.get(game)!;
+        if (fonts.written === 0) continue;
+        careerFonts.set(career, fonts.entry);
+        report.push(`career ${career.id}: ${fonts.written} font(s) of ${career.game}'s under its HUD's names`);
+    }
+    return report;
+}
+
 // (round UISKATER) Each career's menu skin from its game (career_skin.ts - `skinOf(game)`: once per game, undefined
 // when the game has none or isn't installed: the career's menus keep the house's fonts and sounds). Returns the skins
 // used (one per game) and a line per career for the report.
@@ -1828,6 +1848,15 @@ export function skaterProfileText(profile: CareerSkaterProfile | undefined): str
 export const GAMES_PAUSE_RESUMES_MUSIC: ReadonlySet<string> = new Set(["THPS3", "THPS4"]);
 export const pauseResumesMusic = (career: Career): boolean => GAMES_PAUSE_RESUMES_MUSIC.has(career.game.toUpperCase());
 
+// (round T1GAP5) The source games whose HUD clock showed the time left of every goal with a time limit: THUG1's goals
+// carry no show_goal_timer (none of its scripts gives one, its exe never reads the name - THUG2's goal clock asks for it,
+// Objective::shows_clock) and its HUD's the_time (panelstuff.qb create_panel_stuff) showed any timed goal's clock. A
+// career of these games says so in its entry (`goal_clock=time_limit`; the engine's ported_career.h
+// goal_clock_shows_time_limit). (THPS4's converter gives each of its goals show_goal_timer instead - thps4_career.ts.)
+export const GAMES_GOAL_CLOCK_TIME_LIMIT: ReadonlySet<string> = new Set(["THUG1"]);
+export const goalClockText = (career: Career): string =>
+    GAMES_GOAL_CLOCK_TIME_LIMIT.has(career.game.toUpperCase()) ? " goal_clock=time_limit" : "";
+
 // (round CAREERUI) A tier's points_to_open / places (CareerTier), a level's level-screen data (CareerLevel), the shop.
 function tierOpening(tier: GoalTier): string {
     const places = Object.entries(tier.places ?? {});
@@ -2003,6 +2032,8 @@ export function careersGlobal(careers: readonly Career[]): string {
         // (round THPS3PAUSE: the pause menu's lists - the source game's items, career_pause.ts)
         const pauseLists = pauseEntryText(career.game);
         const pauseMusic = pauseResumesMusic(career) ? " pause_resumes_music=1" : "";
+        const goalClock = goalClockText(career); // (round T1GAP5)
+        const ownFonts = careerFonts.get(career) ?? ""; // (round T1GAP5)
         // (round T3CHEATS2: reset_goals_script - its game's own Reset Level Goals, career_menus.ts RESET_GOALS_SCRIPTS)
         const resetGoals =
             career.reset_goals_script === undefined ? "" : ` reset_goals_script=${career.reset_goals_script}`;
@@ -2036,7 +2067,7 @@ export function careersGlobal(careers: readonly Career[]): string {
         );
         const rules = ruleText ? ` ${ruleText}` : "";
         lines.push(
-            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${unlockScript}${music}${tiers}${perSkater}${cheats}${moves}${pauseMusic}${pictures}${tricks}${cas}${ownDefs}${menu}${practice}${frontEndLayerText}${skaterProfile}${saveImport}${casFiles}${hud}${rules}${storyEntryText(career)} levels=[`,
+            `    {career=${career.id} title=${quoted(career.title)} per_goal=${perGoal} mode=${mode}${stats}${statNames}${physics}${cash}${prefix}${unlockScript}${music}${tiers}${perSkater}${cheats}${moves}${pauseMusic}${goalClock}${ownFonts}${pictures}${tricks}${cas}${ownDefs}${menu}${practice}${frontEndLayerText}${skaterProfile}${saveImport}${casFiles}${hud}${rules}${storyEntryText(career)} levels=[`,
         );
         for (const level of career.levels) lines.push(`        ${levelEntryText(career, level)}`);
         lines.push(
