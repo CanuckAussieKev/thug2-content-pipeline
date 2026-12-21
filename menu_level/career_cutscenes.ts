@@ -6,7 +6,8 @@
 // stand-ins are on THUG1's skater skeleton (THPS5_human, 55 bones) with THUG1's animation for it; the career's skater is
 // THUG2's rig (THPS6_Human, 50 bones - its Create-a-Skater parts re-skinned onto it by bone checksum: career_cas.ts
 // thug1Retarget). So each stand-in's animation is retargeted onto that rig by the same rule its parts were (the rig's
-// Retarget: each THPS6_Human bone from THUG1's bone of the same name, the others at rest), and the stand-in names the
+// Retarget: each THPS6_Human bone from THUG1's bone of the same name, the others at rest; the hips and the board - the
+// root's children - carry the clip's positions: round T1CUTACTORS), and the stand-in names the
 // rig's skeleton - every bone the animation moves is one the skater's model has. Interim until round T1SKATER decides
 // the career skater's rig (registered: docs/port-decisions.md).
 //
@@ -18,7 +19,7 @@ import { FormatError } from "thug2-level-converter-core/level_port/binio.ts";
 import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
 import { hex8 } from "thug2-level-converter-core/lib/text.ts";
 import * as cuts from "thug2-thug1-level-converter/thug1_levels/thug1_cutscenes.ts";
-import type { Retarget } from "../retarget/retarget.ts";
+import type { Clip, Retarget } from "../retarget/retarget.ts";
 import { readClip, toAnim } from "../thps4_skater/convert.ts";
 
 // The skater rig's skeleton (THUG2's, loaded by the game at start-up: Data\skeletons\THPS6_Human.ske.xbx - the rig
@@ -35,7 +36,20 @@ export interface StandIns {
     worst: number; // the largest pose error (degrees: bone directions against the source's)
     worstAt: string; // (where: the cutscene, the target bone)
     mean: number; // (the clips' mean pose errors' mean)
+    moving: number; // (round T1CUTACTORS) the clips that move a carried bone (the hips, the board) from its rest
     report: string[];
+}
+
+// (round T1CUTACTORS) Whether a clip moves one of the retarget's carried bones (Retarget "carry": the hips, the board)
+// away from its rest position - by more than a hundredth of a unit.
+export function movesCarried(clip: Clip, retarget: Retarget): boolean {
+    return retarget.map.rules.some((r) => {
+        if (r.kind !== "map" || !r.carry) return false;
+        const rest = retarget.source.rest[r.source]!.t;
+        return (clip.translations[r.source] ?? []).some(
+            (k) => Math.hypot(k.t[0] - rest[0], k.t[1] - rest[1], k.t[2] - rest[2]) > 0.01,
+        );
+    });
 }
 
 // The bone names of a skeleton file (u32 version, u32 flags, u32 count, the names).
@@ -63,6 +77,7 @@ export function standInsOnRig(data: Buffer, cut: string, retarget: Retarget): St
     let sum = 0;
     let measured = 0; // (clips with a bone to measure)
     let moved = 0;
+    let moving = 0;
     const out = objects.map((o) => {
         if (!cuts.isStandIn(o) || o.skeleton === 0) return o;
         const skeleton = entries.find((e) => e.type === cuts.TYPE.skeleton && e.name === o.skeleton);
@@ -77,6 +92,7 @@ export function standInsOnRig(data: Buffer, cut: string, retarget: Retarget): St
             if (anim === undefined) report.push(`${cut}: stand-in ${hex8(o.name)}'s animation not in the cutscene`);
             else {
                 const clip = readClip(anim.data, NO_TABLES, `${cut} ${hex8(o.anim)}`);
+                if (movesCarried(clip, retarget)) moving++;
                 const on = retarget.clip(clip);
                 const e = retarget.poseError(clip, on);
                 if (Number.isFinite(e.mean)) {
@@ -87,7 +103,7 @@ export function standInsOnRig(data: Buffer, cut: string, retarget: Retarget): St
                     worst = e.worst;
                     worstAt = `${cut} bone ${hex8(retarget.target.ids[e.bone] ?? 0)}`;
                 }
-                done.set(o.anim, toAnim(on, `${cut} ${hex8(o.anim)}`));
+                done.set(o.anim, cuts.cutsceneClip(toAnim(on, `${cut} ${hex8(o.anim)}`))); // (THUG2's cutscene clips' flag)
             }
         }
         return { ...o, skeleton: rig };
@@ -99,7 +115,16 @@ export function standInsOnRig(data: Buffer, cut: string, retarget: Retarget): St
             return anim === undefined ? e : { ...e, data: anim };
         }),
     );
-    return { bundle, standIns: moved, clips: done.size, worst, worstAt, mean: measured ? sum / measured : 0, report };
+    return {
+        bundle,
+        standIns: moved,
+        clips: done.size,
+        worst,
+        worstAt,
+        mean: measured ? sum / measured : 0,
+        moving,
+        report,
+    };
 }
 
 // Every cutscene a staging brings (<staging>\cutscenes, installed into the overlay's cutscenes folder by core's
@@ -110,6 +135,7 @@ export function writeStandIns(stagingCutscenes: string, overlay: string, retarge
     let cutscenes = 0;
     let standIns = 0;
     let clips = 0;
+    let moving = 0;
     let worst = 0;
     let worstAt = "";
     let sum = 0;
@@ -126,6 +152,7 @@ export function writeStandIns(stagingCutscenes: string, overlay: string, retarge
                 cutscenes++;
                 standIns += r.standIns;
                 clips += r.clips;
+                moving += r.moving;
                 sum += r.mean * r.clips;
                 if (r.worst > worst) {
                     worst = r.worst;
@@ -139,7 +166,7 @@ export function writeStandIns(stagingCutscenes: string, overlay: string, retarge
     report.unshift(
         `${who}: cutscenes' stand-ins on the skater's ${SKATER_SKELETON} - ${standIns} in ${cutscenes} cutscenes, ` +
             `${clips} animations retargeted (pose error mean ${(clips ? sum / clips : 0).toFixed(2)} degrees, worst ` +
-            `${worst.toFixed(2)} - ${worstAt})`,
+            `${worst.toFixed(2)} - ${worstAt}; ${moving} of them move the hips or the board, carried)`,
     );
     return report;
 }

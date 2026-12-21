@@ -25,7 +25,6 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
-import { type Track, writeAnim } from "thug2-level-converter-core/level_port/thug2_skeleton.ts";
 import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
 import { decodeLatin1 } from "thug2-level-converter-core/lib/text.ts";
 import * as thps3Peds from "thug2-thps3-level-converter/thps3_levels/thps3_peds.ts";
@@ -355,15 +354,6 @@ export function engineParticleTextures(id: string, install: string, particles: E
     return files;
 }
 
-// A retargeted clip as THUG2's file (frames -> seconds).
-export function toAnim(clip: Clip, name: string): Buffer {
-    const tracks: Track[] = clip.rotations.map((keys, b) => ({
-        rotations: keys.map((k) => ({ time: k.time / 60, q: k.q })),
-        translations: clip.translations[b]!.map((k) => ({ time: k.time / 60, t: k.t })),
-    }));
-    return writeAnim(clip.duration, tracks, name);
-}
-
 export interface BuiltAnims {
     files: Map<string, Buffer>; // overlay path (with /) -> bytes
     // (round CAREERCAS: the rig the clips were retargeted with - the career's CAS parts are re-skinned by it; none when
@@ -393,7 +383,7 @@ export function buildAnims(id: string, rows: readonly AnimRow[], rig: SkaterRig)
         const e = retarget.poseError(clips[n]!, out);
         worst = Math.max(worst, e.worst);
         mean += e.mean;
-        files.set(`${ourFile(id, row).replaceAll("\\", "/")}.xbx`, toAnim(out, row.desc));
+        files.set(`${ourFile(id, row).replaceAll("\\", "/")}.xbx`, thps4Skater.toAnim(out, row.desc));
     }
     const loads = rows
         .map(

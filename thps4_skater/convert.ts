@@ -229,13 +229,32 @@ export function thug2Skeleton(data: Buffer): Skeleton {
     return { ids, parents: s.parents, rest: s.rest };
 }
 
-// A retargeted clip as THUG2's file (frames -> seconds).
+// (round T1CUTACTORS) THUG2's animation cache: a compressed clip is copied into it the first time it plays unless its
+// flags have 0x1000 (JointClipFrames::get_frames), and an entry starts each bone's keys at a 16-bit byte offset - the
+// copy (the reference build's 0x00485270) writes at offset & 0xFFFF, so keys past 64 KB wrap round onto the first
+// bones'. THUG2 runs the cache as "fullres" (the startup script's DefCacheType: 20-byte rotation keys, 16-byte
+// translation keys). THUG2's own clips fit it or carry the flag (all its cutscene clips do); a retargeted clip has a
+// key a frame and may not fit.
+export const NO_CACHE_FLAG = 0x1000;
+const CACHE_OFFSET_LIMIT = 0x10000;
+export const fitsAnimCache = (rotationKeys: number, translationKeys: number): boolean =>
+    20 * rotationKeys < CACHE_OFFSET_LIMIT && 16 * translationKeys < CACHE_OFFSET_LIMIT;
+
+// A clip the cache can't hold played from its own keys: the no-cache flag set (its header: u32 version, flags,
+// f32 duration, u32 bones, rotation keys, translation keys).
+export function uncachedWhenTooLong(anim: Buffer): Buffer {
+    if (fitsAnimCache(anim.readUInt32LE(0x10), anim.readUInt32LE(0x14))) return anim;
+    anim.writeUInt32LE((anim.readUInt32LE(4) | NO_CACHE_FLAG) >>> 0, 4);
+    return anim;
+}
+
+// A retargeted clip as THUG2's file (frames -> seconds); one past the animation cache's reach isn't cached.
 export function toAnim(clip: Clip, name: string): Buffer {
     const tracks: Track[] = clip.rotations.map((keys, b) => ({
         rotations: keys.map((k) => ({ time: k.time / 60, q: k.q })),
         translations: clip.translations[b]!.map((k) => ({ time: k.time / 60, t: k.t })),
     }));
-    return writeAnim(clip.duration, tracks, name);
+    return uncachedWhenTooLong(writeAnim(clip.duration, tracks, name));
 }
 
 export const ourPath = (row: LoadRow): string => `${ANIM_ROOT}\\${row.path.replace(/^anims[\\/]/i, "")}`;
