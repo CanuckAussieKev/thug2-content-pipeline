@@ -371,5 +371,10 @@
         "name": "element3d_init_model",
         "reason": "(round SRCDEFS2) how the engine builds a 3D screen element's model: THUG2's Obj_InitModel parameters",
         "engine": "src/engine/ui/model_widget.cpp, src/game/skate/front_end_models.cpp"
+    },
+    {
+        "name": "playlist_tracks",
+        "reason": "(round T1MUSIC) the music player's playlist: THUG2's engine owns it - a career's soundtrack is its entry's music (the source game's own playlist_tracks, its songs converted: thug1_music.ts, thps3_music.ts, thps4_music.ts), which use_soundtrack puts in playlist_tracks' place with the songs it queues while the career runs; the source's value as a source global would name songs the player doesn't hold and race the soundtrack's install",
+        "engine": "src/engine/audio/music_player.cpp use_soundtrack; src/game/skate/ported_career.cpp use_career_soundtrack"
     }
 ]
