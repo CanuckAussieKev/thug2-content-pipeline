@@ -40,6 +40,7 @@ import {
     REPLAY_SCRIPTS,
     saveImportText,
     shopGlobalScripts,
+    storyCasNextScript,
     storyEntryText,
     unlockText,
     withFrontEndMenus,
@@ -1561,6 +1562,7 @@ test("new story (round T1CUT2): its start level, its cinematics by level, its Cr
                 global: "in_cinematic_sequence",
                 after_cas: "show_intro_2",
                 cas_spawns: ["set_cas_cam"],
+                cas_exit: "exit_cas",
                 cinematics: [{ load_script: "Load_bed", script: "thug1_new_story_load_cas" }],
                 levels: [{ ...CAREER.levels[0]!, level: "bed", load_script: "Load_bed", goals: [], frontend_level: 1 }],
             },
@@ -1581,7 +1583,13 @@ test("new story (round T1CUT2): its start level, its cinematics by level, its Cr
     assert.match(front, /new_story \{\n {12}ported_career_new_story career=<career>\n {12}return/);
     assert.match(
         addToLevels(LEVELS, [CAREER]),
-        /script ported_career_story_cas_done \{[\s\S]*?<after_cas>\n[\s\S]*?ported_career_story_play\n\}/,
+        /script ported_career_story_cas_done \{[\s\S]*?ported_career_story_cas_next career=[\s\S]*?<next>\n[\s\S]*?ported_career_story_play\n\}/,
+    );
+    // (round T1PAUSE: in the sequence its Done goes on with after_cas, outside it - the CAS room loaded from the pause
+    // menu - with cas_exit, by the sequence's global as THUG1's create_pre_cas_menu tests it)
+    assert.match(
+        storyCasNextScript([story]),
+        /script ported_career_story_cas_next \{\n {4}if ChecksumEquals a=<career> b=thug1 \{\n {8}if \(in_cinematic_sequence = 1\) \{\n {12}return next=show_intro_2\n {8}\} else \{\n {12}return next=exit_cas\n/,
     );
     // (round T1BEDROOM: the create options spawn what the source's menu spawned - THUG1's set_cas_cam - each time they open)
     assert.match(

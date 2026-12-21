@@ -37,6 +37,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { type LevelEntry, loadOf, structName } from "thug2-level-converter-core/level_port/ported_levels.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
@@ -419,6 +420,24 @@ export function careerEntries(staging: string, id: string): Map<string, number[]
     return out;
 }
 
+// (round T1PAUSE) The converted levels' own load scripts and level structures (levels.json: core ported_levels - the
+// overlay's Load_<level> / Level_<level>): the converter's port of the source game's (its Levels.qb's level structure:
+// the level's folder, its scripts' and skies' names, its lighting - in THUG2's form, its files the converted ones). A
+// name the source's Levels.qb defines too (THUG1's level_nj / load_nj) is the career's own definition, not THUG2's: the
+// source layer never puts the source's raw structure over it (THUG1's level_nj names levels\NJ\NJ_scripts.qb and
+// NJ.pre, files only THUG1 has - the career's NJ asked for them).
+export function portedLevelNames(staging: string): { scripts: number[]; globals: number[] } {
+    const out = { scripts: [] as number[], globals: [] as number[] };
+    const file = path.join(staging, "levels.json");
+    if (!fs.existsSync(file)) return out;
+    for (const l of (JSON.parse(fs.readFileSync(file, "utf-8")) as { levels?: LevelEntry[] }).levels ?? []) {
+        if (typeof l.level !== "string") continue;
+        out.scripts.push(qb.checksum(`Load_${loadOf(l)}`));
+        out.globals.push(qb.checksum(structName(l)));
+    }
+    return out;
+}
+
 export function emptyCode(): CareerCode {
     return { bodies: new Map(), scripts: new Set(), globals: new Set(), names: new Map() };
 }
@@ -447,6 +466,9 @@ export function addLevelsCode(
     const { notRun, named } = freeSkateLevels(staging);
     const entries = careerEntries(staging, id);
     const more = [...extraRoots];
+    const ported = portedLevelNames(staging);
+    for (const n of ported.scripts) code.scripts.add(n);
+    for (const n of ported.globals) code.globals.add(n);
     for (const l of levels) {
         const sources: [string, scriptPort.Source][] = [];
         const values = new Map<number, QbValue>();

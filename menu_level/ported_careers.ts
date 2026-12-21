@@ -1547,7 +1547,9 @@ export interface StoryData {
     // the sequence runs its script once loaded (`cinematics`: THUG1's StandardGameFlow branches); the career's
     // Create-a-Skater's DONE goes on with `after_cas` (THUG1's show_intro_2); (round T1BEDROOM) its create options spawn
     // `cas_spawns` each time they open (what THUG1's create_pre_cas_menu spawned: set_cas_cam - the room's camera, the
-    // skater posed for the menu)
+    // skater posed for the menu); (round T1PAUSE) outside the sequence (its global not 1 - the CAS room loaded by the pause
+    // menu's Edit Appearance, whose startup script opens the create options) the DONE goes on with `cas_exit` instead
+    // (THUG1's create_pre_cas_menu's other Done: exit_cas - back to the level it came from)
     new_story?: NewStoryData;
 }
 export interface NewStoryData {
@@ -1556,6 +1558,7 @@ export interface NewStoryData {
     cinematics: { load_script: string; script: string }[];
     after_cas?: string;
     cas_spawns?: string[];
+    cas_exit?: string;
     levels: CareerLevel[];
 }
 export interface DifficultyData {
@@ -1584,6 +1587,7 @@ function checkStory(career: Career, bad: (why: string) => never): void {
             start.global,
             ...(start.after_cas === undefined ? [] : [start.after_cas]),
             ...(start.cas_spawns ?? []),
+            ...(start.cas_exit === undefined ? [] : [start.cas_exit]),
             ...start.cinematics.flatMap((c) => [c.load_script, c.script]),
         ];
         if (!names.every((n) => typeof n === "string" && STORY_NAME.test(n)))
@@ -4007,9 +4011,28 @@ export function addToLevels(text: string, careers: readonly Career[]): string {
             // (round T1CUT2: the story's Create-a-Skater in any level - THUG1's new story opens it in its CAS room, from
             // Intro_01's exitScript; the front end's scripts aren't loaded there)
             STORY_CAS_SCRIPTS +
+            storyCasNextScript(careers) +
             shopGlobalScripts(careers) +
             careersHudScripts(careers),
     );
+}
+
+// (round T1PAUSE) The script a story career's create options' DONE goes on with (ported_career_story_cas_done, in any
+// level - the scripts of the levels): in the new story's sequence (its global 1) `after_cas`, else `cas_exit` - THUG1's
+// create_pre_cas_menu's two Done items, by its own test (show_intro_2 in the sequence; exit_cas - back to the level
+// the pause menu's Edit Appearance left - outside it). Returns next=<script>; none for a career without either.
+export function storyCasNextScript(careers: readonly Career[]): string {
+    const nexts = careers.flatMap((c) => {
+        const start = (c.story as StoryData | undefined)?.new_story;
+        if (start === undefined || (start.after_cas === undefined && start.cas_exit === undefined)) return [];
+        const step = (s: string | undefined): string => (s === undefined ? "" : `            return next=${s}\n`);
+        return [
+            `    if ChecksumEquals a=<career> b=${c.id} {\n` +
+                `        if (${start.global} = 1) {\n${step(start.after_cas)}        } else {\n${step(start.cas_exit)}        }\n` +
+                "    }\n",
+        ];
+    });
+    return `script ported_career_story_cas_next {\n${nexts.join("")}}\n`;
 }
 
 // (round T1STORY) init_goal_manager as THUG1's, in a story career: before the family trees, outside a network game,
@@ -4847,19 +4870,15 @@ script ported_career_story_cas_done {
     }
     PortedCareer_Save
     printf "ported career story: its skater made"
-    // (round T1CUT2: a new story's sequence goes on after its Create-a-Skater - THUG1's show_intro_2)
+    // (round T1CUT2: a new story's sequence goes on after its Create-a-Skater - THUG1's show_intro_2; round T1PAUSE:
+    // outside the sequence its other Done - THUG1's exit_cas, back to the level the pause menu left)
     ported_career_active_index
     if GotParam index {
-        if StructureContains structure=(ported_careers [<index>]) story {
-            story = (ported_careers [<index>].story)
-            if StructureContains structure=<story> new_story {
-                if StructureContains structure=(<story>.new_story) after_cas {
-                    after_cas = ((<story>.new_story).after_cas)
-                    if ScriptExists <after_cas> {
-                        <after_cas>
-                        return
-                    }
-                }
+        ported_career_story_cas_next career=(ported_careers [<index>].career)
+        if GotParam next {
+            if ScriptExists <next> {
+                <next>
+                return
             }
         }
     }

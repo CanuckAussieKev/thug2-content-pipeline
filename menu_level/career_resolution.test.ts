@@ -8,13 +8,16 @@ import { test } from "node:test";
 import { checksum, Name, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import { Tok } from "thug2-level-converter-core/level_port/script_port.ts";
 import {
+    addLevelsCode,
     type CareerCode,
     careerEntries,
     casLayer,
     checkEnums,
+    emptyCode,
     emptyDefinitions,
     engineRoots,
     HostList,
+    portedLevelNames,
     readEngineScripts,
     readHosts,
     readSource,
@@ -335,5 +338,44 @@ test("(round T1SHOPAI) a source game's scripts are read in its own format: THUG1
         assert.ok(!readSource(dir, false).scripts.has(checksum("Weighted")));
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test("(round T1PAUSE) a converted level's load script and level structure are the career's own, not the source's to bring", () => {
+    const staging = fs.mkdtempSync(path.join(os.tmpdir(), "ported-"));
+    try {
+        fs.writeFileSync(
+            path.join(staging, "levels.json"),
+            JSON.stringify({
+                levels: [
+                    { folder: "NJ", level: "nj" },
+                    { folder: "CAS_BEDROOM", level: "thug1_cas_bedroom" },
+                ],
+            }),
+        );
+        const ported = portedLevelNames(staging);
+        assert.deepEqual(ported.scripts, ["Load_nj", "Load_thug1_cas_bedroom"].map(checksum));
+        assert.deepEqual(ported.globals, ["Level_nj", "Level_thug1_cas_bedroom"].map(checksum));
+        const code = emptyCode();
+        addLevelsCode(code, path.join(staging, "levels"), staging, "x");
+        // THUG1's Levels.qb defines level_nj / load_nj too (its raw structure: NJ_scripts.qb, NJ.pre): no row - the
+        // career's own (the overlay's converted entry); a source structure of a level not converted stays a row
+        const source = emptyDefinitions();
+        const thug2 = emptyDefinitions();
+        for (const name of ["level_nj", "level_zz"]) {
+            source.globals.set(checksum(name), "{THUG1}");
+            source.names.set(checksum(name), name);
+            thug2.globals.set(checksum(name), "{port}");
+        }
+        source.scripts.set(checksum("load_nj"), "a");
+        thug2.scripts.set(checksum("load_nj"), "b");
+        code.bodies.set("nj_career.qb", new Map([[checksum("caller"), [n("load_nj"), n("level_nj"), n("level_zz")]]]));
+        const rows = thug2Resolved(code, source, thug2, new Map());
+        assert.deepEqual(
+            rows.map((r) => r.name),
+            ["level_zz"],
+        );
+    } finally {
+        fs.rmSync(staging, { recursive: true, force: true });
     }
 });
