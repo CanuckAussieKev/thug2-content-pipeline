@@ -44,6 +44,7 @@ import {
     calledPlace,
     casAnimScripts,
     dropStatsBlockMadeTwice,
+    FRONT_END_HOOKS,
     type FrontEndExtras,
     type FrontEndLayer,
     frontEndGotos,
@@ -4025,6 +4026,7 @@ export function addToLevels(text: string, careers: readonly Career[]): string {
             // Intro_01's exitScript; the front end's scripts aren't loaded there)
             STORY_CAS_SCRIPTS +
             storyCasNextScript(careers) +
+            FRONT_END_LEVEL_SCRIPTS + // (round T1NJPEDS: the front-end levels' own layer - withFrontEndMenus)
             shopGlobalScripts(careers) +
             careersHudScripts(careers),
     );
@@ -4089,6 +4091,24 @@ export function careerFrontEndLoads(career: Career): string[] {
 // loaded only with the main menu's level, Clothes' CAS (ported_career_cas_prepare's load_skater_stickers_to_main_memory:
 // edit_graphics_graphics) found none of them in the skate shop and GetArraySize ended the game. (round T1SHOPAI: THUG1's
 // CAS room the same - its EDIT CURRENT ended the game so - careerFrontEndLoads.)
+// (round T1NJPEDS) The files bring THUG2's front-end statements that light the skater with THUG2's main-menu level's
+// look (FRONT_END_HOOKS levelLights / skaterLights / selectLights: CasAI's and TauntAI's front_end_skater_lights reads
+// mainmenu_scripts.qb's skater_ambient_color / skater_diffuse_color1 / 2 - the main-menu level's own file, not one of
+// its more_level_qbs, so not brought). A front-end level whose career lends no layer there (THUG1's CAS room: the
+// story's front end, no front_end of the career's) read them as 0: the skater's own lights black from its create options
+// on, and the cutscene stand-in lent his model (Intro_02) black too. So each front-end level names a layer of its own
+// (FRONT_END_LEVEL_LAYER, the engine's level front_end_layer - career_moves.cpp place_front_end_layer; a career's
+// front_end_layer still wins in its own front-end level) lending those statements none: its level's lights light him,
+// as its game's did (none of the careers' games set its skater's lights in its front end - career_front_end.ts
+// skaterLights).
+export const FRONT_END_LEVEL_LAYER = "ported_career_front_end_level_layer";
+const FRONT_END_LEVEL_NONE = "ported_career_front_end_level_none";
+export const FRONT_END_LEVEL_SCRIPTS =
+    `${FRONT_END_LEVEL_LAYER} = {\n` +
+    [FRONT_END_HOOKS.levelLights, FRONT_END_HOOKS.skaterLights, FRONT_END_HOOKS.selectLights]
+        .map((hook) => `    ${hook}=${FRONT_END_LEVEL_NONE}\n`)
+        .join("") +
+    `}\nscript ${FRONT_END_LEVEL_NONE} {\n}\n`;
 export function withFrontEndMenus(text: string, loads: ReadonlySet<string>): string {
     if (!loads.size) return text;
     const block = (at: number): [number, number] => [at, text.indexOf("\n}", at)];
@@ -4110,7 +4130,11 @@ export function withFrontEndMenus(text: string, loads: ReadonlySet<string>): str
             own === null
                 ? `${struct}\n    ${list} `
                 : struct.slice(0, own.index) + list + struct.slice(own.index + own[0].length);
-        text = text.slice(0, start) + edited + text.slice(end);
+        // (round T1NJPEDS) its own layer, unless it names one (FRONT_END_LEVEL_LAYER)
+        const layered = /\bfront_end_layer=/.test(edited)
+            ? edited
+            : `${edited}\n    front_end_layer=${FRONT_END_LEVEL_LAYER} `;
+        text = text.slice(0, start) + layered + text.slice(end);
     }
     return text;
 }

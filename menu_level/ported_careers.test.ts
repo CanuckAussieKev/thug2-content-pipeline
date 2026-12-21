@@ -31,6 +31,7 @@ import {
     casFilesText,
     DECK_LOCKED_TEXT,
     DECK_REFUSED_SCRIPT,
+    FRONT_END_LEVEL_SCRIPTS,
     foreignBindings,
     gapMenuChanged,
     goalUtilitiesChanged,
@@ -1359,6 +1360,18 @@ test("front-end level loads the main menu's menu files", () => {
     assert.match(
         practice,
         /more_level_qbs=\[\n {8}"levels\\\\mainmenu\\\\mainmenu_cas\.qb" \n {8}"levels\\\\mainmenu\\\\edit_graphics_sprites\.qb" \n {4}\]/,
+    );
+    // (round T1NJPEDS) and its own layer: THUG2's main-menu lights none there
+    assert.match(practice, /\n {4}front_end_layer=ported_career_front_end_level_layer \n\}/);
+    assert.equal((out.match(/front_end_layer=/g) ?? []).length, 1);
+    const layered = text.replace(
+        "load_script=Load_practice \n",
+        "load_script=Load_practice \n    front_end_layer=own \n",
+    );
+    assert.doesNotMatch(withFrontEndMenus(layered, new Set(["Load_practice"])), /ported_career_front_end_level_layer/);
+    assert.match(
+        FRONT_END_LEVEL_SCRIPTS,
+        /^ported_career_front_end_level_layer = \{\n {4}front_end_level_lights=ported_career_front_end_level_none\n {4}front_end_skater_lights=ported_career_front_end_level_none\n {4}front_end_select_lights=ported_career_front_end_level_none\n\}\nscript ported_career_front_end_level_none \{\n\}\n$/,
     );
     assert.equal(withFrontEndMenus(text, new Set()), text);
 });
