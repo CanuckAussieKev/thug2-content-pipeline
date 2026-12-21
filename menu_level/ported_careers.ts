@@ -19,6 +19,7 @@ import * as portedLevels from "thug2-level-converter-core/level_port/ported_leve
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import { exitWith } from "thug2-level-converter-core/lib/cli.ts";
+import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
 import * as thps3Messages from "thug2-thps3-level-converter/thps3_levels/thps3_career_scripts.ts";
 import type { Retarget } from "../retarget/retarget.ts";
 import {
@@ -1538,11 +1539,11 @@ export function careerStreamPacks(career: Career): string[] {
 }
 // The pack folders of the staging folder whose careers folder is `careersFolder`.
 export function streamPacksBeside(careersFolder: string): string[] {
-    const streams = path.join(careersFolder, "..", "streams");
-    if (!fs.existsSync(streams) || !fs.statSync(streams).isDirectory()) return [];
+    const streams = findCaseless(path.dirname(careersFolder), "streams");
+    if (streams === null || !fs.statSync(streams).isDirectory()) return [];
     return fs
         .readdirSync(streams, { withFileTypes: true })
-        .filter((e) => e.isDirectory() && fs.existsSync(path.join(streams, e.name, "pcm.wad")))
+        .filter((e) => e.isDirectory() && findCaseless(streams, e.name, "pcm.wad") !== null)
         .map((e) => e.name)
         .sort();
 }
