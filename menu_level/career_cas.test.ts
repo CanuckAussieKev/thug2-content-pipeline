@@ -27,6 +27,7 @@ import {
     ROSTER_BINDINGS,
     renameBoneList,
     renameShape,
+    sameNameRules,
     screenAsTheSets,
     screenScripts,
     splitGlobals,
@@ -447,4 +448,23 @@ test("qbFiles (round T1CAS): the staged .qb in name order, then the level's scri
     fs.writeFileSync(path.join(dir, "c.txt"), "x");
     const names = qbFiles(dir, new Map([["cas_bedroom_scripts.qb", Buffer.from([0])]])).map(([n]) => n);
     assert.deepEqual(names, ["a.qb", "b.qb", "cas_bedroom_scripts.qb"]);
+});
+
+test("(round T1CUTACTORS) sameNameRules: bones by name; those hung from the root in both skeletons carry their clip's positions", () => {
+    const rest = (n: number) =>
+        Array.from({ length: n }, () => ({
+            q: [0, 0, 0, 1] as [number, number, number, number],
+            t: [0, 0, 1] as [number, number, number],
+        }));
+    // source: root, pelvis (root's), spine (pelvis's), jaw (spine's), board (root's)
+    const source = { ids: [1, 2, 3, 4, 5], parents: [-1, 0, 1, 2, 0], rest: rest(5) };
+    // target: root, pelvis, spine, board, extra (spine's - no source bone)
+    const target = { ids: [1, 2, 3, 5, 9], parents: [-1, 0, 1, 0, 2], rest: rest(5) };
+    assert.deepEqual(sameNameRules(source, target), [
+        { kind: "map", source: 0, carry: null },
+        { kind: "map", source: 1, carry: "scale" },
+        { kind: "map", source: 2, carry: null },
+        { kind: "map", source: 4, carry: "scale" },
+        { kind: "rest" },
+    ]);
 });

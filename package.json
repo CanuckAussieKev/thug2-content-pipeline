@@ -9,6 +9,7 @@
   },
   "commands": [
     "editor_import/import_levels.ts",
+    "menu_level/anim_cache_audit.ts",
     "menu_level/art_picks.ts",
     "menu_level/career_asset_files.ts",
     "menu_level/career_pictures.ts",

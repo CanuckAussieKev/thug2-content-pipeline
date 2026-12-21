@@ -41,7 +41,7 @@ import * as thps4Peds from "thug2-thps4-level-converter/thps4_levels/thps4_peds.
 import * as thps4Scripts from "thug2-thps4-level-converter/thps4_levels/thps4_scripts.ts";
 import { Thug1CasFiles } from "thug2-thug1-level-converter/thug1_levels/thug1_cas.ts";
 import { makeRebind, type Rebind, type RebindStats, rebindScene } from "../retarget/rebind.ts";
-import { type BoneRule, checkHierarchy, Retarget } from "../retarget/retarget.ts";
+import { type BoneRule, checkHierarchy, Retarget, type Skeleton } from "../retarget/retarget.ts";
 import type * as ska from "../thaw_bmx/ska.ts";
 import * as thps4Skater from "../thps4_skater/convert.ts";
 import type { OwnSkater } from "../thps4_skater/own_skeleton.ts";
@@ -483,15 +483,31 @@ export function casFiles(rig: CasRig, install: string): CasFiles {
 // four others, and added three), the others at rest; the parts are re-skinned by it (rebind.ts: a THUG1-only bone's
 // vertices move with its nearest mapped ancestor - the jaw's with the head). The skater still plays THUG2's clips (its
 // own are round T1SKATER's).
+// (round T1CUTACTORS) The bones hung straight from the root (the hips and the board: what THUG1's clips move - a
+// cutscene's stand-in walks, sits, and has its board taken from it) carry their clip's positions, by the THPS4 rig's
+// hips rule (Retarget "scale": the source's position times the two rest heights' ratio - 1 here, both skeletons' hips
+// rest at the same height); every other bone keeps its rest offset from its parent. In the rest pose (the parts'
+// rebind) a carried bone is where it rests, so the rebind is unchanged.
 export function thug1Retarget(install: string, game: string): Retarget {
     const source = new Thug1CasFiles(install).skeleton();
     const target = thps4Skater.thug2Skeleton(thps4Skater.readThug2Skeleton(game));
-    const rules: BoneRule[] = target.ids.map((id) => {
-        const s = source.ids.indexOf(id);
-        return s < 0 ? { kind: "rest" } : { kind: "map", source: s, carry: null };
-    });
+    const rules = sameNameRules(source, target);
     checkHierarchy(source, target, rules);
     return new Retarget(source, target, { rules });
+}
+
+// Each target bone from the source bone of the same name (the others at rest); a bone hung straight from the root in
+// both skeletons carries its clip's positions (thug1Retarget).
+export function sameNameRules(source: Skeleton, target: Skeleton): BoneRule[] {
+    const fromRoot = (s: Skeleton, b: number): boolean => {
+        const parent = s.parents[b]!;
+        return parent >= 0 && s.parents[parent]! < 0;
+    };
+    return target.ids.map((id, b) => {
+        const s = source.ids.indexOf(id);
+        if (s < 0) return { kind: "rest" };
+        return { kind: "map", source: s, carry: fromRoot(target, b) && fromRoot(source, s) ? "scale" : null };
+    });
 }
 
 function rebindOf(files: CasFiles, retarget: Retarget): Rebind {
