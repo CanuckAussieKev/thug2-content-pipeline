@@ -616,8 +616,10 @@ function parsed(data: Uint8Array, name: string, weights = false): qb.QbFile | un
     }
 }
 
-// The source game's scripts folder's .qb files, sorted (later files win, as the game loads them all).
-export function readSources(folder: string): { files: qb.QbFile[]; sources: scriptPort.Source[] } {
+// The source game's scripts folder's .qb files, sorted (later files win, as the game loads them all), in the game's
+// script format (`weights`: career_resolution sourceWeights - a trick set's THPS3 / THPS4 have none; round T1SHOPAI:
+// THUG1's source layer read its files so lost every file with a random in it).
+export function readSources(folder: string, weights = false): { files: qb.QbFile[]; sources: scriptPort.Source[] } {
     const names = fs
         .readdirSync(folder)
         .filter((n) => n.toLowerCase().endsWith(".qb"))
@@ -626,10 +628,10 @@ export function readSources(folder: string): { files: qb.QbFile[]; sources: scri
     const sources: scriptPort.Source[] = [];
     for (const n of names) {
         const data = fs.readFileSync(path.join(folder, n));
-        const file = parsed(data, n);
+        const file = parsed(data, n, weights);
         if (file === undefined) continue;
         files.push(file);
-        sources.push(new scriptPort.Source(data, n));
+        sources.push(new scriptPort.Source(data, n, weights));
     }
     return { files, sources };
 }

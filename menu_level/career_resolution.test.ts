@@ -17,7 +17,10 @@ import {
     HostList,
     readEngineScripts,
     readHosts,
+    readSource,
     scriptKey,
+    skaterLayer,
+    sourceWeights,
     thug2Resolved,
 } from "./career_resolution.ts";
 
@@ -255,7 +258,7 @@ test("(round SRCDEFS2) the engine's list loads: hook_script's names among it, ev
     assert.ok(horse?.hook);
 });
 
-test("a career's story data names entry points of its levels: the new story's start, cinematics and after_cas", () => {
+test("a career's story data names entry points of its levels: the new story's start, cinematics, after_cas, cas_spawns", () => {
     const staging = fs.mkdtempSync(path.join(os.tmpdir(), "entries-"));
     try {
         fs.mkdirSync(path.join(staging, "careers"));
@@ -267,6 +270,7 @@ test("a career's story data names entry points of its levels: the new story's st
                     new_story: {
                         start: "Load_bed",
                         after_cas: "show_intro_2",
+                        cas_spawns: ["set_cas_cam"],
                         cinematics: [
                             { load_script: "Load_bed", script: "bed_cinematic" },
                             { load_script: "Load_nj", script: "nj_cinematic" },
@@ -278,9 +282,58 @@ test("a career's story data names entry points of its levels: the new story's st
         );
         const entries = careerEntries(staging, "x");
         const names = (level: string): number[] => (entries.get(level) ?? []).sort();
-        assert.deepEqual(names("bed"), ["bed_goals", "Load_bed", "bed_cinematic", "show_intro_2"].map(checksum).sort());
+        assert.deepEqual(
+            names("bed"),
+            ["bed_goals", "Load_bed", "bed_cinematic", "show_intro_2", "set_cas_cam"].map(checksum).sort(),
+        );
         assert.deepEqual(names("nj"), ["nj_goals", "Load_nj", "nj_cinematic"].map(checksum).sort());
     } finally {
         fs.rmSync(staging, { recursive: true, force: true });
+    }
+});
+
+test("(round T1SHOPAI) the skater layer: every script and global of the source's skater files, held back as a set entry", () => {
+    const source = emptyDefinitions();
+    const put = (name: string, file: string, script: boolean): void => {
+        const k = checksum(name);
+        if (script) source.scripts.set(k, name);
+        else source.globals.set(k, name);
+        source.files.set(k, file);
+        source.names.set(k, name);
+    };
+    put("OnGroundAI", "tricks.qb", true);
+    put("GroundTricks", "groundtricks.qb", false);
+    put("StandState", "walking_control.qb", true);
+    put("SkateShopAI", "skateshop.qb", true);
+    const layer = skaterLayer(source);
+    assert.deepEqual([...layer].map((k) => source.names.get(k)).sort(), ["GroundTricks", "OnGroundAI", "StandState"]);
+    const hosts = new HostList([{ set: "skater_layer", reason: "skater", engine: "e" }]).forSource(source);
+    assert.equal(hosts.get("OnGroundAI"), "skater");
+    assert.equal(hosts.get("SkateShopAI"), undefined);
+    assert.ok(readHosts().entries.some((h) => h.set === "skater_layer"));
+});
+
+test("(round T1SHOPAI) a source game's scripts are read in its own format: THUG1's randoms carry weights", () => {
+    assert.equal(sourceWeights("THUG1"), true);
+    assert.equal(sourceWeights("thps4"), false);
+    assert.equal(sourceWeights("THPS3"), false);
+    assert.throws(() => sourceWeights("THPS2"));
+    // a script with a two-way weighted random (THUG1's format): 0x23 name, 0x2F n=2, weights 1 1, two offsets, ...
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "weights-"));
+    try {
+        const name = (s: string): Buffer =>
+            Buffer.concat([Buffer.of(0x16), Buffer.from(Uint32Array.of(checksum(s)).buffer)]);
+        const u32 = (v: number): Buffer => Buffer.from(Uint32Array.of(v).buffer);
+        const u16 = (v: number): Buffer => Buffer.from(Uint16Array.of(v).buffer);
+        // after the random's payload: branch a (name, jump over b), branch b (name), endscript
+        const a = Buffer.concat([name("BranchA"), Buffer.of(0x2e), Buffer.from(Int32Array.of(5).buffer)]);
+        const b = name("BranchB");
+        const random = Buffer.concat([Buffer.of(0x2f), u32(2), u16(1), u16(1), u32(4), u32(a.length)]);
+        const code = Buffer.concat([Buffer.of(0x23), name("Weighted"), random, a, b, Buffer.of(0x24, 0x00)]);
+        fs.writeFileSync(path.join(dir, "skateshop.qb"), code);
+        assert.ok(readSource(dir, true).scripts.has(checksum("Weighted")));
+        assert.ok(!readSource(dir, false).scripts.has(checksum("Weighted")));
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
     }
 });

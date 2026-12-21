@@ -163,6 +163,11 @@
         "engine": "src/engine/gfx/model_builder.cpp ModelAssembler (the part options' mesh / replace / with: RenderModel::swap_texture); src/game/commands/game_util_cfuncs.cpp kMasterSkaterList; src/game/rider/rider.cpp"
     },
     {
+        "set": "skater_layer",
+        "reason": "(round T1SHOPAI) the skater layer (career_resolution.ts skaterLayer: every script of the source's skater files - tricks, grinds, bails, skater particles, walking): a career's trick set (career_tricks.ts) brings it whole with what it needs besides the scripts (the trick lists, the animation sets, the rewrites of the states THUG2's engine starts, the physics) and installs it as the skater layer. A career with a trick set (THPS3, THPS4) runs its game's whole layer; a career without one keeps THUG2's whole skater layer - THUG1's trick set is round T1SKATER's: its skater scripts alone would run THUG1's trick and walking states on THUG2's animation sets and physics",
+        "engine": "src/game/skate/career_moves.cpp (install_skater_layer: the trick set's skater layer); src/game/rider/ (the skater's states the engine starts by name - OnGroundAI, Land, the walking states)"
+    },
+    {
         "file": "terrain.qb",
         "reason": "the terrain sounds THUG2's engine plays: THUG2's terrain scripts set them through its own command (LoadTerrainSounds); the source game's (THPS3's SetTerrainSfxProperties) is a command THUG2's engine hasn't - the source's scripts would set nothing",
         "engine": "src/app/command_table.cpp LoadTerrainSounds (cfunc_load_terrain_sounds)"

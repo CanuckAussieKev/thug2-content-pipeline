@@ -94,7 +94,7 @@ import {
     statIndexOf,
     withEngineFacts,
 } from "./career_physics.ts";
-import { readHosts, readThug2 } from "./career_resolution.ts";
+import { readHosts, readThug2, sourceWeights } from "./career_resolution.ts";
 import { type CareerSkin, levelSelectPanelEntry, levelSelectSoundsEntry, skinEntry } from "./career_skin.ts";
 import { soundFiles } from "./career_sounds.ts";
 import { withCallAtEnd } from "./career_special_items.ts";
@@ -992,7 +992,6 @@ function levelModelsText(career: Career): string {
 }
 // (round CAREERFE2) each career's levels' pictures on its front end's TV (career_menu.ts levelSelectTvs), by level
 const careerLevelTv = new WeakMap<Career, Map<string, LevelSelectTv>>();
-const sourceWeights = (game: string): boolean => qb.RANDOM_WEIGHTS[game.toLowerCase() as qb.QbGame] ?? false;
 
 // (round SHOPCAM) Its game's shop skater script - what stood its skater in its front-end level: the script its career
 // menu's screen sends the first player's skater to (THPS4's create_ss_menu: MakeSkaterGoto SkateshopAI - each pro's own
@@ -1332,6 +1331,7 @@ export function addSourceDefinitions(
         for (const s of careerHud.get(career)?.scripts.keys() ?? []) takenScripts.add(qb.checksum(s));
         const defs = careerDefinitions.buildSourceDefinitions({
             id: career.id,
+            game: career.game,
             scripts,
             staging: path.dirname(folder),
             thug2,
@@ -3987,7 +3987,7 @@ export function addToLevels(text: string, careers: readonly Career[]): string {
         (_m, i: string) => `${i}if (ported_career_front_end_up = 0) {\n${i}    AddGoal_TimedScorerun\n${i}}\n`,
     );
     // (round CAREERFE: every career's front-end level - THPS3's skate shop too, which is no practice level)
-    text = withFrontEndMenus(text, new Set(careers.flatMap((c) => careerFrontEndOf.get(c) ?? [])));
+    text = withFrontEndMenus(text, new Set(careers.flatMap(careerFrontEndLoads)));
     // (round CAREERMOVES: each career's trick set and its scripts)
     const sets =
         careers.map((c) => careerTricks.get(c)?.ns ?? "").join("\n") +
@@ -4033,11 +4033,26 @@ export function withStoryGoalManager(text: string): string {
     return text.slice(0, start) + edited + text.slice(end);
 }
 
+// (round T1SHOPAI) A career's levels that are its front end: its front-end level (front_end - THPS3's / THPS4's skate
+// shop) and every career level marked so (frontend_level - THUG1's CAS room, where its create options and
+// Create-a-Skater run), its new story's too. Their load scripts.
+export function careerFrontEndLoads(career: Career): string[] {
+    const story = (career.story as StoryData | undefined)?.new_story;
+    const marked = [...career.levels, ...(story?.levels ?? [])].filter((l) => l.frontend_level === 1);
+    return [
+        ...new Set([
+            ...(careerFrontEndOf.has(career) ? [careerFrontEndOf.get(career)!] : []),
+            ...marked.map((l) => l.load_script),
+        ]),
+    ];
+}
+
 // (round CAREERSHOP) A career's front-end level (front_end - its game's skate shop) loads THUG2's front end's menu
 // files too: the level structure's more_level_qbs gets level_Mainmenu's (mainmenu_cas.qb, edit_graphics_sprites.qb...).
 // The career's menus, Create-a-Skater and shop there are THUG2's screens, whose scripts and globals live in those files -
 // loaded only with the main menu's level, Clothes' CAS (ported_career_cas_prepare's load_skater_stickers_to_main_memory:
-// edit_graphics_graphics) found none of them in the skate shop and GetArraySize ended the game.
+// edit_graphics_graphics) found none of them in the skate shop and GetArraySize ended the game. (round T1SHOPAI: THUG1's
+// CAS room the same - its EDIT CURRENT ended the game so - careerFrontEndLoads.)
 export function withFrontEndMenus(text: string, loads: ReadonlySet<string>): string {
     if (!loads.size) return text;
     const block = (at: number): [number, number] => [at, text.indexOf("\n}", at)];

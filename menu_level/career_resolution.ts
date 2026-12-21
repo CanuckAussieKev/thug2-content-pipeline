@@ -240,12 +240,23 @@ export function addFile(into: Definitions, data: Uint8Array, label: string, weig
     }
 }
 
-// A source game's scripts folder (its game-wide .qb files; the converters stage them so - flat, as the game had them).
-export function readSource(folder: string): Definitions {
+// (round T1SHOPAI) Whether a source game's random tokens carry weights (core qb.RANDOM_WEIGHTS: THUG1's do, THPS3's and
+// THPS4's don't) - its scripts are read in its own format. Read as another game's, a THUG1 file with a random in it is
+// no file at all to the readers (a jump's target off its tokens): 40 of THUG1's 232 staged files - skateshop.qb's
+// SkateshopAI among them - were invisible to the audit and the source layer, and their names resolved to THUG2's.
+export function sourceWeights(game: string): boolean {
+    const weights = (qb.RANDOM_WEIGHTS as Readonly<Record<string, boolean>>)[game.toLowerCase()];
+    if (weights === undefined) throw new Error(`career resolution: no script format known for the game ${game}`);
+    return weights;
+}
+
+// A source game's scripts folder (its game-wide .qb files; the converters stage them so - flat, as the game had them),
+// read in the game's own format (`weights`: sourceWeights).
+export function readSource(folder: string, weights: boolean): Definitions {
     const out = emptyDefinitions();
     for (const f of fs.readdirSync(folder).sort()) {
         if (!f.toLowerCase().endsWith(".qb")) continue;
-        addFile(out, fs.readFileSync(path.join(folder, f)), f, false);
+        addFile(out, fs.readFileSync(path.join(folder, f)), f, weights);
     }
     return out;
 }
@@ -363,6 +374,8 @@ export function freeSkateLevels(staging: string): { notRun: Map<string, number>;
 // Create-a-Skater's DONE goes on with (after_cas) in the start level. The overlay's story scripts call them by name, so
 // they are entry points of those levels (THUG1's show_intro_2 -> end_intro_2 -> exit_cas -> load_cas_textures_to_main_memory:
 // without them the conversion never saw the source's definition of what they reach, and the audit did).
+// (round T1SHOPAI) And the scripts the Create-a-Skater menu spawns each time it opens (cas_spawns: THUG1's set_cas_cam,
+// which sends the skater to SkateshopAI) in the start level, as after_cas.
 export function careerEntries(staging: string, id: string): Map<string, number[]> {
     const out = new Map<string, number[]>();
     const file = path.join(staging, "careers", `${id}.json`);
@@ -378,6 +391,7 @@ export function careerEntries(staging: string, id: string): Map<string, number[]
             new_story?: {
                 start?: string;
                 after_cas?: string;
+                cas_spawns?: string[];
                 cinematics?: { load_script: string; script: string }[];
                 levels?: Entry[];
             };
@@ -400,7 +414,7 @@ export function careerEntries(staging: string, id: string): Map<string, number[]
             if (level !== undefined) add(level, [c.script]);
         }
         const start = levelOf(story.start);
-        if (start !== undefined) add(start, [story.after_cas]);
+        if (start !== undefined) add(start, [story.after_cas, ...(story.cas_spawns ?? [])]);
     }
     return out;
 }
@@ -535,7 +549,20 @@ export function casLayer(source: Definitions): Set<number> {
     }
     return out;
 }
-export const HOST_SETS = { create_a_skater: casLayer } as const;
+// (round T1SHOPAI) The skater layer: every script and global of the source game's skater files - its tricks and trick
+// lists, grinds, bails, skater particles (core SKATER_FILES, the trick set's SKATER_LAYER_FILES) and its walking
+// (walking_control.qb: THUG1's skater states off the board; THPS3 and THPS4 had none). A career's trick set (career_tricks.ts) brings them whole, with what
+// they need besides the scripts - the trick lists, the animation sets, the rewrites of THUG2's engine-started states, the
+// physics - and installs them as the skater layer; the source layer never brings one of them alone. A career without a
+// trick set keeps THUG2's whole skater layer (THUG1's: its trick set is round T1SKATER's).
+export const SKATER_FILES_OFF_BOARD = /^walking_control\.qb$/i;
+export function skaterLayer(source: Definitions): Set<number> {
+    const out = new Set<number>();
+    for (const [k, file] of source.files)
+        if (scriptPort.SKATER_FILES.test(file) || SKATER_FILES_OFF_BOARD.test(file)) out.add(k);
+    return out;
+}
+export const HOST_SETS = { create_a_skater: casLayer, skater_layer: skaterLayer } as const;
 
 export class HostList implements HostLookup {
     readonly entries: Host[];
@@ -726,6 +753,14 @@ export function checkEnums(
 
 // --- the careers in a game -------------------------------------------------------------------------------------------
 
+// (round T1SHOPAI) A converted career's source game (careers/<id>.json `game`: THPS3, THPS4, THUG1), else its id (the
+// install folders' careers - thps3, thps4 - are named as their games).
+export function careerGame(root: string, id: string): string {
+    const json = path.join(root, `thug2-decomp-${id}`, "careers", `${id}.json`);
+    if (!fs.existsSync(json)) return id;
+    return (JSON.parse(fs.readFileSync(json, "utf-8")) as { game?: string }).game ?? id;
+}
+
 // A career's staged source scripts (careers/<id>.json: source_scripts or trick_set's folder), or null.
 export function stagedScripts(root: string, id: string): string | null {
     const careers = path.join(root, `thug2-decomp-${id}`, "careers");
@@ -756,7 +791,7 @@ export function auditCareer(
     game: string = root,
 ): CareerReport {
     const { code, levels } = readCareer(root, id, game);
-    const source = readSource(folder);
+    const source = readSource(folder, sourceWeights(careerGame(game, id)));
     const engine = engineRoots(
         readEngineScripts(),
         hosts,

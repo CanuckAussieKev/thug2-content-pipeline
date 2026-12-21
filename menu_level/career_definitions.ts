@@ -49,6 +49,7 @@ import {
     type Row,
     readEngineScripts,
     readSource,
+    sourceWeights,
     thug2Resolved,
 } from "./career_resolution.ts";
 import {
@@ -86,6 +87,7 @@ export interface SourceDefinitions {
 
 export interface SourceDefinitionsInput {
     id: string;
+    game: string; // (round T1SHOPAI) the source game (Career.game): its scripts' format - career_resolution sourceWeights
     scripts: string; // the staged source scripts folder
     staging: string; // the converter's staging folder (levels\, levels.json, careers\<id>.json)
     levels?: string; // its levels' folder, if not the staging's (an unpacked game's .qb: its thug2-decomp-backup)
@@ -108,6 +110,51 @@ export interface SourceDefinitionsInput {
     madeItems?: string;
     // (round SRCDEFS2) the scripts the engine starts by name (default: engine_started_scripts.json)
     engine?: readonly EngineScript[];
+}
+
+// (round T1SHOPAI) The source game's level load scripts as the career's levels are loaded: each of the source's level
+// structures (a global {level="<its folder>" load_script=<name>}, its Levels.qb) whose folder the converter ported
+// (levels.json: folder, level) - its load script is the ported level's Load_<level>. A brought script's `LevelIs
+// load_cas` (THUG1's SkateshopAI: in the CAS room, no board, physics on) then asks for the level the career loads
+// (Load_thug1_cas_bedroom), as the converter's career scripts are renamed (thug1_career.ts CareerInput.loads). One
+// whose name is the same already isn't listed.
+export function levelLoadRenames(
+    sourceGlobals: ReadonlyMap<number, QbValue>,
+    names: ReadonlyMap<number, string>,
+    staging: string,
+): Record<string, string> {
+    const file = path.join(staging, "levels.json");
+    if (!fs.existsSync(file)) return {};
+    const ported = new Map<string, string>();
+    for (const l of (JSON.parse(fs.readFileSync(file, "utf-8")) as { levels?: { folder?: string; level?: string }[] })
+        .levels ?? [])
+        if (l.folder !== undefined && l.level !== undefined) ported.set(l.folder.toLowerCase(), l.level);
+    const out: Record<string, string> = {};
+    for (const v of sourceGlobals.values()) {
+        if (!(v instanceof Struct)) continue;
+        const folder = v.get("level");
+        const load = v.get("load_script");
+        if (typeof folder !== "string" || !(load instanceof Name)) continue;
+        const level = ported.get(folder.toLowerCase());
+        const from = names.get(load.value);
+        if (level === undefined || from === undefined) continue;
+        const to = `Load_${level}`;
+        if (qb.checksum(to) !== load.value) out[from] = to;
+    }
+    return out;
+}
+
+// A source's scripts with every name `map` holds renamed (not a structure's key - `name =`).
+export function renameNames(source: scriptPort.Source, map: ReadonlyMap<number, number>): void {
+    if (map.size === 0) return;
+    for (const [k, body] of source.scripts)
+        source.scripts.set(
+            k,
+            body.map((t, i) => {
+                const to = t.t === 0x16 && body[i + 1]?.t !== 0x07 ? map.get(t.name()!) : undefined;
+                return to === undefined ? t : scriptPort.nameTok(to, t.i);
+            }),
+        );
 }
 
 // Translated scripts (THUG2's format, each `script <name> ... endscript`) as script bodies.
@@ -154,7 +201,8 @@ function withName(code: Uint8Array, to: number, label: string): Buffer {
 
 export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDefinitions {
     const { id, thug2, t2, hosts } = input;
-    const source = readSource(input.scripts);
+    const weights = sourceWeights(input.game);
+    const source = readSource(input.scripts, weights);
     const code = stagedCareerCode(input);
     // (round SRCDEFS2) the scripts the engine starts by name are roots too: the career brings the source's own
     const engine = engineRoots(input.engine ?? readEngineScripts(), hosts, code, careerPrefix(input.staging, id));
@@ -164,7 +212,7 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     const bringScripts = new Set(wanted.filter((r) => r.kind === "script").map(key));
     const bringGlobals = new Set(wanted.filter((r) => r.kind === "global").map(key));
 
-    const { files, sources } = readSources(input.scripts);
+    const { files, sources } = readSources(input.scripts, weights);
     const names = new Map<number, string>();
     for (const f of files) for (const [k, v] of f.names) names.set(k, v);
     for (const [k, v] of thug2.names) if (!names.has(k)) names.set(k, v);
@@ -236,6 +284,15 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     const particle = particleScripts(files, t2.members);
     const anyRunner = new Set<string>(scriptPort.COMPONENT_NAMES);
     for (const who of t2.members.values()) for (const w of who) anyRunner.add(w);
+    // (round T1SHOPAI) the source's level load scripts as the career's - every mention, a condition's too (`if (LevelIs
+    // load_boardshop or LevelIs load_cas)`), as the converter renames its career's sources (thug1_career.ts)
+    const loads = new Map(
+        Object.entries(levelLoadRenames(sourceGlobals, names, input.staging)).map(([a, b]) => {
+            names.set(qb.checksum(b), b);
+            return [qb.checksum(a), qb.checksum(b)];
+        }),
+    );
+    for (const s of sources) renameNames(s, loads);
     const translate = (keptIn: string[]): [scriptPort.Translator, Map<number, Buffer>] => {
         const tr = new scriptPort.Translator(sources, view, () => true, [], [], names, {
             keptIn,

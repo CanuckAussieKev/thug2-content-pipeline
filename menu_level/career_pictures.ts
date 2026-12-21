@@ -26,6 +26,7 @@ import type * as scriptPort from "thug2-level-converter-core/level_port/script_p
 import { exitWith, isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
 import {
+    careerGame,
     careerPrefix,
     type Definitions,
     engineRoots,
@@ -36,6 +37,7 @@ import {
     readHosts,
     readSource,
     readThug2,
+    sourceWeights,
     stagedScripts,
 } from "./career_resolution.ts";
 import { findInstalls } from "./loading_art_games.ts";
@@ -288,7 +290,7 @@ export function main(argv: string[] = process.argv.slice(2)): number {
             continue;
         }
         const { code } = readCareer(root, id, game);
-        const source = readSource(scripts);
+        const source = readSource(scripts, sourceWeights(careerGame(game, id)));
         const sourceFiles = new Map<number, PictureFile>();
         for (const f of sourcePictureFiles(id, installs[id] ?? "")) sourceFiles.set(qb.checksum(f.name), f);
         const pictures: PictureLookup = { thug2: thug2Files, source: sourceFiles };

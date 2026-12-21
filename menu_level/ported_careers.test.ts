@@ -26,6 +26,7 @@ import {
     addToPanelStuff,
     addToTimedScoreRun,
     type Career,
+    careerFrontEndLoads,
     careersGlobal,
     casFilesText,
     DECK_LOCKED_TEXT,
@@ -1336,6 +1337,32 @@ test("front-end level loads the main menu's menu files", () => {
         /more_level_qbs=\[\n {8}"levels\\\\mainmenu\\\\mainmenu_cas\.qb" \n {8}"levels\\\\mainmenu\\\\edit_graphics_sprites\.qb" \n {4}\]/,
     );
     assert.equal(withFrontEndMenus(text, new Set()), text);
+});
+
+// (round T1SHOPAI) a career level marked as its front end (frontend_level - THUG1's CAS room, its new story's) is one too
+test("a career's levels marked frontend_level are its front-end levels", () => {
+    const level = (load: string, front?: number) => ({
+        ...CAREER.levels[0]!,
+        level: load.slice(5),
+        load_script: load,
+        ...(front === undefined ? {} : { frontend_level: front }),
+    });
+    const career: Career = {
+        ...CAREER,
+        levels: [level("Load_nj")],
+        story: {
+            chapters: [],
+            tables: {},
+            new_story: {
+                start: "Load_bed",
+                global: "g",
+                cinematics: [],
+                levels: [level("Load_bed", 1)],
+            },
+        },
+    };
+    assert.deepEqual(careerFrontEndLoads(career), ["Load_bed"]);
+    assert.deepEqual(careerFrontEndLoads({ ...CAREER, levels: [level("Load_nj")] }), []);
 });
 
 // (round B19FIX) A screen's way back: before each `if LevelIs Load_MainMenu` whose block goes back to launch_ss_menu,
