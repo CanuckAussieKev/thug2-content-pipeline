@@ -427,6 +427,13 @@ export interface CareerSong {
     path: string;
     band: string;
     title: string;
+    // (round T1MUSIC) the song's genre as THUG2's playlist_tracks numbers them (0 Punk, 1 Hip Hop, 2 Rock/Other - THUG1's
+    // own are the same three); none: a source game without genres (THPS3, THPS4), -1
+    genre?: number;
+    // (round T1MUSIC) the career flag the source game's song loader waited for: the song is off until the career's flag
+    // of that name is set (THUG1's LoadPermSongs: its KISS songs until KISS_SONGS_UNLOCKED - its level scripts that set
+    // the flag switch them on)
+    locked_by?: string;
 }
 
 export interface CareerCash {
@@ -665,6 +672,10 @@ function checkCareer(career: Career, file: string): void {
             if (!SONG_PATH.test(song.path)) bad(`music: "${song.path}" isn't a song name (music\\<name>)`);
             if (typeof song.band !== "string" || typeof song.title !== "string" || !song.title)
                 bad(`music: ${song.path} has no title`);
+            if (song.genre !== undefined && !(Number.isInteger(song.genre) && song.genre >= -1 && song.genre <= 2))
+                bad(`music: ${song.path} genre ${String(song.genre)} isn't -1..2 (THUG2's three genres)`);
+            if (song.locked_by !== undefined && !NAME.test(song.locked_by))
+                bad(`music: ${song.path} locked_by "${song.locked_by}" isn't a flag name`);
         }
     }
     if (career.trick_set !== undefined) {
@@ -1890,12 +1901,14 @@ export function careersGlobal(careers: readonly Career[]): string {
             (career.unlock_script === undefined ? "" : ` unlock_script=${career.unlock_script}`) +
             (career.secrets_script === undefined ? "" : ` secrets_script=${career.secrets_script}`);
         // (round C4MUSIC: music - the career's playlist, as THUG2's playlist_tracks; genre -1: none of THUG2's three,
-        // the source games had none)
+        // the source game had none; round T1MUSIC: the source's own genre, and locked_by - the career flag the song waits
+        // for, the engine's ported_career.cpp use_career_soundtrack)
         const music = career.music?.length
             ? ` music=[${career.music
                   .map(
                       (song) =>
-                          `{band=${quoted(song.band)} track_title=${quoted(song.title)} genre=-1 path=${quoted(song.path)}}`,
+                          `{band=${quoted(song.band)} track_title=${quoted(song.title)} genre=${song.genre ?? -1} ` +
+                          `path=${quoted(song.path)}${song.locked_by === undefined ? "" : ` locked_by=${song.locked_by}`}}`,
                   )
                   .join(" ")}]`
             : "";

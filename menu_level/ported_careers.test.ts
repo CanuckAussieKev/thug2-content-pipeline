@@ -904,6 +904,29 @@ test("music: the career's playlist in its entry, as THUG2's playlist_tracks (rou
     assert.doesNotMatch(careersGlobal([{ ...CAREER, music: [] }]), / music=/);
 });
 
+// (round T1MUSIC) a source game with genres keeps them (THUG1's are THUG2's three), and a song its loader locked waits
+// for the career flag of that name
+test("music: the source's genre and a song's lock in its entry (round T1MUSIC)", () => {
+    const music: Career = {
+        ...CAREER,
+        game: "THUG1",
+        music: [
+            { path: "music\\thug1_aceyalone", band: "Aceyalone", title: "Rapps on Deck", genre: 1 },
+            {
+                path: "music\\thug1_kisslick",
+                band: "Kiss",
+                title: "Lick It Up",
+                genre: 2,
+                locked_by: "KISS_SONGS_UNLOCKED",
+            },
+        ],
+    };
+    assert.match(
+        careersGlobal([music]),
+        / music=\[\{band="Aceyalone" track_title="Rapps on Deck" genre=1 path="music\\thug1_aceyalone"\} \{band="Kiss" track_title="Lick It Up" genre=2 path="music\\thug1_kisslick" locked_by=KISS_SONGS_UNLOCKED\}\]/,
+    );
+});
+
 test("the classic intro runs a goal's scripts around its camera (THPS3GOALS)", () => {
     const text = addToClassicMenu(CLASSIC, [CAREER]);
     assert.ok(text.includes("    classic_mode_process_intro_cameras no_goal_scripts\n"));
