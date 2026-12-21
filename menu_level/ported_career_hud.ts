@@ -6,6 +6,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as zlib from "node:zlib";
+import { FormatError } from "thug2-level-converter-core/level_port/binio.ts";
+import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
 import { Float } from "thug2-level-converter-core/lib/numbers.ts";
@@ -124,30 +126,161 @@ export function writeCareerPictures(overlay: string, game: string, install: stri
     return files.length;
 }
 
-// --- (round T1GAP5) A career's own fonts under its HUD scripts' names -------------------------------------------------
+// --- (round T1GAP5, T1FONTS) A career's own fonts under its HUD scripts' names ----------------------------------------
 //
-// A career whose HUD is its own game's scripts (THUG1's create_panel_stuff, brought by its converter) draws with the
-// font names those scripts give - the names THUG2's fonts have too. Its game's font of such a name is written into the
-// overlay as fonts\<file>.fnt.xbx and named in the career's entry (`fonts`): the engine loads it as the career begins and
-// draws it for the name while the career runs (src/game/skate/ported_career.cpp use_career_fonts, render::set_font_alias).
-// THUG1: the goal clock (create_panel_stuff's the_time: font=newtimerfont) - THUG1's newtimerfont is its own (31 texels
-// high to THUG2's 24), loaded by its new_screen_element_test (scripts\game\menu\gamemenu.qb) with char_spacing=0.5.
+// A career whose HUD and screens are its own game's scripts (THUG1's create_panel_stuff, goal dialogs, trick string,
+// brought by its converter) draws with the font names those scripts give - the names THUG2's fonts have too. Each font
+// the game loads (its scripts' LoadFont: the name, char_spacing, space_spacing, color_tab - THUG1's gamemenu.qb
+// new_screen_element_test and the theme swap) whose font file it has (Data\fonts\<name>.fnt) is written into the overlay
+// as fonts\<game>_<name>.fnt.xbx and named in the career's entry (`fonts`, with the game's own spacing and colour table):
+// the engine loads it as the career begins and draws it for the name while the career runs
+// (src/game/skate/ported_career.cpp use_career_fonts, render::set_font_alias). The list is read from the game's scripts,
+// not written by hand: THUG1 loads testtitle, newtrickfont, small, newtimerfont and dialog (THUG1's own are 31 texels
+// high for the timer to THUG2's 24, and spaced for its scripts' layouts). A LoadFont of buttons_font is the controller
+// glyph font (the player's glyph style, the engine's): not aliased. Fonts the game's scripts only name without loading
+// (THUG1's `title`, drawn by its GameCube error screens) have nothing to draw them on PC. THPS3 / THPS4 carry theirs in
+// their HUD profile (hudProfile fonts, the career skin), not here.
 export interface CareerFont {
     name: string; // the name its scripts draw with
     file: string; // the overlay's fonts\<file>.fnt.xbx
-    parts: readonly string[]; // the source font under the install
-    params: string; // its LoadFont parameters, as its game gave them
+    source: string; // the source font file under the install
+    params: string; // its LoadFont parameters: ` char_spacing=n space_spacing=n color_tab=[...]`, as its game gave them
 }
-export const GAME_FONTS: Readonly<Record<string, readonly CareerFont[]>> = {
-    THUG1: [
-        {
-            name: "newtimerfont",
-            file: "thug1_newtimerfont",
-            parts: ["data", "fonts", "newtimerfont.fnt"],
-            params: "char_spacing=0.5",
-        },
-    ],
+// Where each game's scripts are (an archive of .qb files), for the games that load their fonts by LoadFont.
+export const GAME_SCRIPT_ARCHIVES: Readonly<Record<string, readonly string[]>> = {
+    THUG1: ["data", "pre", "qb.pre"],
 };
+
+const NAME_TOKEN = 0x16;
+const STRING_TOKEN = 0x1b;
+const EQUALS_TOKEN = 0x07;
+const LOAD_FONT = qb.checksum("LoadFont");
+const FORMAT_TEXT = qb.checksum("FormatText");
+const CHECKSUM_NAME = qb.checksum("ChecksumName");
+const COLOR_TAB = qb.checksum("color_tab");
+const CHAR_SPACING = qb.checksum("char_spacing");
+const SPACE_SPACING = qb.checksum("space_spacing");
+const THEME_PREFIXES = qb.checksum("THEME_COLOR_PREFIXES");
+const CURRENT_THEME = qb.checksum("current_theme_prefix");
+
+const numberText = (v: qb.QbValue): string | null =>
+    typeof v === "number" ? String(v) : v instanceof Float ? String(Math.round(v.value * 1e4) / 1e4) : null;
+
+// A LoadFont's parameters from its statement: key -> value (a number, an <argument>, ...), the leading string removed.
+function loadFontParams(line: qb.Statement): Map<number, qb.QbValue> {
+    const out = new Map<number, qb.QbValue>();
+    for (let i = 2; i < line.length; i++) {
+        const [t, p] = line[i]!;
+        if (t !== NAME_TOKEN || line[i + 1]?.[0] !== EQUALS_TOKEN) continue;
+        const key = p.readUInt32LE(0);
+        const vt = line[i + 2]?.[0];
+        const vp = line[i + 2]?.[1];
+        if (vt === 0x2d && line[i + 3]?.[0] === NAME_TOKEN) out.set(key, new qb.Arg(line[i + 3]![1].readUInt32LE(0)));
+        else if (vt === NAME_TOKEN) out.set(key, new qb.Name(vp!.readUInt32LE(0)));
+        else if (vt === 0x0a && line[i + 3] !== undefined) {
+            const n = line[i + 3]!;
+            out.set(key, n[0] === 0x1a ? new Float(-n[1].readFloatLE(0)) : -n[1].readInt32LE(0));
+        } else if (vt === 0x1a) out.set(key, new Float(vp!.readFloatLE(0)));
+        else if (vt === 0x17 || vt === 0x18) out.set(key, vp!.readInt32LE(0));
+    }
+    return out;
+}
+
+// The colour table a LoadFont's color_tab names: a global (newtrickfont_colors), or a local the script builds with
+// FormatText ChecksumName=<local> "%i<suffix>" from the theme the game starts in (THEME_COLOR_PREFIXES[current_theme_prefix]).
+function colorTable(
+    argName: number,
+    script: readonly qb.Statement[],
+    globals: ReadonlyMap<number, qb.QbValue>,
+    names: ReadonlyMap<number, string>,
+): string | null {
+    let table = globals.get(argName);
+    if (table === undefined) {
+        for (const line of script) {
+            if (line[0]?.[0] !== NAME_TOKEN || line[0][1].readUInt32LE(0) !== FORMAT_TEXT) continue;
+            const at = line.findIndex(
+                ([t, p], k) =>
+                    t === NAME_TOKEN &&
+                    p.readUInt32LE(0) === CHECKSUM_NAME &&
+                    line[k + 1]?.[0] === EQUALS_TOKEN &&
+                    line[k + 2]?.[0] === NAME_TOKEN &&
+                    line[k + 2]![1].readUInt32LE(0) === argName,
+            );
+            const format = line.find(([t]) => t === STRING_TOKEN);
+            const prefixes = globals.get(THEME_PREFIXES);
+            const theme = globals.get(CURRENT_THEME);
+            if (at < 0 || format === undefined || !Array.isArray(prefixes) || typeof theme !== "number") continue;
+            const prefix = prefixes[theme];
+            const text =
+                typeof prefix === "string" ? prefix : prefix instanceof qb.Name ? names.get(prefix.value) : undefined;
+            if (text === undefined) continue;
+            const built = format[1].toString("latin1").replace(/\0+$/, "").replace("%i", text);
+            table = globals.get(qb.checksum(built));
+            break;
+        }
+    }
+    if (!Array.isArray(table)) return null;
+    const rows = table.map((row) => (Array.isArray(row) ? `[${row.map((v) => numberText(v) ?? "0").join(" ")}]` : ""));
+    return `[${rows.join(" ")}]`;
+}
+
+// The fonts a game's scripts load, in the order they first do: name, source file, parameters.
+export function gameFonts(game: string, install: string | undefined): CareerFont[] {
+    const parts = GAME_SCRIPT_ARCHIVES[game.toUpperCase()];
+    if (parts === undefined || install === undefined) return [];
+    const archive = findCaseless(install, ...parts);
+    if (archive === null) return [];
+    const files: qb.QbFile[] = [];
+    for (const [name, data] of prx.entries(archive, (n) => n.toLowerCase().endsWith(".qb"))) {
+        try {
+            files.push(new qb.QbFile(data, name, true));
+        } catch (e) {
+            // (THUG1's debugger scripts hold tokens the reader doesn't know: no fonts are loaded there)
+            if (!(e instanceof RangeError || e instanceof FormatError)) throw e;
+        }
+    }
+    const globals = new Map<number, qb.QbValue>();
+    const names = new Map<number, string>();
+    for (const f of files) {
+        for (const [k, v] of f.names) if (!names.has(k)) names.set(k, v);
+        for (const [key, value] of f.globals) globals.set(key.value, value);
+    }
+    const out: CareerFont[] = [];
+    for (const f of files) {
+        for (const [script, lines] of f.scripts) {
+            for (const line of lines) {
+                if (line[0]?.[0] !== NAME_TOKEN || line[0][1].readUInt32LE(0) !== LOAD_FONT) continue;
+                if (line[1]?.[0] !== STRING_TOKEN) continue; // (LoadFont buttons_font: the glyph font)
+                const name = line[1][1].toString("latin1").replace(/\0+$/, "");
+                if (out.some((o) => o.name === name.toLowerCase())) continue;
+                const source = findCaseless(install, "data", "fonts", `${name}.fnt`);
+                if (source === null) continue;
+                const params = loadFontParams(line);
+                let text = "";
+                for (const [label, key] of [
+                    ["char_spacing", CHAR_SPACING],
+                    ["space_spacing", SPACE_SPACING],
+                ] as const) {
+                    const n = numberText(params.get(key) ?? Number.NaN);
+                    if (n !== null && n !== "NaN") text += ` ${label}=${n}`;
+                }
+                const tab = params.get(COLOR_TAB);
+                if (tab instanceof qb.Arg || tab instanceof qb.Name) {
+                    const colors = colorTable(tab.value, f.scripts.get(script) ?? [], globals, names);
+                    if (colors !== null) text += ` color_tab=${colors}`;
+                }
+                out.push({
+                    name: name.toLowerCase(),
+                    file: `${game.toLowerCase()}_${name.toLowerCase()}`,
+                    source: path.basename(source),
+                    params: text,
+                });
+            }
+        }
+    }
+    return out;
+}
+
 // Writes a game's career fonts into the overlay's fonts\ when its install is there: the entry's fonts=[...] text ("" for
 // none) and the number written.
 export function writeCareerFonts(
@@ -155,16 +288,16 @@ export function writeCareerFonts(
     game: string,
     install: string | undefined,
 ): { entry: string; written: number } {
-    const fonts = GAME_FONTS[game.toUpperCase()];
-    if (fonts === undefined || install === undefined) return { entry: "", written: 0 };
+    const fonts = gameFonts(game, install);
+    if (fonts.length === 0) return { entry: "", written: 0 };
     const out = path.join(overlay, "fonts");
     const entries: string[] = [];
     for (const font of fonts) {
-        const source = findCaseless(install, ...font.parts);
+        const source = findCaseless(install!, "data", "fonts", font.source);
         if (source === null) continue;
         fs.mkdirSync(out, { recursive: true });
         fs.writeFileSync(path.join(out, `${font.file}.fnt.xbx`), nativeFont(fs.readFileSync(source)));
-        entries.push(`{name=${font.name} font="${font.file}" ${font.params}}`);
+        entries.push(`{name=${font.name} font="${font.file}"${font.params}}`);
     }
     return { entry: entries.length ? ` fonts=[${entries.join(" ")}]` : "", written: entries.length };
 }
