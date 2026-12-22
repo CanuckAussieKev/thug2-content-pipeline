@@ -576,7 +576,7 @@ export function casLayer(source: Definitions): Set<number> {
 // (walking_control.qb: THUG1's skater states off the board; THPS3 and THPS4 had none). A career's trick set (career_tricks.ts) brings them whole, with what
 // they need besides the scripts - the trick lists, the animation sets, the rewrites of THUG2's engine-started states, the
 // physics - and installs them as the skater layer; the source layer never brings one of them alone. A career without a
-// trick set keeps THUG2's whole skater layer (THUG1's: its trick set is round T1SKATER's).
+// trick set keeps THUG2's whole skater layer (THUG1's has one since round T1SKATER).
 export const SKATER_FILES_OFF_BOARD = /^walking_control\.qb$/i;
 export function skaterLayer(source: Definitions): Set<number> {
     const out = new Set<number>();
