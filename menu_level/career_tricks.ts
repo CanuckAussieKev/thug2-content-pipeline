@@ -36,6 +36,7 @@ import {
     stateAnims,
     trickAnims,
 } from "./career_anims.ts";
+import { sourceWeights } from "./career_resolution.ts";
 import { type CareerSounds, loaderName, loaderNs, PERM_ENTRY, renameBuilt } from "./career_sounds.ts";
 import {
     type CareerSpecialItems,
@@ -1001,7 +1002,8 @@ export function buildTrickSet(
     soundGame?: string, // (round GLOBALSFX3) the game whose start-up sounds the scripts play: "THPS3" / "THPS4"
 ): TrickSet {
     unread.length = 0;
-    const { files, sources } = readSources(folder);
+    // (round T1SKATER: the scripts in their game's format - THUG1's randoms carry weights; THPS3 / THPS4's none)
+    const { files, sources } = readSources(folder, soundGame === undefined ? false : sourceWeights(soundGame));
     const levelOwn = levelOwnScripts(files, levelScripts); // (round PUSHPED2)
     const globals = new Map<number, QbValue>();
     const scripts = new Set<number>();
@@ -1276,7 +1278,16 @@ export function buildTrickSet(
             // the overlay too: a level replacing an overlay script takes it away at its unload)
             const tr = new scriptPort.Translator(sources, view, () => true, [], [], names, {
                 keptIn,
-                provided: [...view.scripts, ...levelOwn, ...careerCommands, ...messageScripts],
+                // (round T1SKATER: and the blood commands' names - the layer rewrites every call of them to its blood
+                // scripts; THUG1's skutils.qb has a `script BloodOff {}` of its own, which brought under its name was a
+                // second global BloodOff beside the one THPS4's levels define, taken away at their unload)
+                provided: [
+                    ...view.scripts,
+                    ...levelOwn,
+                    ...careerCommands,
+                    ...messageScripts,
+                    ...blood.rewrites.keys(),
+                ],
                 auditPart: "career tricks",
                 rewrites,
                 // (round T4GOALS5: its game's exception commands on the object when its engine had them so)

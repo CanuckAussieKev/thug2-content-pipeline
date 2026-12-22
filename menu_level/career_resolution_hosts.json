@@ -164,7 +164,7 @@
     },
     {
         "set": "skater_layer",
-        "reason": "(round T1SHOPAI) the skater layer (career_resolution.ts skaterLayer: every script of the source's skater files - tricks, grinds, bails, skater particles, walking): a career's trick set (career_tricks.ts) brings it whole with what it needs besides the scripts (the trick lists, the animation sets, the rewrites of the states THUG2's engine starts, the physics) and installs it as the skater layer. A career with a trick set (THPS3, THPS4) runs its game's whole layer; a career without one keeps THUG2's whole skater layer - THUG1's trick set is round T1SKATER's: its skater scripts alone would run THUG1's trick and walking states on THUG2's animation sets and physics",
+        "reason": "(round T1SHOPAI) the skater layer (career_resolution.ts skaterLayer: every script of the source's skater files - tricks, grinds, bails, skater particles, walking): a career's trick set (career_tricks.ts) brings it whole with what it needs besides the scripts (the trick lists, the animation sets, the rewrites of the states THUG2's engine starts, the physics) and installs it as the skater layer. A career with a trick set (THPS3, THPS4, THUG1 - round T1SKATER) runs its game's whole layer; a career without one keeps THUG2's whole skater layer: its skater scripts alone, without the set's trick lists and states, would run the source's trick and walking states on THUG2's",
         "engine": "src/game/skate/career_moves.cpp (install_skater_layer: the trick set's skater layer); src/game/rider/ (the skater's states the engine starts by name - OnGroundAI, Land, the walking states)"
     },
     {

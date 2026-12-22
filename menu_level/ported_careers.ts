@@ -320,7 +320,7 @@ export interface Career {
     // (src/game/skate/career_moves.h). The set closes the career's trick namespace: THUG2's move tables it lacks are empty,
     // THUG2's trick structures it lacks absent (round CAREERTRICKS).
     trick_set?: CareerTrickSet;
-    // (round SRCDEFS) the source game's scripts staged for a career without a trick set (THUG1's: its tricks are THUG2's),
+    // (round SRCDEFS) the source game's scripts staged for a career without a trick set (none since round T1SKATER),
     // for its source layer (career_definitions.ts); a career with a trick set uses that folder
     source_scripts?: CareerTrickSet;
     // (round CAREERPROFILE) the career's own skater profile's defaults: a career's skater profile is its own (the
@@ -827,7 +827,7 @@ export function addMoves(
         if (career.trick_set !== undefined) {
             const scripts = path.join(folder, career.trick_set.scripts);
             if (!fs.existsSync(scripts)) exitWith(`career ${career.id}: ${scripts} not found`);
-            scriptNames = sourceScriptNames(scripts);
+            scriptNames = sourceScriptNames(scripts, sourceWeights(career.game));
             const rigOf = SKATER_RIGS[career.game.toUpperCase()];
             const install = rigOf === undefined ? undefined : installs[rigOf.install];
             const rig: CareerRig | undefined =
@@ -1387,12 +1387,13 @@ export function writeSourceDefinitions(careers: readonly Career[], overlay: stri
 }
 
 // Every name the source game's scripts (a staged folder of .qb files) use: their checksum name tables' checksums.
-function sourceScriptNames(folder: string): Set<number> {
+function sourceScriptNames(folder: string, weights: boolean): Set<number> {
     const out = new Set<number>();
     for (const f of fs.readdirSync(folder)) {
         if (!f.toLowerCase().endsWith(".qb")) continue;
-        // (the name table's tokens - not QbFile, which refuses a file with a value it can't read)
-        for (const [, t, p] of qb.tokens(fs.readFileSync(path.join(folder, f))))
+        // (the name table's tokens - not QbFile, which refuses a file with a value it can't read; round T1SKATER: in the
+        // game's format - THUG1's randoms carry weights, read without them its tokens run off after the first)
+        for (const [, t, p] of qb.tokens(fs.readFileSync(path.join(folder, f)), weights))
             if (t === 0x2b) out.add(p.readUInt32LE(0));
     }
     return out;
