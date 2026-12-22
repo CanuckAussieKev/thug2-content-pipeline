@@ -27,6 +27,7 @@ import {
     buildAnims,
     engineParticleTextures,
     loadScript,
+    ownAnimsMissing,
     SKATER_RIGS,
     writeAnims,
 } from "./career_anims.ts";
@@ -4275,6 +4276,19 @@ export function writeCareerAnims(careers: readonly Career[], overlay: string): s
         report.push(
             `career ${career.id}: ${writeAnims(built, overlay)} trick animation files - ${built.report.join("; ")}`,
         );
+        // (round T1ANIMS) on its own skeleton every name its set's animation keys reach has a clip (ownAnimsMissing)
+        const named = careerTricks.get(career)?.counts.anims?.named;
+        if (built.own !== undefined && named !== undefined) {
+            // (a name neither its game's skater set nor THUG2's has: its game played nothing for it either -
+            // career_anims.ts trickAnims `missing`)
+            const missing = ownAnimsMissing(named, built.own);
+            report.push(
+                `career ${career.id}: the animations its skater layer names: ${named.length}, ` +
+                    (missing.length
+                        ? `${missing.length} in neither its game's skater set nor THUG2's: ${missing.join(" ")}`
+                        : `all in its skater's set (${built.own.loaded.size} clips)`),
+            );
+        }
     }
     return report;
 }

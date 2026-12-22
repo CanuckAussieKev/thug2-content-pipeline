@@ -23,6 +23,7 @@ import { Local, Name, type QbValue, Struct } from "thug2-level-converter-core/le
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import { Float } from "thug2-level-converter-core/lib/numbers.ts";
 import { installPath } from "../install_path.ts";
+import { skeletonName } from "../thps4_skater/own_skeleton.ts";
 import {
     type AnimRow,
     animationKeys,
@@ -36,8 +37,12 @@ import {
     stateAnims,
     trickAnims,
 } from "./career_anims.ts";
+<<<<<<< HEAD
 import { ownGlobalFlags, sharedFlags } from "./career_flags.ts";
 import { sourceWeights } from "./career_resolution.ts";
+=======
+import { globalShape, SKATER_FILES_OFF_BOARD, sourceWeights } from "./career_resolution.ts";
+>>>>>>> 2e3f3713c835f3ff15710714ab3f0c671b48fa7a
 import { type CareerSounds, loaderName, loaderNs, PERM_ENTRY, renameBuilt } from "./career_sounds.ts";
 import {
     type CareerSpecialItems,
@@ -141,7 +146,16 @@ export interface TrickSet {
         // hasn't, and the clips that can't be read on its skater skeleton (name: why)
         // (round BATCH9) and the clips of THUG2's skater states the career's scripts send the skater into, which THUG2's
         // skater hasn't (career_anims.ts stateAnims): loaded under their own names
-        anims: { own: number; thug2Had: number; missing: string[]; unreadable: string[]; states: string[] } | undefined;
+        anims:
+            | {
+                  own: number;
+                  thug2Had: number;
+                  missing: string[];
+                  unreadable: string[];
+                  states: string[];
+                  named: [number, string][]; // (round T1ANIMS) every name under its animation keys, with its text
+              }
+            | undefined;
         // (round CAREERPLAY) its menu's mode starts (round CAREERFE2: and its front end's skater scripts): brought
         // (installed under their names), and not brought
         modeStarts: { brought: string[]; notBrought: string[] };
@@ -1394,10 +1408,22 @@ export function buildTrickSet(
     // (Trick_5050_FS: `grind {... ExtraTricks=Extra_5050_FS}`) name their extra-trick lists by aliases
     // (grindscripts.qb `Extra_5050_FS = Extra_FS_Grinds`), which no trick's data names: SetExtraTricks read the list
     // through null in a grind.
+    // (round T1ANIMS) and the skater layer's own data globals (its skater files') that THUG2 defines differently: the set
+    // brings the layer whole (career_resolution.ts skaterLayer leaves them to it), so the source's value, not THUG2's -
+    // THUG1's BailBoardComponents (its bail board on the skater's skeleton) stayed THUG2's, on THPS6_human
+    const layerGlobals = new Map<number, QbValue>();
+    for (const f of files)
+        if (SKATER_LAYER_FILES.test(f.name) || SKATER_FILES_OFF_BOARD.test(f.name))
+            for (const [k, v] of f.globals) layerGlobals.set(k.value, v);
+    const keepsThug2 = (n: number): boolean => {
+        const theirs = layerGlobals.get(n);
+        const ours = thug2.globals.get(n);
+        return ours !== undefined && (theirs === undefined || globalShape(theirs) === globalShape(ours));
+    };
     const fromScripts = scriptDataGlobals(
         translatedOut.values(),
         globals,
-        (n) => chosen.has(n) || thug2.globals.has(n) || scripts.has(n),
+        (n) => chosen.has(n) || keepsThug2(n) || scripts.has(n),
     );
     for (const k of fromScripts) chosen.add(k);
     const scriptTriggers = triggerGlobals(new Map(fromScripts.map((k) => [k, globals.get(k)!])));
@@ -1437,6 +1463,17 @@ export function buildTrickSet(
         }
         for (const [k, v] of fields) fields.set(k, renameAnims(v, keys, renamed));
         for (const [k, code] of translatedOut) translatedOut.set(k, renameScriptAnims(code, keys, renamed));
+        // (round T1ANIMS) on its own skeleton, the skeleton its game's skater scripts name is that one: THUG1's bail
+        // board (BailBoardComponents' skeleton component, THPS5_human) is the skater's board geometry, skinned to the
+        // skater's skeleton - drawn on THUG2's 50 bones, its bones were past the board's palette (render::get_skin)
+        const source = career.rig.sourceSkeleton;
+        if (own && source !== undefined) {
+            const to = skeletonName(id);
+            names.set(qb.checksum(to), to);
+            const map = new Map([[qb.checksum(source), qb.checksum(to)]]);
+            for (const [k, v] of fields) fields.set(k, renameNames(v, map));
+            for (const [k, code] of translatedOut) translatedOut.set(k, renameCalls(code, map));
+        }
         // (round BATCH9: the clips of THUG2's skater states the career's levels send the skater into - stateAnims)
         const states = own
             ? []
@@ -1452,6 +1489,7 @@ export function buildTrickSet(
             missing: found.missing,
             unreadable,
             states: states.map((r) => r.desc),
+            named: found.named.map((n) => [n, nameText(n, names)]),
         };
     }
     // (round GLOBALSFX3) the game's start-up sounds of THUG2's names are its own, under names of their own

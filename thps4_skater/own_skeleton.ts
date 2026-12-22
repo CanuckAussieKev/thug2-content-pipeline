@@ -34,7 +34,15 @@ import { checksum, nameText, QbFile } from "thug2-level-converter-core/level_por
 import { conj, type Quat, untableAnim, type Vec } from "thug2-level-converter-core/level_port/thug2_skeleton.ts";
 import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
 import { decodeLatin1 } from "thug2-level-converter-core/lib/text.ts";
-import { type Carry, type Clip, mapByName, Retarget, type Skeleton, slerp } from "../retarget/retarget.ts";
+import {
+    type BoneMap,
+    type Carry,
+    type Clip,
+    mapByName,
+    Retarget,
+    type Skeleton,
+    slerp,
+} from "../retarget/retarget.ts";
 import * as ska from "../thaw_bmx/ska.ts";
 import {
     BONES,
@@ -178,6 +186,7 @@ export interface OwnSkater {
     files: Map<string, Buffer>; // overlay path (with /) -> bytes
     sourceIds: number[]; // THPS4's bone ids, in the skeleton's order (a name is THPS4's bone when its checksum is one)
     boneName(thps4Bone: string): string; // a THPS4 bone's name on the skeleton (THUG2's where mapped, else its own)
+    loaded: ReadonlySet<number>; // (round T1ANIMS) the names its load script loads clips under (its game's and THUG2's)
     counts: {
         thps4: number;
         thps4Unread: string[];
@@ -397,9 +406,16 @@ export function thug2ClipsOnto(
     game: string,
     have: Set<number>,
     ourFile: (file: string) => string,
+    // (round T1ANIMS) the map itself, when the skeletons share their bones' names (THUG1's THPS5_human and THUG2's
+    // THPS6_Human: retarget.ts sameNameRules) - `names` and `carry` are then unused
+    map?: (source: Skeleton, target: Skeleton) => BoneMap,
 ): Thug2Onto {
     const source = thug2Skeleton(readThug2Skeleton(thug2));
-    const retarget = new Retarget(source, target, mapByName(source, target, keepOrder(source, target, names), carry));
+    const retarget = new Retarget(
+        source,
+        target,
+        map?.(source, target) ?? mapByName(source, target, keepOrder(source, target, names), carry),
+    );
     const thug2Rows = referenceRows(thug2Allanims(thug2), THUG2_REFERENCE);
     const thug2Files = thug2ClipFiles(thug2);
     const thug2Keys = thug2Tables(thug2);
@@ -584,6 +600,7 @@ export function buildOwnSkater(
         files,
         sourceIds: [...bind.ids],
         boneName: (bone) => toThug2.get(bone.toLowerCase()) ?? bone,
+        loaded: have,
         counts,
         report: [
             `its skater on THPS4's own skeleton ${skeleton} (${count} bones, ` +

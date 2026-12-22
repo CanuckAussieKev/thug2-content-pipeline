@@ -41,7 +41,7 @@ import * as thps4Peds from "thug2-thps4-level-converter/thps4_levels/thps4_peds.
 import * as thps4Scripts from "thug2-thps4-level-converter/thps4_levels/thps4_scripts.ts";
 import { Thug1CasFiles } from "thug2-thug1-level-converter/thug1_levels/thug1_cas.ts";
 import { makeRebind, type Rebind, type RebindStats, rebindScene } from "../retarget/rebind.ts";
-import { type BoneRule, checkHierarchy, Retarget, type Skeleton } from "../retarget/retarget.ts";
+import { checkHierarchy, Retarget, sameNameRules } from "../retarget/retarget.ts";
 import type * as ska from "../thaw_bmx/ska.ts";
 import * as thps4Skater from "../thps4_skater/convert.ts";
 import type { OwnSkater } from "../thps4_skater/own_skeleton.ts";
@@ -478,6 +478,8 @@ export function casFiles(rig: CasRig, install: string): CasFiles {
     return rig.install === "thug1" ? thug1Files(install, rig) : thps4Files(install);
 }
 
+// (round T1ANIMS: used only without THUG1's skater rig - career_anims.ts SKATER_RIGS.THUG1 puts the career's skater on
+// THPS5_human itself, its parts as they are)
 // (round T1CAS) THUG1's skater on THUG2's: THPS5_human onto THPS6_Human - each THUG2 bone from THUG1's bone of the same
 // name (the two skeletons share 47 of their bones' names: THUG2's dropped THUG1's jaw, brow, second ponytail bone and
 // four others, and added three), the others at rest; the parts are re-skinned by it (rebind.ts: a THUG1-only bone's
@@ -496,19 +498,8 @@ export function thug1Retarget(install: string, game: string): Retarget {
     return new Retarget(source, target, { rules });
 }
 
-// Each target bone from the source bone of the same name (the others at rest); a bone hung straight from the root in
-// both skeletons carries its clip's positions (thug1Retarget).
-export function sameNameRules(source: Skeleton, target: Skeleton): BoneRule[] {
-    const fromRoot = (s: Skeleton, b: number): boolean => {
-        const parent = s.parents[b]!;
-        return parent >= 0 && s.parents[parent]! < 0;
-    };
-    return target.ids.map((id, b) => {
-        const s = source.ids.indexOf(id);
-        if (s < 0) return { kind: "rest" };
-        return { kind: "map", source: s, carry: fromRoot(target, b) && fromRoot(source, s) ? "scale" : null };
-    });
-}
+// (round T1ANIMS: sameNameRules moved to retarget.ts - THUG1's skater rig uses it too)
+export { sameNameRules };
 
 function rebindOf(files: CasFiles, retarget: Retarget): Rebind {
     return makeRebind(retarget, files.bind());

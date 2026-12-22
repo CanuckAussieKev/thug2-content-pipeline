@@ -31,6 +31,7 @@ import * as thps3Peds from "thug2-thps3-level-converter/thps3_levels/thps3_peds.
 import { Thps4Animals } from "thug2-thps4-level-converter/thps4_levels/thps4_animals.ts";
 import type { Clip, Retarget } from "../retarget/retarget.ts";
 import * as thps3Skater from "../retarget/thps3_skater.ts";
+import * as thug1Skater from "../retarget/thug1_skater.ts";
 import * as thps4Skater from "../thps4_skater/convert.ts";
 import type { OwnSkater } from "../thps4_skater/own_skeleton.ts";
 import type { SpecialItemPort } from "./career_special_items.ts";
@@ -68,9 +69,9 @@ export function animSetRows(files: readonly qb.QbFile[], root: string): AnimRow[
         const s = scripts.get(script);
         if (s === undefined) return;
         for (const line of s.lines) {
-            const first = line[0];
-            if (first?.[0] === 0x16 && line.length === 1) {
-                const called = first[1].readUInt32LE(0);
+            // (round T1ANIMS: `<set> <...>` too - THUG1's sets run their parts passing their LoadFunction on)
+            const called = thug1Skater.calledScript(line);
+            if (called !== undefined) {
                 if (/^animload_/i.test(s.names.get(called) ?? "")) visit(called);
                 continue;
             }
@@ -188,6 +189,7 @@ export interface TrickAnims {
     renamed: Map<number, number>; // the source name's checksum -> the career's
     missing: string[]; // names under animation keys the source game's skater set doesn't load
     thug2Had: number; // of `rows`, those THUG2's skater has a clip of the name of (it played THUG2's before)
+    named: number[]; // (round T1ANIMS) every name under an animation key in the set (sorted)
 }
 
 // The set's animations (`fields`, the translated `scripts`) against the source game's skater set (`rows`).
@@ -218,7 +220,13 @@ export function trickAnims(
     }
     rows.sort((a, b) => a.desc.localeCompare(b.desc));
     missing.sort();
-    return { rows, renamed, missing, thug2Had: rows.filter((r) => thug2Anims.has(qb.checksum(r.desc))).length };
+    return {
+        rows,
+        renamed,
+        missing,
+        thug2Had: rows.filter((r) => thug2Anims.has(qb.checksum(r.desc))).length,
+        named: [...used].sort((a, b) => a - b),
+    };
 }
 
 // (round BATCH9; the rule of round WATERKILL's THPS4 stateAnims, which moved here for every career) The clips of
@@ -266,6 +274,10 @@ export interface SkaterRig {
     unreadable(row: AnimRow): string | undefined;
     build(rows: readonly AnimRow[]): { clips: Clip[]; retarget: Retarget };
     own?(id: string, rows: readonly AnimRow[]): OwnSkater;
+    // (round T1ANIMS) the name its game's skater scripts give the skater's skeleton (THUG1's THPS5_human: its bail
+    // board's skeleton component); with its own skeleton the career's scripts name that one (`<id>_skater`) instead.
+    // THPS3's and THPS4's skater layers name none.
+    sourceSkeleton?: string;
 }
 
 // The source games' skater rigs (facts of each game: the skater set its skaters load, and its skater skeleton -
@@ -274,7 +286,7 @@ export const SKATER_RIGS: Readonly<
     Record<
         string,
         {
-            install: "thps3" | "thps4";
+            install: "thps3" | "thps4" | "thug1";
             animSet: string;
             rig: (install: string, thug2: string) => SkaterRig;
             // (round SKATERUI2) the scripts its engine's skater members ran, by member (career_tricks.ts CareerRig)
@@ -314,6 +326,12 @@ export const SKATER_RIGS: Readonly<
         memberScripts: { SparksOn: "sparks_on", SparksOff: "sparks_off" },
         // (round T4SEL) its props on its own skeletons, as the THPS4 converter makes its animals and skinned objects
         specialItems: (install) => new Thps4Animals(install),
+    },
+    // (round T1ANIMS) THUG1's skater on its own skeleton, THPS5_human, with its own clips (retarget/thug1_skater.ts)
+    THUG1: {
+        install: "thug1",
+        animSet: thug1Skater.ANIM_SET,
+        rig: thug1Skater.rig,
     },
 };
 
@@ -411,4 +429,11 @@ export function writeAnims(built: BuiltAnims, overlay: string): number {
         fs.writeFileSync(to, bytes);
     }
     return built.files.size;
+}
+
+// (round T1ANIMS) The names the set's animation keys reach that its skater on its own skeleton loads no clip of (its
+// game's set and THUG2's retargeted ones, OwnSkater.loaded) - each one a pose held in the game ("the set ... has no
+// animation"). Must be none.
+export function ownAnimsMissing(named: readonly (readonly [number, string])[], own: OwnSkater): string[] {
+    return named.filter(([n]) => !own.loaded.has(n)).map(([, text]) => text);
 }

@@ -976,6 +976,19 @@ async function main(): Promise<number> {
     const qbScripts = path.join(pre, "qb_scripts.prx");
     const menuScripts = path.join(pre, "mainmenu_scripts.prx");
 
+    // (what the overlay is made from checked before anything is emptied: a game unpacked to loose files keeps its
+    // archives in thug2-decomp-backup - the overlay made over it would be emptied, then fail)
+    const missing = [qbScripts, menuScripts].filter((file) => !fs.existsSync(file));
+    if (missing.length > 0) {
+        const unpacked = fs.existsSync(path.join(game, "thug2-decomp-backup", "unpacked.json"));
+        exitWith(
+            unpacked
+                ? `${game} is unpacked (its archives are in thug2-decomp-backup): the data overlay can't be made until ` +
+                      "its archives are put back - nothing was changed"
+                : `${missing.join(", ")} not found - nothing was changed`,
+        );
+    }
+
     // The folder is ours: emptied first (a file left from an earlier layout would still be read).
     const marker = path.join(out, MARKER);
     if (isDir(out)) {
