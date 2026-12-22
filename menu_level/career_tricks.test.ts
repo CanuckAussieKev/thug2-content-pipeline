@@ -358,7 +358,7 @@ test("the engine particles' members: a script each running the engine's command,
     ]);
     assert.ok(
         made.ns.includes(
-            'script thps3_layer_engine_SparksOn {\n    CareerSparksOn <...> bones={head=bone_head} textures="thps3_particles"\n}\n',
+            'script thps3_layer_engine_SparksOn {\n    CareerSparksOn <...> bones={head=bone_head} textures="thps3_particles" game="thps3"\n}\n',
         ),
     );
     // a member THUG2 answers with no script: refused

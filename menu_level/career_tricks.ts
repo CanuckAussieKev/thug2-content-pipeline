@@ -228,7 +228,8 @@ export function layerEngineParticles(
             throw new Error(`career tricks: THUG2 answers the member ${member} with no script to install over`);
         const script = `${prefix}_engine_${member}`;
         installs.push([thug2, script]);
-        ns += `script ${script} {\n    ${command} <...> bones=${bones} textures="${particleFolder(id)}"\n}\n`;
+        // (round REACH-T4NODES2, D-151: `game` - each texture its game's own, `<id>_<name>`: engineParticleTextures)
+        ns += `script ${script} {\n    ${command} <...> bones=${bones} textures="${particleFolder(id)}" game="${id}"\n}\n`;
     }
     return { installs, ns };
 }

@@ -23,6 +23,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { ownParticleTexture } from "thug2-level-converter-core/level_port/particle_textures.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import type * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
@@ -372,8 +373,10 @@ export function engineParticleTextures(id: string, install: string, particles: E
         if (level === undefined) continue;
         const picture = { width: t.width, height: t.height, bgra: Buffer.from(level) };
         // (RenderWare's 888 raster - 0x0600 - has no alpha)
+        // (round REACH-T4NODES2, D-151: under the game's own name - core particle_textures.ts; the engine's command takes
+        // its game= so, src/game/skate/career_engine_particles.cpp texture_of)
         files.set(
-            `images/${particleFolder(id)}/${t.name.toLowerCase()}.img.xbx`,
+            `images/${particleFolder(id)}/${ownParticleTexture(id, t.name.toLowerCase())}.img.xbx`,
             nativeImg(picture, (t.format & 0xf00) !== 0x0600),
         );
     }
