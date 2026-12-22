@@ -184,6 +184,13 @@ export interface CareerLevel {
     career_qb?: string;
     career_nodes?: string;
     start_goal?: string;
+    // (round REACH-T3GOALS) the level's run as its source game ran it (THPS3's - port decision D-146): start_run_script
+    // at the level's first run and after each run that ended (THPS3's once_on_startup, StartRunScript), run_script at
+    // every run's start (its game flow's career block), end_run_script at the run's end (once_on_exit, EndRunScript) -
+    // in place of classic's goal cameras (addToClassicMenu: RUN_START_GATE, END_RUN_GATE). All three or none.
+    start_run_script?: string;
+    run_script?: string;
+    end_run_script?: string;
     // (round THPS3PAUSE) the level is a competition level (THPS3's IsCompetition: its level byte): the pause menu's
     // Restart Comp / End Competition and the goal lists it leaves out are tests of it
     competition?: boolean;
@@ -1682,6 +1689,9 @@ export function levelEntryText(career: Career, level: CareerLevel): string {
         level.career_qb !== undefined ? ` career_qb=${quoted(level.career_qb)}` : "",
         level.career_nodes !== undefined ? ` career_nodes=${level.career_nodes}` : "",
         level.start_goal !== undefined ? ` start_goal=${level.start_goal}` : "",
+        level.run_script !== undefined
+            ? ` start_run_script=${level.start_run_script} run_script=${level.run_script} end_run_script=${level.end_run_script}`
+            : "",
         level.competition ? " competition=1" : "",
         level.frontend_level === 1 ? " frontend_level=1" : "",
         levelScreenText(level),
@@ -2079,6 +2089,13 @@ export function careersGlobal(careers: readonly Career[]): string {
     lines.push("]");
     // (the level's start goal while its level is up: activated again by classic's retry - ported_career_retry)
     lines.push("ported_career_level_start_goal = none");
+    // (round REACH-T3GOALS: the level's own run scripts while its level is up - none: classic's intro and end - and
+    // whether its start_run_script is due: the level loaded or a run ended since it last ran, THPS3's
+    // ShouldRunIntroScript)
+    lines.push("ported_career_level_start_run = none");
+    lines.push("ported_career_level_run = none");
+    lines.push("ported_career_level_end_run = none");
+    lines.push("ported_career_start_run_due = 0");
     // (round T1CUT2: the new story's cinematic of the level being loaded - ported_career_new_story_level)
     lines.push("ported_career_new_story_next = none");
     lines.push("ported_career_level_competition = 0");
@@ -2339,6 +2356,15 @@ script ported_career_level_goals {
         <goals_script>
     }
     change ported_career_level_start_goal=none
+    change ported_career_level_start_run=none
+    change ported_career_level_run=none
+    change ported_career_level_end_run=none
+    change ported_career_start_run_due=1
+    if StructureContains structure=<level_info> run_script {
+        change ported_career_level_start_run=(<level_info>.start_run_script)
+        change ported_career_level_run=(<level_info>.run_script)
+        change ported_career_level_end_run=(<level_info>.end_run_script)
+    }
     if StructureContains structure=<level_info> start_goal {
         change ported_career_level_start_goal=(<level_info>.start_goal)
         SpawnScript ported_career_start_goal params={goal=(<level_info>.start_goal)}
@@ -2347,6 +2373,36 @@ script ported_career_level_goals {
         change ported_career_level_competition=1
         change ${compSteps.INTRO_DUE_GLOBAL}=1
     }
+}
+script ported_career_own_run_start {
+    GoalManager_PauseAllGoals
+    SpawnScript ported_career_own_run_start_spawned
+}
+script ported_career_own_run_start_spawned {
+    if (ported_career_start_run_due = 1) {
+        change ported_career_start_run_due=0
+        start_run = (ported_career_level_start_run)
+        if ScriptExists <start_run> {
+            printf "ported career: the level's start-of-run script"
+            <start_run>
+        }
+    }
+    run = (ported_career_level_run)
+    if ScriptExists <run> {
+        printf "ported career: the level's run script"
+        <run>
+    }
+    classic_mode_done_with_intro
+}
+script ported_career_own_end_run {
+    change classic_mode_in_end_run_sequence=1
+    change ported_career_start_run_due=1
+    end_run = (ported_career_level_end_run)
+    if ScriptExists <end_run> {
+        printf "ported career: the level's end-of-run script"
+        <end_run>
+    }
+    classic_mode_view_goals end_run
 }
 script ported_career_retry {
     if (ported_career_level_start_goal = none) {
@@ -4534,6 +4590,20 @@ const introCameraEnd = (indent: string): string =>
 const INTRO_GOAL_PARAMS = /^( +)GoalManager_GetGoalParams name=\(\(<GoalList> \[<index>\]\)\.goalId\) *\n/gm;
 const INTRO_TIMER = /^( +)timer = 180 *\n/gm;
 const PROCESS_INTRO_ANCHOR = "script classic_mode_process_intro_cameras ";
+// (round REACH-T3GOALS, port decision D-146) A ported career's level with its own run (its entry's run_script - THPS3's)
+// runs it in place of classic's intro and end-of-run goal cameras: at the run's start (classic_mode_play_intro_cams, after
+// the goals are activated) ported_career_own_run_start - the goals paused, its start_run_script when due, its
+// run_script, then classic's done-with-intro (the goals unpaused: the clock runs) -; at the run's end
+// (classic_mode_end_run) ported_career_own_end_run - its end_run_script, then classic's end-of-run goals screen and menu.
+const RUN_START_ANCHOR = /^( {4})change ParseNodeArrayIgnoreGaps=0 *\n/gm;
+const RUN_START_GATE = (indent: string): string =>
+    `${indent}if GameModeEquals is_ported_career {\n${indent}    if ! (ported_career_level_run = none) {\n` +
+    `${indent}        change classic_mode_skip_intro=0\n${indent}        ported_career_own_run_start\n` +
+    `${indent}        return\n${indent}    }\n${indent}}\n`;
+const END_RUN_ANCHOR = "script classic_mode_end_run {\n";
+const END_RUN_GATE =
+    "    if GameModeEquals is_ported_career {\n        if ! (ported_career_level_end_run = none) {\n" +
+    "            SpawnScript ported_career_own_end_run\n            return\n        }\n    }\n";
 export function addToClassicMenu(text: string, careers: readonly Career[]): string {
     if (!careers.length) return text;
     if (countOf(text, CLASSIC_ANCHOR) !== 1)
@@ -4574,6 +4644,13 @@ export function addToClassicMenu(text: string, careers: readonly Career[]): stri
         exitWith("classic_mode_menu.qb: PlayClassicIntroCameras' SkaterCamAnimFinished not found once");
     const at = cameraAt[0]!;
     text = text.slice(0, at.index) + introCameraEnd(at[1]!) + text.slice(at.index + at[0].length);
+    const runAt = [...text.matchAll(RUN_START_ANCHOR)];
+    if (runAt.length !== 1)
+        exitWith("classic_mode_menu.qb: classic_mode_play_intro_cams' ParseNodeArrayIgnoreGaps=0 not found once");
+    const runEnd = runAt[0]!.index + runAt[0]![0].length;
+    text = text.slice(0, runEnd) + RUN_START_GATE(runAt[0]![1]!) + text.slice(runEnd);
+    if (countOf(text, END_RUN_ANCHOR) !== 1) exitWith("classic_mode_menu.qb: classic_mode_end_run not found once");
+    text = replaceFirst(text, END_RUN_ANCHOR, END_RUN_ANCHOR + END_RUN_GATE);
     return addIntroFrames(addIntroScripts(text));
 }
 

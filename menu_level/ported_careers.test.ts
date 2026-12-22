@@ -38,6 +38,7 @@ import {
     foreignBindings,
     gapMenuChanged,
     goalUtilitiesChanged,
+    levelEntryText,
     mainMenuQuitReturn,
     PAUSE_EXIT_MUSIC_SCRIPT,
     perSkaterNs,
@@ -123,6 +124,16 @@ const GAME_MODES = [
 
 const CLASSIC = `script classic_mode_view_goals {
     CheckNeedCompletionMessages 
+} 
+script classic_mode_end_run {
+    change classic_mode_in_end_run_sequence=1 
+} 
+script classic_mode_play_intro_cams {
+    GoalManager_ActivateAllGoals 
+    change ParseNodeArrayIgnoreGaps=0 
+    if (classic_mode_skip_intro = 1) {
+        return 
+    } 
 } 
 script classic_mode_menu_add_pause_options {
     add_roundbar_menu_item text="RETRY LEVEL" id=menu_classic_retry pad_choose_script=classic_mode_retry 
@@ -377,6 +388,36 @@ test("classic's advancement returns at once in a ported career (R3)", () => {
         text.includes(
             "script CheckClassicAdvancementStatus {\n    if GameModeEquals is_ported_career {\n        return\n    }\n",
         ),
+    );
+});
+
+test("a level with its own run runs it in place of classic's intro and end-of-run cameras (REACH-T3GOALS, D-146)", () => {
+    const text = addToClassicMenu(CLASSIC, [CAREER]);
+    assert.ok(
+        text.includes(
+            "    change ParseNodeArrayIgnoreGaps=0 \n    if GameModeEquals is_ported_career {\n" +
+                "        if ! (ported_career_level_run = none) {\n            change classic_mode_skip_intro=0\n" +
+                "            ported_career_own_run_start\n            return\n        }\n    }\n" +
+                "    if (classic_mode_skip_intro = 1) {",
+        ),
+    );
+    assert.ok(
+        text.includes(
+            "script classic_mode_end_run {\n    if GameModeEquals is_ported_career {\n" +
+                "        if ! (ported_career_level_end_run = none) {\n            SpawnScript ported_career_own_end_run\n" +
+                "            return\n        }\n    }\n    change classic_mode_in_end_run_sequence=1 \n",
+        ),
+    );
+    // (the level entry names its three scripts)
+    const entry = levelEntryText(CAREER, {
+        ...CAREER.levels[0]!,
+        start_run_script: "StartRunScript",
+        run_script: "thps3_career_run_start",
+        end_run_script: "EndRunScript",
+    });
+    assert.match(
+        entry,
+        / start_run_script=StartRunScript run_script=thps3_career_run_start end_run_script=EndRunScript/,
     );
 });
 
