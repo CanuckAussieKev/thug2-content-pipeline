@@ -414,7 +414,7 @@ test("a level with its own run runs it in place of classic's intro and end-of-ru
     const own = levels.slice(levels.indexOf("script ported_career_own_end_run {"));
     assert.match(
         own,
-        /^script ported_career_own_end_run \{[^}]*<end_run>\n {4}\}\n {4}PortedCareer_RecordRun\n {4}PauseGame\n[^]*?\n {4}classic_mode_do_high_scores\n\}/,
+        /^script ported_career_own_end_run \{[^}]*<end_run>\n {4}\}\n {4}PortedCareer_RecordRun\n {4}PauseGame\n[\s\S]*?\n {4}classic_mode_do_high_scores\n\}/,
     );
     assert.ok(!own.slice(0, own.indexOf("\n}\n")).includes("classic_mode_view_goals"));
     // (the level entry names its three scripts)
