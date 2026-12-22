@@ -2397,6 +2397,9 @@ script ported_career_own_run_start_spawned {
 }
 script ported_career_own_end_run {
     change classic_mode_in_end_run_sequence=1
+    if ScreenElementExists id=current_menu_anchor {
+        exit_pause_menu dont_restore_start_key_binding
+    }
     change ported_career_start_run_due=1
     end_run = (ported_career_level_end_run)
     if ScriptExists <end_run> {
@@ -4605,7 +4608,8 @@ const PROCESS_INTRO_ANCHOR = "script classic_mode_process_intro_cameras ";
 // runs it in place of classic's intro and end-of-run goal cameras: at the run's start (classic_mode_play_intro_cams, after
 // the goals are activated) ported_career_own_run_start - the goals paused, its start_run_script when due, its
 // run_script, then classic's done-with-intro (the goals unpaused: the clock runs) -; at the run's end
-// (classic_mode_end_run) ported_career_own_end_run - its end_run_script, then the run recorded and the game paused for
+// (classic_mode_end_run) ported_career_own_end_run - the pause menu closed first when the run was ended from it (as
+// classic's end cameras do, PlayClassicIntroCameras), its end_run_script, then the run recorded and the game paused for
 // the end-of-run menus (classic_mode_do_high_scores: stats, save, the pause menu). (round REACH-T3GOALS2: not classic's
 // goals screen too - THPS3's end of run lists the goals itself, EndGame's ListAllGoals, and waits for X: THPS3's
 // GameFlow_End goes from there to its statistics, stats and save screens)
