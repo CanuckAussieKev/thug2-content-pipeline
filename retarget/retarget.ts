@@ -86,6 +86,20 @@ export function mapByName(
     return { rules };
 }
 
+// Each target bone from the source bone of the same name (the others at rest); a bone hung straight from the root in
+// both skeletons carries its clip's positions (menu_level/career_cas.ts thug1Retarget; retarget/thug1_skater.ts the other way).
+export function sameNameRules(source: Skeleton, target: Skeleton): BoneRule[] {
+    const fromRoot = (s: Skeleton, b: number): boolean => {
+        const parent = s.parents[b]!;
+        return parent >= 0 && s.parents[parent]! < 0;
+    };
+    return target.ids.map((id, b) => {
+        const s = source.ids.indexOf(id);
+        if (s < 0) return { kind: "rest" };
+        return { kind: "map", source: s, carry: fromRoot(target, b) && fromRoot(source, s) ? "scale" : null };
+    });
+}
+
 // The mapped bones must keep their order: a mapped target bone's nearest mapped ancestor maps to an ancestor of its
 // source bone (else the map crosses the limbs).
 export function checkHierarchy(source: Skeleton, target: Skeleton, rules: readonly BoneRule[]): void {

@@ -8,8 +8,10 @@
 // thug1Retarget). So each stand-in's animation is retargeted onto that rig by the same rule its parts were (the rig's
 // Retarget: each THPS6_Human bone from THUG1's bone of the same name, the others at rest; the hips and the board - the
 // root's children - carry the clip's positions: round T1CUTACTORS), and the stand-in names the
-// rig's skeleton - every bone the animation moves is one the skater's model has. Interim until round T1SKATER decides
-// the career skater's rig (registered: docs/port-decisions.md).
+// rig's skeleton - every bone the animation moves is one the skater's model has.
+// (round T1ANIMS) Since THUG1's career skater is on THUG1's own skeleton (retarget/thug1_skater.ts: THPS5_human's bones
+// as they are) this runs only for a career whose skater is on THUG2's rig (ported_careers.ts careerRig): THUG1's
+// stand-ins keep THUG1's own animations on the cutscene's copy of THPS5_human, the bones the skater's model has.
 //
 // The other objects (the cutscene's people and props) keep the skeletons the converter brought for them.
 

@@ -402,6 +402,7 @@ export function buildOwnSkater(
         files,
         sourceIds: ids,
         boneName: (bone) => byOwn.get(bone.toLowerCase()) ?? bone,
+        loaded: have,
         counts: {
             thps4: thps3Count,
             thps4Unread: thps3Unread,

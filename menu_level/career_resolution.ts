@@ -215,6 +215,9 @@ function scriptsAsText(v: QbValue): QbValue {
     return v;
 }
 
+// A global's value as the comparison sees it (two games' definitions are alike when these are equal).
+export const globalShape = (v: QbValue): string => qb.toNs(scriptsAsText(v), new Map());
+
 export function addFile(into: Definitions, data: Uint8Array, label: string, weights: boolean): void {
     try {
         const s = new scriptPort.Source(data, label, weights);
@@ -232,7 +235,7 @@ export function addFile(into: Definitions, data: Uint8Array, label: string, weig
         const q = new qb.QbFile(data, label, weights);
         for (const [k, v] of q.globals) {
             if (into.globals.has(k.value)) continue;
-            into.globals.set(k.value, qb.toNs(scriptsAsText(v), new Map()));
+            into.globals.set(k.value, globalShape(v));
             into.values.set(k.value, v);
             if (!into.files.has(k.value)) into.files.set(k.value, label);
         }
