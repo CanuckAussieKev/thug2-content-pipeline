@@ -1165,7 +1165,7 @@ test("a career's unlock script announces the levels its goals opened at the run'
     const classic = addToClassicMenu(CLASSIC, [career]);
     assert.match(
         classic,
-        /script classic_mode_view_goals \{\n {4}if GotParam end_run \{\n {8}if GameModeEquals is_ported_career \{\n {12}PortedCareer_RecordRun\n {12}ported_career_show_unlocks\n/,
+        /script classic_mode_view_goals \{\n {4}if GotParam end_run \{\n {8}if GameModeEquals is_ported_career \{\n {12}PortedCareer_RecordRun\n {12}if \(ported_career_level_end_run = none\) \{\n {16}ported_career_show_unlocks\n/,
     );
 });
 

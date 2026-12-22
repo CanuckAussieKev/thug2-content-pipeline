@@ -4563,9 +4563,12 @@ const CHOOSE_END_RUN_ANCHOR = "script classic_mode_choose_end_run {\n";
 // (classic_mode_view_goals end_run, after the goals' cameras) runs it first. (round CAREERUI: after the run's records are
 // kept in the level's - PortedCareer_RecordRun, as THPS3's EndGame's UpdateRecords - its level screen's records)
 const VIEW_GOALS_ANCHOR = "script classic_mode_view_goals {\n";
+// (round REACH-T3GOALS: a level with its own end-of-run script - THPS3's EndRunScript, whose EndGame runs
+// EndRun_CheckForLevelsOpen and Goal_UnlockingSecrets itself - announces and gives nothing more here)
 const VIEW_GOALS_UNLOCKS =
-    "    if GotParam end_run {\n        if GameModeEquals is_ported_career {\n            PortedCareer_RecordRun\n            ported_career_show_unlocks\n" +
-    "            ported_career_give_secrets\n        }\n    }\n";
+    "    if GotParam end_run {\n        if GameModeEquals is_ported_career {\n            PortedCareer_RecordRun\n" +
+    "            if (ported_career_level_end_run = none) {\n                ported_career_show_unlocks\n" +
+    "                ported_career_give_secrets\n            }\n        }\n    }\n";
 const CHOOSE_END_RUN_GATE =
     "    if GameModeEquals is_ported_career {\n        if GoalManager_IsInCompetition {\n" +
     "            ported_career_comp_end_heat goal_id=<goal_id>\n            return\n        }\n    }\n";
