@@ -100,6 +100,8 @@ export interface SourceDefinitionsInput {
     layerBodies?: ReadonlyMap<number, readonly scriptPort.Tok[]>;
     // the trick set's translation's rewrites and what it takes as there (TrickSet.rewrites / provided): translated so too
     rewrites?: ReadonlyMap<number, (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null>;
+    // (round REACH-T4NODES2, D-151) and its renames of its game's own particle textures (TrickSet.renames)
+    renames?: Readonly<Record<string, string>> | null;
     provided?: readonly number[];
     compileScripts: (scripts: ReadonlyMap<number, Uint8Array>, names: ReadonlyMap<number, string>) => string;
     // NeverScript's text of a source file: a value holding a script in a structure (THPS4's / THUG1's Create-a-Skater
@@ -322,6 +324,7 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
                 ...(input.provided ?? []),
             ],
             ...(input.rewrites === undefined ? {} : { rewrites: input.rewrites }),
+            ...(input.renames == null ? {} : { renames: input.renames }),
             auditPart: "career source layer",
             full: true,
             // (a skater state by its own name: the career's skater layer, or this layer, installs the source's)

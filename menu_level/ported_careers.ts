@@ -850,6 +850,9 @@ export function addMoves(
                           ),
                           ...(rigOf.memberScripts === undefined ? {} : { memberScripts: rigOf.memberScripts }),
                           ...(rigOf.engineParticles === undefined ? {} : { engineParticles: rigOf.engineParticles }),
+                          ...(rigOf.particleTextureRenames === undefined
+                              ? {}
+                              : { particleTextureRenames: rigOf.particleTextureRenames }),
                           // (round T4SEL) its special items' converter
                           ...(rigOf.specialItems === undefined ? {} : { specialItems: rigOf.specialItems(install) }),
                       };
@@ -1365,6 +1368,7 @@ export function addSourceDefinitions(
                 : {
                       layerBodies: careerDefinitions.bodiesOf(tricks.translated),
                       rewrites: tricks.rewrites,
+                      renames: tricks.renames,
                       provided: tricks.provided,
                   }),
             compileScripts,

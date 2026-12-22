@@ -25,10 +25,12 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
+import type * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
 import { decodeLatin1 } from "thug2-level-converter-core/lib/text.ts";
 import * as thps3Peds from "thug2-thps3-level-converter/thps3_levels/thps3_peds.ts";
 import { Thps4Animals } from "thug2-thps4-level-converter/thps4_levels/thps4_animals.ts";
+import * as thps4ParticleTextures from "thug2-thps4-level-converter/thps4_levels/thps4_particle_textures.ts";
 import type { Clip, Retarget } from "../retarget/retarget.ts";
 import * as thps3Skater from "../retarget/thps3_skater.ts";
 import * as thug1Skater from "../retarget/thug1_skater.ts";
@@ -295,6 +297,9 @@ export const SKATER_RIGS: Readonly<
             engineParticles?: EngineParticles;
             // (round T4SEL) its converter of its special items (career_special_items.ts)
             specialItems?: (install: string) => SpecialItemPort;
+            // (round REACH-T4NODES2, D-151) its own particle textures' names in its scripts (core particle_textures.ts:
+            // `<game>_<name>`, the names its levels load them by), from its scripts (career_tricks.ts CareerRig)
+            particleTextureRenames?: (sources: readonly scriptPort.Source[]) => Record<string, string>;
         }
     >
 > = {
@@ -326,6 +331,9 @@ export const SKATER_RIGS: Readonly<
         memberScripts: { SparksOn: "sparks_on", SparksOff: "sparks_off" },
         // (round T4SEL) its props on its own skeletons, as the THPS4 converter makes its animals and skinned objects
         specialItems: (install) => new Thps4Animals(install),
+        // (round REACH-T4NODES2) skater_particlesys.qb's blood draws THPS4's particle_test02 - loaded by THPS4's levels as
+        // thps4_particle_test02 (thug2-thps4-level-converter thps4_particle_textures.ts)
+        particleTextureRenames: thps4ParticleTextures.ownTextureRenames,
     },
     // (round T1ANIMS) THUG1's skater on its own skeleton, THPS5_human, with its own clips (retarget/thug1_skater.ts)
     THUG1: {

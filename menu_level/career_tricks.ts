@@ -112,6 +112,9 @@ export interface TrickSet {
     // commands and scripts it takes as there (the career engine's commands, its messages' and blood scripts): the
     // career's other layers translate so too
     rewrites: ReadonlyMap<number, (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null>;
+    // (round REACH-T4NODES2, D-151) its translation's renames of its game's own particle textures (CareerRig
+    // particleTextureRenames): the career's other layers translate so too
+    renames: Readonly<Record<string, string>> | null;
     provided: readonly number[];
     counts: {
         tricks: number;
@@ -191,6 +194,8 @@ export interface CareerRig {
     engineParticles?: EngineParticles;
     // (round T4SEL) its game's converter of its special items (SKATER_RIGS: THPS4's)
     specialItems?: SpecialItemPort;
+    // (round REACH-T4NODES2, D-151) its own particle textures' names in its scripts (SKATER_RIGS: THPS4's)
+    particleTextureRenames?: (sources: readonly scriptPort.Source[]) => Record<string, string>;
 }
 // (round SKATERUI2) The scripts THUG2's engine runs for those skater members (src/game/rider/rider.cpp: SparksOn /
 // SparksOff and Rider::sparks_on / sparks_off - 0x0057FFE0 / 0x00580000 - run SkaterParticles_SparksOn / _SparksOff).
@@ -1272,6 +1277,8 @@ export function buildTrickSet(
         names.set(qb.checksum(script), script);
     }
     for (const [k, rewrite] of blood.rewrites) rewrites.set(k, rewrite);
+    // (round REACH-T4NODES2, D-151: its particle systems' textures by its own names - its levels load them so)
+    const textureRenames = career?.particleTextureRenames?.(sources) ?? null;
     // (round CAREERPLAY: the pause key's binding - pauseKeyRewrite - after any other rewrite of the command)
     {
         const command = qb.checksum("SetScreenElementProps");
@@ -1309,6 +1316,8 @@ export function buildTrickSet(
                 ],
                 auditPart: "career tricks",
                 rewrites,
+                // (round REACH-T4NODES2, D-151: its particle systems' textures by its own names - its levels load them so)
+                renames: textureRenames,
                 // (round T4GOALS5: its game's exception commands on the object when its engine had them so)
                 objectExceptions: scriptPort.OBJECT_EXCEPTION_GAMES.has(id),
                 // (round LUGE: a `Skater:command` statement of its scripts kept, run on the skater - THPS4's
@@ -1557,6 +1566,7 @@ export function buildTrickSet(
         translated: translatedOut,
         layerNames: installs.map(([k]) => k),
         rewrites,
+        renames: textureRenames,
         provided: [...careerCommands, ...messageScripts],
         ...(specialItems === undefined ? {} : { specialItems }),
         ...(madeSounds === undefined ? {} : { sounds: madeSounds }),
