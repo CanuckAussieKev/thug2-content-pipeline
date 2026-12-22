@@ -31,6 +31,7 @@ export interface PhysicsProfile {
 const NEUTRAL_FACTORS: ReadonlySet<number> = new Set([qb.checksum("Skater_Flip_Speed_Stat")]);
 
 const STATS_PREFIX = "stats_";
+const SKATER_PHYSICS = qb.checksum("skater_physics");
 
 // (round PHYSDIFF) The ways a source game's engine code differed from THUG2's that the engine can play (src/game/rider/
 // career_physics.h EngineDifference, its names in that order): a career's `physics.engine` names some, its converter
@@ -259,6 +260,7 @@ export function statIndexOf(stat: string, stats: ReadonlyMap<string, number>): n
 
 // A value with the source file's names made values: a stat range's STATS_<x> its index, a named pair its pair.
 function resolved(value: qb.QbValue, g: Globals, where: string): qb.QbValue {
+    if (value instanceof qb.Expr) return evaluated(value, g, where);
     if (value instanceof qb.Name) {
         const target = g.byName.get(value.value);
         if (target === undefined || !(isNumber(target) || isPair(target)))
@@ -271,6 +273,29 @@ function resolved(value: qb.QbValue, g: Globals, where: string): qb.QbValue {
         return new qb.Struct(value.entries.map(([k, v]) => [k, resolved(v, g, where)] as qb.Entry));
     }
     return value;
+}
+
+// (round T1PHYS) A global's expression as the game's loader evaluates it when it reads the file (THUG2's
+// parse_expression - its loader for a global whose value starts with `(`): THUG1's `Physics_Wallplant_Duration =
+// (0.16 * 1000)` is 160. Integers stay integers (their / truncates); with a float in it, it's a float - worked in
+// double, kept as a float (the evaluator's multiply_values / divide_values / add_values / subtract_values).
+function evaluated(value: qb.Expr, g: Globals, where: string): number | Float {
+    const operand = (v: qb.QbValue): number | Float => {
+        const r = resolved(v, g, where);
+        if (typeof r === "number" || r instanceof Float) return r;
+        throw new Error(`${g.file.name}: ${where}'s expression has ${qb.toNs(v, g.file.names)}, not a number`);
+    };
+    const a = operand(value.left);
+    const b = operand(value.right);
+    if (typeof a === "number" && typeof b === "number") {
+        if (value.op === "/" && b === 0) throw new Error(`${g.file.name}: ${where}'s expression divides by 0`);
+        const ints: Record<string, number> = { "+": a + b, "-": a - b, "*": Math.imul(a, b), "/": Math.trunc(a / b) };
+        return ints[value.op]! | 0;
+    }
+    const x = typeof a === "number" ? a : a.value;
+    const y = typeof b === "number" ? b : b.value;
+    const reals: Record<string, number> = { "+": x + y, "-": x - y, "*": x * y, "/": x / y };
+    return new Float(Math.fround(reals[value.op]!));
 }
 
 // THUG2's stat range at `stat` (the default stats): low + (high - low) * stat / 10, as the engine's get_scaled_value.
@@ -302,17 +327,33 @@ export function careerPhysics(
         if (index !== undefined) statIndex.set(stat, index);
     }
     const entries: qb.Entry[] = [];
+    const physicsValue = (v: qb.QbValue): boolean =>
+        isNumber(v) || isPair(v) || isStatRange(v) || isRangeSet(v) || v instanceof qb.Expr;
     for (const [name, value] of g.file.globals) {
         const text = g.file.names.get(name.value)?.toLowerCase() ?? "";
         if (text.startsWith(STATS_PREFIX)) continue; // (the stat indexes: made values above)
         const where = qb.nameText(name.value, g.file.names);
-        if (isNumber(value) || isPair(value) || isStatRange(value) || isRangeSet(value))
-            entries.push([name, resolved(value, g, where)]);
+        if (physicsValue(value)) entries.push([name, resolved(value, g, where)]);
     }
-    // THUG2's stat ranges the source game hasn't, by a stat the career hasn't at that index.
+    // (round T1PHYS) A source game whose physics.qb has a skater_physics structure of its own (THUG1's - THUG2's form,
+    // its members the skater's physics structure's): its members are the profile's too. The engine reads the skater's
+    // structure as THUG2's skater_physics with the profile's values on top (career_physics.cpp use), so THUG1's
+    // Ground_stick_angle_forward 60 replaces THUG2's 30 there. A member that is also a global of the file: the global's.
+    const sourceSkater = g.byName.get(SKATER_PHYSICS);
+    if (sourceSkater instanceof qb.Struct) {
+        for (const [key, value] of sourceSkater.entries) {
+            if (key === null || g.byName.has(key.value) || !physicsValue(value)) continue;
+            entries.push([key, resolved(value, g, `skater_physics.${qb.nameText(key.value, g.file.names)}`)]);
+            g.byName.set(key.value, value);
+        }
+    }
+    // THUG2's stat ranges the source game hasn't, by a stat the career hasn't at that index. (round T1PHYS) A career
+    // with no stats of its own plays THUG2's - its game's STATS_<x> are its stats (THUG1's are THUG2's).
     const thug2Stat = new Map<number, string>([...t.stats].map(([n, i]) => [i, n]));
     const careerStat = new Map<number, string>(
-        [...statIndex].map(([n, i]) => [i, n.replaceAll("_", "").toLowerCase()]),
+        stats.length
+            ? [...statIndex].map(([n, i]) => [i, n.replaceAll("_", "").toLowerCase()])
+            : [...g.stats].map(([n, i]) => [i, n]),
     );
     const defaults = t.byName.get(qb.checksum("Skater_Default_Stats"));
     const defaultStat = typeof defaults === "number" ? defaults : defaults instanceof Float ? defaults.value : 5;
@@ -320,7 +361,7 @@ export function careerPhysics(
     const thug2Ranges: [number, qb.Struct][] = [];
     for (const [name, value] of t.file.globals) {
         if (isStatRange(value)) thug2Ranges.push([name.value, value]);
-        if (name.value === qb.checksum("skater_physics") && value instanceof qb.Struct)
+        if (name.value === SKATER_PHYSICS && value instanceof qb.Struct)
             for (const [k, v] of value.entries) if (k !== null && isStatRange(v)) thug2Ranges.push([k.value, v]);
     }
     const seen = new Set<number>();

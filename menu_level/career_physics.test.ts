@@ -19,7 +19,13 @@ import {
 
 // A compiled .qb of globals (`name = value` lines), as the games' files are: 0x16 name, 0x07 =, the value; then the
 // names' table (0x2B) and the closing 0x00.
-type V = number | { f: number } | { pair: [number, number] } | { name: string } | { struct: [string | null, V][] };
+type V =
+    | number
+    | { f: number }
+    | { pair: [number, number] }
+    | { name: string }
+    | { struct: [string | null, V][] }
+    | { expr: [V, number, V] }; // ( a <operator token> b )
 function qbFile(globals: [string, V][]): Buffer {
     const parts: Buffer[] = [];
     const names = new Set<string>();
@@ -42,6 +48,14 @@ function qbFile(globals: [string, V][]): Buffer {
         if ("f" in v) return Buffer.concat([Buffer.from([0x1a]), f32(v.f)]);
         if ("pair" in v) return Buffer.concat([Buffer.from([0x1f]), f32(v.pair[0]), f32(v.pair[1])]);
         if ("name" in v) return name(v.name);
+        if ("expr" in v)
+            return Buffer.concat([
+                Buffer.from([0x0e]),
+                value(v.expr[0]),
+                Buffer.from([v.expr[1]]),
+                value(v.expr[2]),
+                Buffer.from([0x0f]),
+            ]);
         const inner = v.struct.map(([k, x]) =>
             k === null ? value(x) : Buffer.concat([name(k), Buffer.from([0x07]), value(x)]),
         );
@@ -170,4 +184,45 @@ test("withEngineFacts: what a career's game's engine did added, once", () => {
         OBJECT_SOUND_RANGE,
     ]);
     assert.deepEqual(withEngineFacts("thug1"), [OBJECT_EXISTS_ZERO]);
+});
+
+test("careerPhysics: a global's expression as the game's loader evaluates it (round T1PHYS)", () => {
+    const source = qbFile([
+        ["Physics_Wallplant_Duration", { expr: [{ f: 0.16 }, 0x0d, 1000] }], // THUG1's (0.16 * 1000)
+        ["An_Int", { expr: [7, 0x0c, 2] }],
+    ]);
+    const p = careerPhysics(source, THUG2, [], "test");
+    assert.match(p.ns, /Physics_Wallplant_Duration=160\.0(\s|$)/);
+    assert.match(p.ns, /An_Int=3(\s|$)/);
+});
+
+test("careerPhysics: the source's own skater_physics members are the profile's; its STATS_ the career's stats when it has none (round T1PHYS)", () => {
+    const source = qbFile([
+        ["STATS_AIR", 0],
+        ["STATS_RUN", 1],
+        ["STATS_OLLIE", 2],
+        ["STATS_FLIPSPEED", 5],
+        ["standard_switch", { pair: [0.9, 1] }],
+        ["Ground_stick_angle_forward", 45],
+        [
+            "skater_physics",
+            {
+                struct: [
+                    ["Ground_stick_angle_forward", 60],
+                    ["Physics_RunTimer_Duration", range(3, 4, "STATS_RUN")],
+                    ["Physics_Air_Gravity", -1350],
+                    ["name", { name: "skater" }],
+                ],
+            },
+        ],
+    ]);
+    const p = careerPhysics(source, THUG2, [], "test");
+    assert.match(p.ns, /Physics_Air_Gravity=-1350/);
+    assert.match(p.ns, /Physics_RunTimer_Duration=\{\s*\(3\.0, 4\.0\)\s*1/);
+    // (a member that is also a global: the global's; a member not a physics value left out)
+    assert.equal(p.ns.match(/Ground_stick_angle_forward=/g)?.length, 1);
+    assert.match(p.ns, /Ground_stick_angle_forward=45/);
+    assert.ok(!/\bname=/.test(p.ns));
+    // (THUG2's ranges by stats the game has at THUG2's indexes: none fixed)
+    assert.deepEqual(p.fixed, []);
 });

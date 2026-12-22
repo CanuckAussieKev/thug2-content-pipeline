@@ -13,9 +13,11 @@ import {
     globalsGlobal,
     layerGlobal,
     levelLoadRenames,
+    physicsStructure,
     renameNames,
     sourceName,
 } from "./career_definitions.ts";
+import { emptyDefinitions } from "./career_resolution.ts";
 
 test("the career's source layer names", () => {
     assert.equal(layerGlobal("thps4"), "thps4_source_layer");
@@ -106,4 +108,32 @@ test("(round T1SHOPAI) renameNames renames every mention of a name in a source's
         source.scripts.get(checksum("t"))!.map((t) => (t.t === 0x16 ? t.name() : null)),
         [checksum("load_cas"), null, checksum("Load_bed")],
     );
+});
+
+test("a physics.qb structure the source brings: THUG2's members with the source's on top (round T1PHYS)", () => {
+    const k = (n: string): Name => new Name(checksum(n));
+    const walk = checksum("walk_parameters");
+    const source = emptyDefinitions();
+    const thug2 = emptyDefinitions();
+    const theirs = new Struct([
+        [k("decel_factor"), 13.5],
+        [k("wall_rotate_factor"), 0.3],
+    ]);
+    thug2.values.set(walk, theirs);
+    thug2.files.set(walk, "scripts\\game\\skater\\physics.qb");
+    source.files.set(walk, "physics.qb");
+    const own = new Struct([[k("decel_factor"), 4.5]]);
+    const merged = physicsStructure(walk, own, source, thug2) as Struct;
+    assert.deepEqual(
+        merged.entries.map(([key, v]) => [key?.value, v]),
+        [
+            [checksum("wall_rotate_factor"), 0.3],
+            [checksum("decel_factor"), 4.5],
+        ],
+    );
+    // (another file's structure, or a value that isn't one: as it is)
+    source.files.set(walk, "menu.qb");
+    assert.equal(physicsStructure(walk, own, source, thug2), own);
+    source.files.set(walk, "physics.qb");
+    assert.equal(physicsStructure(walk, 5, source, thug2), 5);
 });
