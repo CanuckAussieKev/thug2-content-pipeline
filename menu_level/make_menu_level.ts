@@ -1164,8 +1164,11 @@ async function main(): Promise<number> {
                 );
         }
         // (round GOALTRICKS 2) Each career's own screen pictures (ported_career_hud.ts writeCareerPictures): the source
-        // game's, for the career's PortedCareer_LoadTexture.
-        for (const game of new Set(careers.map((c) => c.game.toUpperCase()))) {
+        // game's, for the career's PortedCareer_LoadTexture. (round REACH-T4NODES) And for a game whose levels are staged
+        // without a career: THPS4's levels load its start-up particle textures from them in every mode
+        // (thug2-thps4-level-converter thps4_levels/thps4_particle_textures.ts).
+        const levelGames = (ported?.levels ?? []).map((e) => (e.game ?? "").toUpperCase()).filter((g) => g === "THPS4");
+        for (const game of new Set([...careers.map((c) => c.game.toUpperCase()), ...levelGames])) {
             const install =
                 loadingArtGames.findInstalls(loadingArtOverrides)[game.toLowerCase() as loadingArtGames.Game];
             const written = portedCareerHud.writeCareerPictures(out, game, install);
