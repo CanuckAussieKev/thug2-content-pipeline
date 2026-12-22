@@ -37,12 +37,8 @@ import {
     stateAnims,
     trickAnims,
 } from "./career_anims.ts";
-<<<<<<< HEAD
 import { ownGlobalFlags, sharedFlags } from "./career_flags.ts";
-import { sourceWeights } from "./career_resolution.ts";
-=======
 import { globalShape, SKATER_FILES_OFF_BOARD, sourceWeights } from "./career_resolution.ts";
->>>>>>> 2e3f3713c835f3ff15710714ab3f0c671b48fa7a
 import { type CareerSounds, loaderName, loaderNs, PERM_ENTRY, renameBuilt } from "./career_sounds.ts";
 import {
     type CareerSpecialItems,
