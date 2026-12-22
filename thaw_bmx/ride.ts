@@ -105,8 +105,12 @@ export function physicsText(items: Pick<thaw.QbItems, "get">, names: Map<number,
 // ped_speech_die_with_trigger ends the box when NodeExists fails), which these bikes aren't.
 // dont_create_speech_boxes is THAW's global (none of THUG2's scripts have it): set while getting on / off, cleared by
 // THAW's bmx_finish_on / off.
+// The box is THUG2's ped speech box, ped_speech_dialog (THAW's offer was a ped's speech): THUG2's hide_speech_boxes /
+// unhide_speech_boxes then hide it under the pause menu and the level editor as every speech box (with an id of its
+// own it stayed over them). One ped speech at a time, as THUG2's: a ped's box isn't replaced (only made when none is
+// up), and the bike's scripts take down only a box tagged with a bike (thaw_bmx_offer_destroy).
 export const HOME_BIKE = "thaw_bmx_home";
-export const SPOT_DIALOG = "thaw_bmx_spot_dialog";
+export const SPOT_DIALOG = "ped_speech_dialog";
 export const SPOT_RADIUS = 12; // feet (THAW's bike_spot_setup inner_radius)
 export const SPOT_TEXT = "Press \\\\m5 to ride the bike.";
 export function parkedScripts(): string {
@@ -114,8 +118,21 @@ export function parkedScripts(): string {
 thaw_bmx_spot_radius = ${SPOT_RADIUS}
 script thaw_bmx_offer_off {
     change dont_create_speech_boxes=1
+    thaw_bmx_offer_destroy
+}
+// (the bike's offer taken down - a bike's (bike=<id>: that bike's), never a ped's speech box)
+script thaw_bmx_offer_destroy {
     if ScreenElementExists id=${SPOT_DIALOG} {
-        DestroyScreenElement id=${SPOT_DIALOG}
+        ${SPOT_DIALOG}:GetTags
+        if GotParam thaw_bmx_bike {
+            if GotParam bike {
+                if (<thaw_bmx_bike> = <bike>) {
+                    DestroyScreenElement id=${SPOT_DIALOG}
+                }
+                return
+            }
+            DestroyScreenElement id=${SPOT_DIALOG}
+        }
     }
 }
 // (THAW's switch_all_bike_peds: off - the level's bike gone -, else made if missing, where the game allows it)
@@ -216,14 +233,7 @@ script thaw_bmx_spot_watch {
                 }
             }
         } else {
-            if ScreenElementExists id=${SPOT_DIALOG} {
-                ${SPOT_DIALOG}:GetTags
-                if GotParam thaw_bmx_bike {
-                    if (<thaw_bmx_bike> = <objId>) {
-                        DestroyScreenElement id=${SPOT_DIALOG}
-                    }
-                }
-            }
+            thaw_bmx_offer_destroy bike=<objId>
         }
         wait 3 gameframes
     }

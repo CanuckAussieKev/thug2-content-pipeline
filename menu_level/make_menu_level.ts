@@ -412,6 +412,7 @@ export const LEVEL_EDITOR_SCRIPTS = `script level_editor_enter {
     }
     pause_menu_gradient off
     menu3d_hide
+    hide_all_hud_items
     PauseSkaters
     HideSkaterAndMiscSkaterEffects
     SetScreenElementProps {
@@ -601,9 +602,12 @@ export function addLevelEditor(text: string): string {
     // The level editor's two scripts, which the game's editor mode runs from the pause menu it opens (the level editor's
     // own window, thug2-editor.exe - the pause menu has no LEVEL EDITOR item: the game no longer offers the editor).
     // level_editor_enter takes the pause menu down as the goal editor's my_exit_pause_menu does (the game stays
-    // paused: no UnpauseGame), the skater out of the world as its edit_goal does (PauseSkaters,
+    // paused: no UnpauseGame), the HUD hidden as create_pause_menu hides it (hide_all_hud_items: the editor is also
+    // entered without the pause menu - Esc while playing from here, Simulate's stop - and gameplay's speech boxes,
+    // goal dialogs and messages stayed over it), the skater out of the world as its edit_goal does (PauseSkaters,
     // HideSkaterAndMiscSkaterEffects), and Start / Select over to the editor (Start leaves it). level_editor_exit
-    // brings the skater back and the pause menu again (its CONTINUE unpauses as ever).
+    // brings the skater back and the pause menu again (its CONTINUE unpauses as ever: exit_pause_menu's
+    // show_all_hud_items shows the HUD again).
     // (Id= in Anteara Mod's pause menu: tools/anteara)
     const options = search(
         /\n( *)add_roundbar_menu_item text="YOUR OPTIONS" [Ii]d=menu_your_options pad_choose_script=create_your_options_menu \n/,

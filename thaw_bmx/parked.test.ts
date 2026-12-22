@@ -61,6 +61,7 @@ test("the parked bikes' scripts", () => {
     const text = ride.parkedScripts();
     for (const s of [
         "thaw_bmx_offer_off",
+        "thaw_bmx_offer_destroy",
         "thaw_bmx_home_bike",
         "thaw_bmx_level_start",
         "thaw_bmx_spot_watch",
@@ -72,6 +73,13 @@ test("the parked bikes' scripts", () => {
     // THAW's text (its "\ms" glyph as THUG2's Circle, \m5 - the button THUG2's speech boxes take)
     assert.match(text, /text="Press \\\\m5 to ride the bike\."/);
     assert.match(text, /pad_circle_script=thaw_bmx_spot_ride/);
+    // THUG2's ped speech box (hide_speech_boxes hides it under the pause menu and the editor); only a bike's box taken down
+    assert.match(text, /anchor_id=ped_speech_dialog\n/);
+    assert.doesNotMatch(text, /thaw_bmx_spot_dialog\b/);
+    assert.match(
+        text,
+        /script thaw_bmx_offer_destroy \{\n    if ScreenElementExists id=ped_speech_dialog \{\n        ped_speech_dialog:GetTags\n        if GotParam thaw_bmx_bike \{/,
+    );
     // THAW's 12 feet; THAW's global the toggle sets and bmx_finish_on / off clear
     assert.match(text, /^thaw_bmx_spot_radius = 12$/m);
     assert.match(text, /^dont_create_speech_boxes = 0$/m);

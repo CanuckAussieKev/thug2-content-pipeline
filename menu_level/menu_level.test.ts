@@ -24,7 +24,7 @@ import {
     thawPositionScaleFlags,
 } from "./level_select.ts";
 import { coverage, PICTOGRAMS, readImg, strayInk, writeImg } from "./level_select_icons.ts";
-import { addLevelEditor } from "./make_menu_level.ts";
+import { addLevelEditor, LEVEL_EDITOR_SCRIPTS } from "./make_menu_level.ts";
 import { addPhotoMenu } from "./photo_menu.ts";
 import { parseArguments, skipStatement } from "./qb_walk.ts";
 
@@ -257,4 +257,12 @@ test("the pause menu's tools (DEBUG OPTIONS, DEMOS, PHOTO MODE) behind one gate:
     assert.ok(gateEnd < out.indexOf('text="GAME OPTIONS"'));
     assert.match(out, /if ! CD \{\n {16}add_roundbar_menu_item text="DEBUG OPTIONS"/);
     assert.equal(out.split("Tools_Allowed").length, 2); // (one gate, every tool inside it)
+});
+
+test("the level editor hides the HUD as the pause menu does, however it's entered", () => {
+    // (Esc while playing from here enters it without the pause menu: gameplay's speech boxes and dialogs stayed up)
+    const enter = LEVEL_EDITOR_SCRIPTS.slice(0, LEVEL_EDITOR_SCRIPTS.indexOf("script level_editor_exit"));
+    assert.match(enter, /\n {4}hide_all_hud_items\n/);
+    // leaving goes through the pause menu, whose exit_pause_menu shows the HUD again
+    assert.match(LEVEL_EDITOR_SCRIPTS, /script level_editor_exit \{[^}]*\n {4}create_pause_menu\n\}/);
 });
