@@ -36,6 +36,7 @@ import {
     stateAnims,
     trickAnims,
 } from "./career_anims.ts";
+import { ownGlobalFlags, sharedFlags } from "./career_flags.ts";
 import { sourceWeights } from "./career_resolution.ts";
 import { type CareerSounds, loaderName, loaderNs, PERM_ENTRY, renameBuilt } from "./career_sounds.ts";
 import {
@@ -378,6 +379,10 @@ export const SHARED_LEVEL_FILES =
 // that THUG2's engine hasn't (src/game/rider: its career engine differences, career_physics.h): a layer script's call
 // to one is kept, as a call to THUG2's own is (the translator's `provided`).
 export const CAREER_ENGINE_COMMANDS: readonly string[] = [
+    // (round CAREERFLAGS) the career's global flags - career_flags.ts renames the source's SetGlobalFlag... to them
+    "PortedCareer_SetFlag",
+    "PortedCareer_UnSetFlag",
+    "PortedCareer_GetFlag",
     "SetExceptionThatPreservesBalanceTrick", // balance_trick.cpp (THPS3.exe 0x004B1752, THPS4.exe 0x004D455B)
     "IsGrind", // ported_career.cpp (THPS3.exe 0x004B1EA5, THPS4.exe 0x004D4E15)
     // (round COMBINEDFE, port decision D-96) THPS3's front-end skater rotation and profile test - front_end_rotation.cpp
@@ -627,12 +632,16 @@ export function readSources(folder: string, weights = false): { files: qb.QbFile
         .sort();
     const files: qb.QbFile[] = [];
     const sources: scriptPort.Source[] = [];
+    const shared = sharedFlags();
     for (const n of names) {
         const data = fs.readFileSync(path.join(folder, n));
         const file = parsed(data, n, weights);
         if (file === undefined) continue;
         files.push(file);
-        sources.push(new scriptPort.Source(data, n, weights));
+        const source = new scriptPort.Source(data, n, weights);
+        // (round CAREERFLAGS: its global flags the career's own - career_flags.ts)
+        ownGlobalFlags(source, shared, file.names);
+        sources.push(source);
     }
     return { files, sources };
 }

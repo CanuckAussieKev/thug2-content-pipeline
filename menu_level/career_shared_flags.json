@@ -1,0 +1,86 @@
+[
+    {
+        "name": "BLOOD_OFF",
+        "reason": "the blood setting (THUG2 Options): the source career's bails read the player's setting, as its blood commands do (career_tricks.ts layerBlood)"
+    },
+    {
+        "name": "SCREEN_MODE_PROGRESSIVE",
+        "reason": "a setting of THUG2's Options screens (gameoptions / displayoptions / soundoptions): the player's, one for every game mode"
+    },
+    {
+        "name": "SCREEN_MODE_WIDE",
+        "reason": "a setting of THUG2's Options screens (gameoptions / displayoptions / soundoptions): the player's, one for every game mode"
+    },
+    {
+        "name": "SCREEN_MODE_STANDARD",
+        "reason": "a setting of THUG2's Options screens (gameoptions / displayoptions / soundoptions): the player's, one for every game mode"
+    },
+    {
+        "name": "SOUNDS_SPECIALSOUNDS_OFF",
+        "reason": "a setting of THUG2's Options screens (gameoptions / displayoptions / soundoptions): the player's, one for every game mode"
+    },
+    {
+        "name": "SOUNDS_SONGORDER_RANDOM",
+        "reason": "a setting of THUG2's Options screens (gameoptions / displayoptions / soundoptions): the player's, one for every game mode"
+    },
+    {
+        "name": "SOUNDS_MUSICBOXES_OFF",
+        "reason": "a setting of THUG2's Options screens (gameoptions / displayoptions / soundoptions): the player's, one for every game mode"
+    },
+    {
+        "name": "NO_DISPLAY_TRICKSTRING",
+        "reason": "a setting of THUG2's Options screens (gameoptions / displayoptions / soundoptions): the player's, one for every game mode"
+    },
+    {
+        "name": "NO_DISPLAY_NET_SCORES",
+        "reason": "a setting of THUG2's Options screens (gameoptions / displayoptions / soundoptions): the player's, one for every game mode"
+    },
+    {
+        "name": "NO_DISPLAY_HUD",
+        "reason": "a setting of THUG2's Options screens (gameoptions / displayoptions / soundoptions): the player's, one for every game mode"
+    },
+    {
+        "name": "NO_DISPLAY_CUTSCENE_SUBTITLES",
+        "reason": "a setting of THUG2's Options screens (gameoptions / displayoptions / soundoptions): the player's, one for every game mode"
+    },
+    {
+        "name": "NO_DISPLAY_CHATWINDOW",
+        "reason": "a setting of THUG2's Options screens (gameoptions / displayoptions / soundoptions): the player's, one for every game mode"
+    },
+    {
+        "name": "NO_DISPLAY_BASESCORE",
+        "reason": "a setting of THUG2's Options screens (gameoptions / displayoptions / soundoptions): the player's, one for every game mode"
+    },
+    {
+        "name": "NO_DISPLAY_BALANCE",
+        "reason": "a setting of THUG2's Options screens (gameoptions / displayoptions / soundoptions): the player's, one for every game mode"
+    },
+    {
+        "name": "NO_G_DISPLAY_BALANCE",
+        "reason": "a net game host option (THUG2 Options > net game): one setting for every mode the player hosts"
+    },
+    {
+        "name": "FLAG_EXPERT_MODE_NO_WALKING",
+        "reason": "a setting of THUG2's Options screens (gameoptions / displayoptions / soundoptions): the player's, one for every game mode"
+    },
+    {
+        "name": "FLAG_EXPERT_MODE_NO_REVERTS",
+        "reason": "a setting of THUG2's Options screens (gameoptions / displayoptions / soundoptions): the player's, one for every game mode"
+    },
+    {
+        "name": "FLAG_EXPERT_MODE_NO_MANUALS",
+        "reason": "a setting of THUG2's Options screens (gameoptions / displayoptions / soundoptions): the player's, one for every game mode"
+    },
+    {
+        "name": "FLAG_G_EXPERT_MODE_NO_WALKING",
+        "reason": "a net game host option (THUG2 Options > net game): one setting for every mode the player hosts"
+    },
+    {
+        "name": "FLAG_G_EXPERT_MODE_NO_REVERTS",
+        "reason": "a net game host option (THUG2 Options > net game): one setting for every mode the player hosts"
+    },
+    {
+        "name": "FLAG_G_EXPERT_MODE_NO_MANUALS",
+        "reason": "a net game host option (THUG2 Options > net game): one setting for every mode the player hosts"
+    }
+]
