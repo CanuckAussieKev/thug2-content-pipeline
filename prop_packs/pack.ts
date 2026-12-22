@@ -20,6 +20,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { expandIncludes } from "thug2-level-converter-core/level_port/nodes.ts";
 import { checksum, Name, QbFile, type QbValue, Struct, Vector } from "thug2-level-converter-core/level_port/qb.ts";
+import { dataGlobals } from "thug2-level-converter-core/level_port/qb_data_values.ts";
 import { readTex, type TexFile, type Texture, writeTex } from "thug2-level-converter-core/level_port/tex.ts";
 import {
     buildTree,
@@ -316,7 +317,9 @@ export function levelsOf(game: string): string[] {
     for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
         if (!entry.isDirectory() || SKIPPED.test(entry.name)) continue;
         const dir = path.join(root, entry.name);
-        if (findCaseless(dir, `${entry.name}.scn.xbx`) && findCaseless(dir, `${entry.name}.qb`)) out.push(entry.name);
+        // (its scripts as a .qb, or - a game unpacked to loose files and TypeScript - as <level>.json's data)
+        const scripts = findCaseless(dir, `${entry.name}.qb`) ?? findCaseless(dir, `${entry.name}.json`);
+        if (findCaseless(dir, `${entry.name}.scn.xbx`) && scripts) out.push(entry.name);
     }
     return out.sort((a, b) => a.localeCompare(b));
 }
@@ -336,7 +339,12 @@ function levelFile(dir: string, level: string, suffix: string): string {
 export function readLevel(game: string, level: string, withTextures = true): LevelData {
     const dir = levelDir(game, level);
     const real = path.basename(dir);
-    const qb = new QbFile(fs.readFileSync(levelFile(dir, real, ".qb")), `${real}.qb`);
+    // (the node array from the .qb, or from <level>.json - the same values, qb_data_values.ts - in a game unpacked to
+    // loose files and TypeScript: no level was found there, and the catalogue and prefab pictures came out empty)
+    const qbPath = findCaseless(dir, `${real}.qb`);
+    const qb = qbPath
+        ? new QbFile(fs.readFileSync(qbPath), `${real}.qb`)
+        : dataGlobals(fs.readFileSync(levelFile(dir, real, ".json"), "utf8"));
     const globals = new Map<number, QbValue>(qb.globals.map(([n, v]) => [n.value, v]));
     let array: QbValue | undefined;
     for (const [n, v] of qb.globals)

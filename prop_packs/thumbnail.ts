@@ -11,8 +11,10 @@
 //     has none) turned towards the camera (both sides drawn: the editor's pieces are often open shells);
 //   - the material's alpha: texels under its cut-off (at least 1) left out (fences, foliage); the alpha-blended
 //     passes (blend 5 / 6) drawn after the solid ones, far triangles first, over them; the additive ones (1 / 2)
-//     added last; the subtractive and modulating passes (lightmaps, shadows) not drawn.
-//   - the editor's panel grey behind (THUG2's picture files have no alpha - nativeImg makes it opaque).
+//     added; the subtractive ones (3 / 4: shadow decals) last, darkening what is under them; others not drawn.
+//   - the editor's panel grey behind (THUG2's picture files have no alpha - nativeImg makes it opaque); a piece with
+//     nothing solid and nothing additive - a decal: a shadow, a stain - over a light grey (dark on the dark grey, a
+//     shadow's picture looked empty).
 
 import * as dxt from "thug2-level-converter-core/level_port/dxt.ts";
 import type { TexFile, Texture } from "thug2-level-converter-core/level_port/tex.ts";
@@ -21,9 +23,10 @@ import type { Picture } from "../menu_level/loading_art.ts";
 
 // Pictures drawn by another version of this renderer are drawn again (prop_packs.ts thumbs' stamp): raise it when
 // the pictures change.
-export const THUMB_VERSION = 3; // (3: the files swizzled, as the game stores power-of-two pictures)
+export const THUMB_VERSION = 4; // (3: the files swizzled, as the game stores power-of-two pictures; 4: shadow decals)
 
 const BACKGROUND = [0x26, 0x28, 0x2c]; // (r, g, b: the editor's panel grey)
+const SHADE_BACKGROUND = [0xa4, 0xa7, 0xad]; // (behind a decal: a shadow, a stain)
 
 const FVF_XYZ = 0x002;
 const FVF_POSITION_MASK = 0x400e;
@@ -131,7 +134,7 @@ function sample(m: Mip, u: number, v: number, wrapU: boolean, wrapV: boolean, ou
 }
 
 // (how a pass is drawn)
-const Kind = { Solid: 0, Blend: 1, Add: 2 } as const;
+const Kind = { Solid: 0, Blend: 1, Add: 2, Subtract: 3 } as const;
 type Kind = (typeof Kind)[keyof typeof Kind];
 
 interface Tri {
@@ -166,6 +169,7 @@ function kindOf(material: Material | undefined): Kind | null {
     if (mode === 0) return Kind.Solid;
     if (mode === 5 || mode === 6) return Kind.Blend;
     if (mode === 1 || mode === 2) return Kind.Add;
+    if (mode === 3 || mode === 4) return Kind.Subtract; // (subtract, its fixed-alpha form - as 1 / 2 and 5 / 6)
     return null;
 }
 
@@ -389,11 +393,14 @@ export function thumbnail(
     const ox = S / 2 - ((minX + maxX) / 2) * scale;
     const oy = S / 2 + ((minY + maxY) / 2) * scale;
 
+    const darkens = (t: Tri): boolean => t.kind === Kind.Subtract;
+    // (nothing solid and nothing glowing: a decal - a shadow, a stain - shows over the light grey)
+    const back = tris.every((t) => t.kind === Kind.Blend || darkens(t)) ? SHADE_BACKGROUND : BACKGROUND;
     const colour = new Float32Array(S * S * 3);
     for (let i = 0; i < S * S; i++) {
-        colour[i * 3] = BACKGROUND[0]! / 255;
-        colour[i * 3 + 1] = BACKGROUND[1]! / 255;
-        colour[i * 3 + 2] = BACKGROUND[2]! / 255;
+        colour[i * 3] = back[0]! / 255;
+        colour[i * 3 + 1] = back[1]! / 255;
+        colour[i * 3 + 2] = back[2]! / 255;
     }
     const depth = new Float32Array(S * S).fill(Infinity);
     const solid = new Uint8Array(S * S);
@@ -473,6 +480,10 @@ export function thumbnail(
                     colour[o] = colour[o]! + (r - colour[o]!) * a;
                     colour[o + 1] = colour[o + 1]! + (g - colour[o + 1]!) * a;
                     colour[o + 2] = colour[o + 2]! + (b - colour[o + 2]!) * a;
+                } else if (t.kind === Kind.Subtract) {
+                    colour[o] = colour[o]! - r * a;
+                    colour[o + 1] = colour[o + 1]! - g * a;
+                    colour[o + 2] = colour[o + 2]! - b * a;
                 } else {
                     colour[o] = colour[o]! + r * a;
                     colour[o + 1] = colour[o + 1]! + g * a;
@@ -505,6 +516,7 @@ export function thumbnail(
     }
     for (const t of blended) draw(t, gain, false);
     for (const t of tris) if (t.kind === Kind.Add) draw(t, gain, false);
+    for (const t of tris) if (darkens(t)) draw(t, 1, false);
 
     const picture = blank(size);
     const out = picture.bgra;
