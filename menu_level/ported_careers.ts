@@ -802,7 +802,8 @@ const LAYER_MESSAGES: Readonly<Record<string, LayerMessages>> = {
             return {
                 rewrite: thps3Messages.messageRewrite(styles),
                 ns: () => styles.stylesNs(),
-                scripts: [styles.panelMessage],
+                // (round REACH-T3GOALS2: and KillMessages' / ChangeLocalMessage's)
+                scripts: [styles.panelMessage, styles.killMessages, styles.changeMessage],
             };
         },
     },
@@ -2402,7 +2403,14 @@ script ported_career_own_end_run {
         printf "ported career: the level's end-of-run script"
         <end_run>
     }
-    classic_mode_view_goals end_run
+    PortedCareer_RecordRun
+    PauseGame
+    kill_start_key_binding
+    set_pause_menu_allow_continue off
+    if ScreenElementExists id=current_menu_anchor {
+        DestroyScreenElement id=current_menu_anchor
+    }
+    classic_mode_do_high_scores
 }
 script ported_career_retry {
     if (ported_career_level_start_goal = none) {
@@ -4597,7 +4605,10 @@ const PROCESS_INTRO_ANCHOR = "script classic_mode_process_intro_cameras ";
 // runs it in place of classic's intro and end-of-run goal cameras: at the run's start (classic_mode_play_intro_cams, after
 // the goals are activated) ported_career_own_run_start - the goals paused, its start_run_script when due, its
 // run_script, then classic's done-with-intro (the goals unpaused: the clock runs) -; at the run's end
-// (classic_mode_end_run) ported_career_own_end_run - its end_run_script, then classic's end-of-run goals screen and menu.
+// (classic_mode_end_run) ported_career_own_end_run - its end_run_script, then the run recorded and the game paused for
+// the end-of-run menus (classic_mode_do_high_scores: stats, save, the pause menu). (round REACH-T3GOALS2: not classic's
+// goals screen too - THPS3's end of run lists the goals itself, EndGame's ListAllGoals, and waits for X: THPS3's
+// GameFlow_End goes from there to its statistics, stats and save screens)
 const RUN_START_ANCHOR = /^( {4})change ParseNodeArrayIgnoreGaps=0 *\n/gm;
 const RUN_START_GATE = (indent: string): string =>
     `${indent}if GameModeEquals is_ported_career {\n${indent}    if ! (ported_career_level_run = none) {\n` +

@@ -408,6 +408,15 @@ test("a level with its own run runs it in place of classic's intro and end-of-ru
                 "            return\n        }\n    }\n    change classic_mode_in_end_run_sequence=1 \n",
         ),
     );
+    // (round REACH-T3GOALS2: after its end-of-run script, the run recorded and the end-of-run menus - not classic's goals
+    // screen too: THPS3's EndGame lists the goals itself)
+    const levels = addToLevels(LEVELS, [CAREER]);
+    const own = levels.slice(levels.indexOf("script ported_career_own_end_run {"));
+    assert.match(
+        own,
+        /^script ported_career_own_end_run \{[^}]*<end_run>\n {4}\}\n {4}PortedCareer_RecordRun\n {4}PauseGame\n[^]*?\n {4}classic_mode_do_high_scores\n\}/,
+    );
+    assert.ok(!own.slice(0, own.indexOf("\n}\n")).includes("classic_mode_view_goals"));
     // (the level entry names its three scripts)
     const entry = levelEntryText(CAREER, {
         ...CAREER.levels[0]!,
