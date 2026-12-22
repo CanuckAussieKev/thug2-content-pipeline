@@ -6,6 +6,7 @@
 //   node prop_packs/prop_packs.ts extract --game <THUG2> --level <L> --piece <name> [--out <folder>]
 //   node prop_packs/prop_packs.ts sync [--out <folder>]
 //   node prop_packs/prop_packs.ts prefab-thumb --game <THUG2> --prefab <file> [--out <folder>] [--size N]
+//   node prop_packs/prop_packs.ts prefab-thumbs --game <THUG2> --prefabs <folder> [--out <folder>] [--size N]
 //
 // <THUG2>: the game folder whose Data\levels are read (only read). <out> (default: the game folder): where the packs
 // go - <out>\thug2-decomp-props (catalogue.txt, levels\<pack>\, images\props\<level>\) - and, when <out> has the data
@@ -25,6 +26,7 @@
 //              changed since).
 //   sync       the packs and pictures copied into the overlay.
 //   prefab-thumb  a level editor prefab's picture (prefabThumb below).
+//   prefab-thumbs every prefab's picture drawn again when drawn by another version or size, or missing (prefabThumbs).
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -55,7 +57,7 @@ import { readLayoutProps } from "./retail_props.ts";
 import { TextureSet, THUMB_VERSION, thumbnail } from "./thumbnail.ts";
 
 const USAGE =
-    "usage: prop_packs.ts catalogue|thumbs|extract|prefab-thumb|sync --game THUG2 [--out FOLDER] [--level L | --all] [--levels A,B] [--piece NAME] [--prefab FILE] [--size N]";
+    "usage: prop_packs.ts catalogue|thumbs|extract|prefab-thumb|prefab-thumbs|sync --game THUG2 [--out FOLDER] [--level L | --all] [--levels A,B] [--piece NAME] [--prefab FILE] [--prefabs FOLDER] [--size N]";
 
 export const PROPS_FOLDER = "thug2-decomp-props";
 export const OVERLAY = "thug2-decomp-data";
@@ -278,6 +280,34 @@ export function prefabThumb(game: string, out: string, file: string, size: numbe
     return id;
 }
 
+// Every prefab's picture in `folder` (the editor's prefab files, <id>.txt) drawn again when the pictures there were drawn
+// by another version or at another size - as a level's (thumbs) -, or is missing. The editor asks once a run. The number
+// drawn.
+export function prefabThumbs(game: string, out: string, folder: string, size: number): number {
+    const pictures = path.join(out, PROPS_FOLDER, "images", "prefabs");
+    const stampFile = path.join(pictures, THUMB_STAMP);
+    const stamp = `prefab-thumbs ${THUMB_VERSION} ${size}
+`;
+    const current = fs.existsSync(stampFile) && fs.readFileSync(stampFile, "utf8") === stamp;
+    const files = fs.existsSync(folder)
+        ? fs
+              .readdirSync(folder)
+              .filter((name) => /\.txt$/i.test(name))
+              .sort()
+        : [];
+    let made = 0;
+    for (const name of files) {
+        const id = name.replace(/\.txt$/i, "");
+        if (current && fs.existsSync(path.join(pictures, `${id}.img.xbx`))) continue;
+        prefabThumb(game, out, path.join(folder, name), size);
+        made += 1;
+    }
+    fs.mkdirSync(pictures, { recursive: true });
+    fs.writeFileSync(stampFile, stamp);
+    print(`prefab-thumbs ${made}`);
+    return made;
+}
+
 async function main(): Promise<number> {
     const { values, positionals } = parseCli(USAGE, {
         allowPositionals: true,
@@ -289,6 +319,7 @@ async function main(): Promise<number> {
             piece: { type: "string" },
             size: { type: "string" },
             prefab: { type: "string" },
+            prefabs: { type: "string" },
             all: { type: "boolean" },
         },
     });
@@ -298,12 +329,16 @@ async function main(): Promise<number> {
         print(`synced ${sync(values.out ?? values.game!)} file(s)`);
         return 0;
     }
-    if (!values.game || !["catalogue", "thumbs", "extract", "prefab-thumb"].includes(command)) exitWith(USAGE);
+    if (!values.game || !["catalogue", "thumbs", "extract", "prefab-thumb", "prefab-thumbs"].includes(command))
+        exitWith(USAGE);
     const game = resolveInstall(values.game, "thug2");
     const out = values.out ?? game;
     if (command === "prefab-thumb") {
         if (!values.prefab) exitWith(USAGE);
         prefabThumb(game, out, values.prefab, values.size ? Number.parseInt(values.size, 10) : THUMB_SIZE);
+    } else if (command === "prefab-thumbs") {
+        if (!values.prefabs) exitWith(USAGE);
+        prefabThumbs(game, out, values.prefabs, values.size ? Number.parseInt(values.size, 10) : THUMB_SIZE);
     } else if (command === "catalogue") {
         catalogue(game, out, values.levels ? values.levels.split(",") : null);
     } else if (command === "thumbs") {

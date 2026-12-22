@@ -117,3 +117,31 @@ test("Levels.qb: the load_level hook once, a key per level", () => {
     assert.throws(() => levelsQbInsertions(out, ["BO"]));
     assert.deepEqual(levelsQbInsertions(text, []), []);
 });
+
+test("prefab pictures: drawn when missing or of another version, else kept", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const { prefabThumbs, PROPS_FOLDER } = await import("./prop_packs.ts");
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), "prefab-thumbs-"));
+    try {
+        const folder = path.join(out, "prefabs");
+        fs.mkdirSync(folder);
+        // (no pieces: the background alone - no game read)
+        fs.writeFileSync(path.join(folder, "first.txt"), "thug2-decomp layout 2\n");
+        fs.writeFileSync(path.join(folder, "second.txt"), "thug2-decomp layout 2\n");
+        const pictures = path.join(out, PROPS_FOLDER, "images", "prefabs");
+        assert.equal(prefabThumbs("-", out, folder, 16), 2);
+        assert.ok(
+            fs.existsSync(path.join(pictures, "first.img.xbx")) && fs.existsSync(path.join(pictures, "second.img.xbx")),
+        );
+        assert.equal(prefabThumbs("-", out, folder, 16), 0, "current: kept");
+        fs.rmSync(path.join(pictures, "second.img.xbx"));
+        assert.equal(prefabThumbs("-", out, folder, 16), 1, "a missing one drawn");
+        assert.equal(prefabThumbs("-", out, folder, 32), 2, "another size: all drawn again");
+        fs.writeFileSync(path.join(pictures, "thumbs.txt"), "prefab-thumbs 1 32\n");
+        assert.equal(prefabThumbs("-", out, folder, 32), 2, "another version: all drawn again");
+    } finally {
+        fs.rmSync(out, { recursive: true, force: true });
+    }
+});
