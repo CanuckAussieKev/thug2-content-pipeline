@@ -199,6 +199,25 @@ function withName(code: Uint8Array, to: number, label: string): Buffer {
     return copy;
 }
 
+// (round T1PHYS) A structure of the source's physics.qb that THUG2's physics.qb has too - THUG1's walk_parameters, which
+// its walking scripts read (walk_parameters.max_slow_walk_speed) - installed as THUG2's members with the source's on
+// top: THUG2's engine reads its own members of it by name (game/rider/walk_fields.h asserts each - wall_rotate_factor,
+// slop_lock_angle... THUG1 had none of them), so those the source game hadn't keep THUG2's, as the career's physics
+// profile is THUG2's skater_physics with the source's values on top (career_physics.cpp). Any other value: as it is.
+const PHYSICS_FILE = /(^|[\\/])physics\.qb$/i;
+export function physicsStructure(name: number, value: QbValue, source: Definitions, thug2: Definitions): QbValue {
+    const theirs = thug2.values.get(name);
+    if (
+        !(value instanceof Struct) ||
+        !(theirs instanceof Struct) ||
+        !PHYSICS_FILE.test(source.files.get(name) ?? "") ||
+        !PHYSICS_FILE.test(thug2.files.get(name) ?? "")
+    )
+        return value;
+    const own = new Set(value.entries.flatMap(([k]) => (k === null ? [] : [k.value])));
+    return new Struct([...theirs.entries.filter(([k]) => k !== null && !own.has(k.value)), ...value.entries]);
+}
+
 export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDefinitions {
     const { id, thug2, t2, hosts } = input;
     const weights = sourceWeights(input.game);
@@ -224,7 +243,7 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     const values = new Map<number, QbValue>();
     for (const g of [...bringGlobals].sort((a, b) => a - b)) {
         const v = sourceGlobals.get(g);
-        if (v !== undefined) values.set(g, v);
+        if (v !== undefined) values.set(g, physicsStructure(g, v, source, thug2));
     }
     // (round SRCDEFS2) a special item the career's levels carry as the source game's own structure - the converter's copy
     // of a game-wide one its level names (THPS4 cnv's gun_details, specialitems.qb's) - is the source's: made of the
