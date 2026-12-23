@@ -186,12 +186,7 @@ test("withEngineFacts: what a career's game's engine did added, once", () => {
         OBJECT_EXISTS_ZERO,
         OBJECT_SOUND_RANGE,
     ]);
-    assert.deepEqual(withEngineFacts("thug1"), [
-        OBJECT_EXISTS_ZERO,
-        BALANCE_RAMP,
-        BONK_BACKS_OFF,
-        STATS_BAIL_RESET,
-    ]);
+    assert.deepEqual(withEngineFacts("thug1"), [OBJECT_EXISTS_ZERO, BALANCE_RAMP, BONK_BACKS_OFF, STATS_BAIL_RESET]);
 });
 
 test("careerPhysics: a global's expression as the game's loader evaluates it (round T1PHYS)", () => {
