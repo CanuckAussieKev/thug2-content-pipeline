@@ -24,6 +24,7 @@ export interface PhysicsProfile {
     values: number; // how many values it has
     statIndex: Map<string, number>; // a career stat's name -> its index
     fixed: string[]; // THUG2's stat ranges fixed for the career (their names)
+    keys: number[]; // (round TWIN7) the names it holds (the engine reads them through it: career_definitions leaves them)
 }
 
 // THUG2 values whose use fixes them at a factor of 1 when the source game has no stat for them: THUG2's FlipTrick
@@ -752,5 +753,6 @@ export function careerPhysics(
         ...[...engine, "engine", ...exceptions, "exception_order"].map((n) => [qb.checksum(n), n] as const),
     ]);
     const ns = qb.toNs(new qb.Struct(entries), names, 2).trimStart();
-    return { ns, values: entries.length, statIndex, fixed };
+    const keys = entries.flatMap(([k]) => (k === null ? [] : [k.value]));
+    return { ns, values: entries.length, statIndex, fixed, keys };
 }

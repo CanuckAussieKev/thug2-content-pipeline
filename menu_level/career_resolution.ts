@@ -478,6 +478,45 @@ export function emptyCode(): CareerCode {
     return { bodies: new Map(), scripts: new Set(), globals: new Set(), names: new Map() };
 }
 
+// (round TWIN7) The game's levels' free-skate code (`levelsDir`\<level>\<level>.qb - every mode's but a career's: free
+// skate, net games, the physics twin) into `code`: of each level's scripts those its level structure's scripts
+// (levels.json: startup / setup / goals script...) and its globals (the node array's TriggerScripts...) reach. Returns
+// the levels.
+export function addFreeSkateCode(code: CareerCode, levelsDir: string, staging: string): string[] {
+    const levels = fs.existsSync(levelsDir)
+        ? fs
+              .readdirSync(levelsDir)
+              .filter((l) => fs.existsSync(path.join(levelsDir, l, `${l}.qb`)))
+              .sort()
+        : [];
+    const { notRun, named } = freeSkateLevels(staging);
+    const ported = portedLevelNames(staging);
+    for (const n of ported.scripts) code.scripts.add(n);
+    for (const n of ported.globals) code.globals.add(n);
+    for (const l of levels) {
+        const f = `${l}.qb`;
+        const data = fs.readFileSync(path.join(levelsDir, l, f));
+        const source = new scriptPort.Source(data, f, true);
+        const values: QbValue[] = [];
+        for (const [k, v] of new qb.QbFile(data, f, true).globals) {
+            code.globals.add(k.value);
+            values.push(v);
+        }
+        for (const [k, v] of source.names) code.names.set(k, v);
+        for (const k of source.scripts.keys()) code.scripts.add(k);
+        const level = l.toLowerCase();
+        const goals = notRun.get(level);
+        const reached = reachedInLevel(
+            source.scripts,
+            values,
+            [...(named.get(level) ?? []), ...(goals === undefined ? [] : [goals])],
+            new Set(),
+        );
+        code.bodies.set(f, new Map([...source.scripts].filter(([k]) => reached.has(k))));
+    }
+    return levels;
+}
+
 // The career levels' code (`levelsDir`\<level>\<level>.qb and <level>_career.qb) into `code`: the definitions in
 // effect - the career .qb loads after the level's, and a script it defines again replaces the level's: the level's body
 // of that name never runs in the career - and of them the scripts the career runs (reachedInLevel, `extraRoots` more
@@ -700,6 +739,51 @@ export interface EngineRoot {
 export function readEngineScripts(): EngineScript[] {
     const file = new URL("./engine_started_scripts.json", import.meta.url);
     return (JSON.parse(fs.readFileSync(file, "utf-8")) as { scripts: EngineScript[] }).scripts;
+}
+
+// (round TWIN7) engine_read_globals.json (the decomp's tools/engine_read_globals.ts makes it from src/): every global the
+// C++ reads by a constant name (script::fetch_float / read_sub_struct / fetch_list... - walk_camera_parameters). No
+// script names them, so a career's closure never reached them.
+export function readEngineGlobals(): EngineScript[] {
+    const file = new URL("./engine_read_globals.json", import.meta.url);
+    return (JSON.parse(fs.readFileSync(file, "utf-8")) as { globals: EngineScript[] }).globals;
+}
+
+// (round TWIN7) The roots the engine's reads give a career's closure: each engine-read name with a call site no host
+// entry's `site` covers that both games define as a global (a name either defines as a script is read only to see
+// that it is there - starting it is engineRoots'), and that `taken` - the career's other parts' installs, its physics
+// profile (career_physics.ts: the engine reads those through the profile) - doesn't hold.
+export function engineGlobalRoots(
+    list: readonly EngineScript[],
+    hosts: HostList,
+    source: Definitions,
+    thug2: Definitions,
+    taken: (key: number) => boolean,
+): EngineRoot[] {
+    const out: EngineRoot[] = [];
+    for (const e of list) {
+        const key = scriptKey(e.name);
+        if (taken(key) || !source.globals.has(key) || !thug2.globals.has(key)) continue;
+        if (source.scripts.has(key) || thug2.scripts.has(key)) continue;
+        // (round TWIN7) a composite structure - entries naming `component=` - names its engine's components: the
+        // engine builds THUG2's (the *_add_components host entries' class; THUG1's skaterproximity is no THUG2
+        // component, a null one crashes build_modules_from_list)
+        if (isCompositeStructure(source.values.get(key))) continue;
+        const sites = e.sites.filter((s) => hosts.siteOf(s) === undefined);
+        if (sites.length) out.push({ key, name: e.name, sites });
+    }
+    return out;
+}
+
+const COMPONENT = qb.checksum("component");
+
+// Whether a value is a composite structure: an array of structures each naming its component.
+export function isCompositeStructure(v: QbValue | undefined): boolean {
+    return (
+        Array.isArray(v) &&
+        v.length > 0 &&
+        v.every((x) => x instanceof Struct && x.entries.some(([k]) => k?.value === COMPONENT))
+    );
 }
 
 export const scriptKey = (name: string): number =>
