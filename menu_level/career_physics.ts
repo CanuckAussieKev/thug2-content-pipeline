@@ -121,6 +121,19 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "wait_frame_sync",
     "turn_angle_sums_xyz",
     "bash_kept_at_reset",
+    "wallride_no_wall_above_test",
+    "wallride_no_min_speed",
+    "wallride_no_ceiling",
+    "wallride_left_in_place",
+    "no_free_revert",
+    "manual_keeps_braking",
+    "straight_down_stop_any_air",
+    "balance_buttons_current",
+    "grind_start_no_coin_toss",
+    "bonk_sound_every_bonk",
+    "deflect_copies_display",
+    "rail_feeler_move_from_frame_start",
+    "corner_feeler_one_lift",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -171,8 +184,13 @@ export const GOAL_TIMERS_OFF_RUN_CLOCK: Readonly<Record<string, string>> = {
 export const GOAL_TIMERS_OWN = "goal_timers_off_run_clock";
 // (round ROOFGAP) Which source games' gap checks left the ground out on the frame the skater landed from the air, so a
 // trigger plane passed through in that frame (felt after the check) still ended a gap the ground cancels - where; made
-// the engine difference landing_frame_keeps_ground_gaps. THPS3: not read yet.
+// the engine difference landing_frame_keeps_ground_gaps.
 export const LANDING_FRAME_KEEPS_GAPS: Readonly<Record<string, string>> = {
+    // (round T3DIFFS1)
+    THPS3:
+        "the gap check 0x004B2C30 counts the ground only with no balance trick and the update's landed mark +0x8743 " +
+        "clear (cleared 0x004A879C as the update begins, set 0x004A8AEE when the air step ends on the ground); the " +
+        "trigger feeler 0x004A77C0 runs after it",
     THPS4:
         "the gap check 0x004D6330 (called at 0x004C9B2F) counts the ground only with the update's landed mark +0x36D7 " +
         "clear (set at 0x004C9AF4 after the air step); the trigger faces passed through are felt after it (0x004C9BA8)",
@@ -268,7 +286,7 @@ export const WAIT_FRAMES_IN_SIXTIETHS: Readonly<Record<string, string>> = {
 export const WAIT_FRAMES_SIXTIETHS = "wait_frames_in_sixtieths";
 // (round T1DIFFS1) Engine differences the engine already had (for THPS3 / THPS4, stated in their converters), each with
 // the source games now known from their code to have worked so too - where. withEngineFacts adds them.
-export const ENGINE_FACTS_FROM_CODE: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     // THPS4's converter states wait_whole_ms but not this, which round PHYS6 keyed on wait_whole_ms
     wait_frame_sync: {
         THPS4:
@@ -325,6 +343,62 @@ export const ENGINE_FACTS_FROM_CODE: Readonly<Record<string, Readonly<Record<str
             "the air's forward collision 0x005666A0 tries the wallplant and wall ride (0x00566CB6 / 0x00566CC5) and the " +
             "side collision 0x005693C0 the wall ride (0x005695BE) with no trick or bail test",
     },
+    wallride_no_wall_above_test: {
+        THPS3:
+            "the wall ride start 0x004A32C0 has no feeler between Wall_Ride_Delay's test (0x004A3341) and the angles' " +
+            "(0x004A3446): rising with no wall above the hit is no refusal",
+    },
+    wallride_no_min_speed: {
+        THPS3: "the wall ride start 0x004A32C0 reads no Wall_Ride_Min_Speed (not in its exe or its physics.qb)",
+    },
+    wallride_no_ceiling: {
+        THPS3: "the wall ride step 0x004A38C0 makes two collision calls only: ahead 0x004A3EE6, down 0x004A4091",
+        THPS4: "the wall ride step 0x004C2670 never calls the ceiling test 0x004BEB80",
+    },
+    wallride_left_in_place: {
+        THPS3: "the wall ride step 0x004A38C0 straightens up and goes to the air where it is (no 18.0 in the function)",
+        THPS4: "the wall ride step 0x004C2670 the same (no 18.0 anywhere in its exe)",
+    },
+    no_free_revert: {
+        THPS3:
+            "SetSpecialFriction 0x004AFC5D: the index +0x8820 only zeroed by the landed / bailed clears 0x004AF0A7 / " +
+            "0x004B0E02 and the reset 0x004AD338; no Physics_Time_Before_Free_Revert",
+    },
+    manual_keeps_braking: {
+        THPS3: "the ground step 0x004A2130 clears the braking flag +0x84C5 in its no-balance branch only (0x004A22D2)",
+    },
+    straight_down_stop_any_air: {
+        THPS3: "the air step's landing 0x004A3047-0x004A3073: x and z 0 and down held -> y 0, no landed-from-vert test",
+    },
+    balance_buttons_current: {
+        THPS3:
+            "the input task 0x00498EA0 (before the skater update) -> 0x004B49D0 leaves out the balance trick's buttons by " +
+            "its kind +0x464 as it stands",
+    },
+    grind_start_no_coin_toss: {
+        THPS3: "the rail start 0x004A60F0 goes along the rail when the velocity . rail >= 0, no draw",
+    },
+    bonk_sound_every_bonk: {
+        THPS3: "the air bonk 0x004A08A0 plays 0x004AAFF0 at every bonk no trigger took over (0x004A0D43-0x004A0D5F)",
+    },
+    deflect_copies_display: {
+        THPS3: "the wall deflect 0x0049FCB0 turns the physics matrix and copies it whole to the display (0x0049FE73)",
+    },
+    rail_feeler_move_from_frame_start: {
+        THPS3: "the rail step 0x004A4A60: the feeler's move = pos - the old pos +0x28 (0x004A5910-0x004A591D)",
+    },
+    corner_feeler_one_lift: {
+        THPS3: "the wall bounce 0x0049FF00: the corner feeler from pos + the lift once (0x004A0267-0x004A027C)",
+    },
+};
+// (round T3DIFFS1) Engine differences a converter's PHYSICS_ENGINE names that its game's code was read NOT to have
+// since - where; taken out of the career's flags (until the converter drops them).
+export const ENGINE_FACTS_WITHDRAWN: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+    upright_while_rotating: {
+        THPS3:
+            "the upright 0x0049CE20 returns at once while a Rotate x / z turn runs (+0x3DD / +0x3FC, " +
+            "0x0049CE2A-0x0049CE40; set by Rotate at 0x004B114C / 0x004B11AE) - as THUG2's caller",
+    },
 };
 // The career's engine flags with its game's facts above added.
 export function withEngineFacts(game: string, engine: readonly string[] = []): string[] {
@@ -343,11 +417,12 @@ export function withEngineFacts(game: string, engine: readonly string[] = []): s
         ...(STATS_BAIL_RESET_UNGATED[source] !== undefined ? [STATS_BAIL_RESET] : []),
         ...(WAIT_WHOLE_MS[source] !== undefined ? [WAIT_WHOLE] : []),
         ...(WAIT_FRAMES_IN_SIXTIETHS[source] !== undefined ? [WAIT_FRAMES_SIXTIETHS] : []),
-        ...Object.entries(ENGINE_FACTS_FROM_CODE)
+        ...Object.entries(ENGINE_FACTS)
             .filter(([, games]) => games[source] !== undefined)
             .map(([fact]) => fact),
     ];
-    return [...engine, ...facts.filter((fact) => !engine.includes(fact))];
+    const withdrawn = (flag: string): boolean => ENGINE_FACTS_WITHDRAWN[flag]?.[source] !== undefined;
+    return [...engine.filter((flag) => !withdrawn(flag)), ...facts.filter((fact) => !engine.includes(fact))];
 }
 
 const isNumber = (v: qb.QbValue): boolean => typeof v === "number" || v instanceof Float;

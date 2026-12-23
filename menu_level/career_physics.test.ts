@@ -7,6 +7,9 @@ import {
     BALANCE_RAMP,
     BONK_BACKS_OFF,
     careerPhysics,
+    ENGINE_DIFFERENCES,
+    ENGINE_FACTS,
+    ENGINE_FACTS_WITHDRAWN,
     GOAL_TIMERS_OWN,
     GOALS_LATE,
     LANDING_GAPS,
@@ -171,13 +174,22 @@ test("careerPhysics: the source game's skater exception list becomes the profile
 // (round T3SHOP2, D-121) THPS3 seeded its random streams again at every run's start (ReplayInit), THPS4 never
 // - both ended a grind's sparks off the rail
 test("withEngineFacts: what a career's game's engine did added, once", () => {
+    const thps3Facts = Object.keys(ENGINE_FACTS).filter((fact) => ENGINE_FACTS[fact]?.THPS3 !== undefined);
     assert.deepEqual(withEngineFacts("thps3", ["no_robot_rail"]), [
         "no_robot_rail",
         RUN_START_RESEED,
         SPARKS_END,
+        LANDING_GAPS,
         OBJECT_SOUND_RANGE,
+        ...thps3Facts,
     ]);
-    assert.deepEqual(withEngineFacts("THPS3", [RUN_START_RESEED]), [RUN_START_RESEED, SPARKS_END, OBJECT_SOUND_RANGE]);
+    assert.deepEqual(withEngineFacts("THPS3", [RUN_START_RESEED]), [
+        RUN_START_RESEED,
+        SPARKS_END,
+        LANDING_GAPS,
+        OBJECT_SOUND_RANGE,
+        ...thps3Facts,
+    ]);
     assert.deepEqual(withEngineFacts("thps4", ["no_robot_rail", SPARKS_END]), [
         "no_robot_rail",
         SPARKS_END,
@@ -188,6 +200,8 @@ test("withEngineFacts: what a career's game's engine did added, once", () => {
         OBJECT_EXISTS_ZERO,
         OBJECT_SOUND_RANGE,
         "wait_frame_sync",
+        "wallride_no_ceiling",
+        "wallride_left_in_place",
     ]);
     assert.deepEqual(withEngineFacts("thug1"), [
         SPARKS_END,
@@ -212,6 +226,19 @@ test("withEngineFacts: what a career's game's engine did added, once", () => {
     ]);
     // (round T1BAIL) THPS4 states wait_whole_ms in its converter: not added twice
     assert.equal(withEngineFacts("thps4", [WAIT_WHOLE]).filter((f) => f === WAIT_WHOLE).length, 1);
+});
+
+const thps3Withdrawn = Object.keys(ENGINE_FACTS_WITHDRAWN).filter(
+    (flag) => ENGINE_FACTS_WITHDRAWN[flag]?.THPS3 !== undefined,
+);
+// (round T3DIFFS1) a flag a converter names that its game was read not to have is taken out; every fact names a
+// difference the engine knows
+test("withEngineFacts: a withdrawn flag taken out, the facts the engine's", () => {
+    assert.ok(thps3Withdrawn.every((flag) => !withEngineFacts("thps3", [flag, "no_robot_rail"]).includes(flag)));
+    assert.ok(withEngineFacts("thps4", ["upright_while_rotating"]).includes("upright_while_rotating"));
+    for (const flag of [...Object.keys(ENGINE_FACTS), ...Object.keys(ENGINE_FACTS_WITHDRAWN)])
+        assert.ok(ENGINE_DIFFERENCES.includes(flag), flag);
+    assert.ok(!thps3Withdrawn.some((flag) => ENGINE_FACTS[flag]?.THPS3 !== undefined));
 });
 
 test("careerPhysics: a global's expression as the game's loader evaluates it (round T1PHYS)", () => {
