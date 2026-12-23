@@ -156,6 +156,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "walk_rotate_upright_on_dismount",
     "walk_uber_frig_stops",
     "ground_turn_ramp_divides",
+    "walk_air_steer_keeps_speed",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -507,6 +508,13 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
         THUG1:
             "the ground turn 0x0055E790: the sharp turn's ramp held x rate / 600.0 (the double 0x00646DE0, " +
             "0x0055E865-0x0055E86D), stored as a float (0x0055E873) before the frame's multiply (0x0055E88A)",
+    },
+    // (round T1VERTOFF)
+    walk_air_steer_keeps_speed: {
+        THUG1:
+            "the walk's air steering 0x00462CF0: the speed along the jump kept when faster than the push asks " +
+            "(0x00462EE6-0x00462F00 - no push: target 0, kept), eased otherwise (0x00462F02-0x00462F72); the side " +
+            "always eased (0x00462E3D-0x00462E5F); no unsteered flag (get_begin 0x00467270 sets none)",
     },
 };
 // (round T3DIFFS1) Engine differences a converter's PHYSICS_ENGINE names that its game's code was read NOT to have
