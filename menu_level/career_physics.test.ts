@@ -175,6 +175,7 @@ test("careerPhysics: the source game's skater exception list becomes the profile
 // - both ended a grind's sparks off the rail
 test("withEngineFacts: what a career's game's engine did added, once", () => {
     const thps3Facts = Object.keys(ENGINE_FACTS).filter((fact) => ENGINE_FACTS[fact]?.THPS3 !== undefined);
+    const thps4Facts = Object.keys(ENGINE_FACTS).filter((fact) => ENGINE_FACTS[fact]?.THPS4 !== undefined);
     assert.deepEqual(withEngineFacts("thps3", ["no_robot_rail"]), [
         "no_robot_rail",
         RUN_START_RESEED,
@@ -199,9 +200,7 @@ test("withEngineFacts: what a career's game's engine did added, once", () => {
         LIP_START_CARRIED,
         OBJECT_EXISTS_ZERO,
         OBJECT_SOUND_RANGE,
-        "wait_frame_sync",
-        "wallride_no_ceiling",
-        "wallride_left_in_place",
+        ...thps4Facts,
     ]);
     assert.deepEqual(withEngineFacts("thug1"), [
         SPARKS_END,
@@ -239,6 +238,11 @@ test("withEngineFacts: a withdrawn flag taken out, the facts the engine's", () =
     for (const flag of [...Object.keys(ENGINE_FACTS), ...Object.keys(ENGINE_FACTS_WITHDRAWN)])
         assert.ok(ENGINE_DIFFERENCES.includes(flag), flag);
     assert.ok(!thps3Withdrawn.some((flag) => ENGINE_FACTS[flag]?.THPS3 !== undefined));
+});
+
+// (round T4DIFFS1) every fact names an engine difference
+test("ENGINE_FACTS: engine differences only", () => {
+    for (const flag of Object.keys(ENGINE_FACTS)) assert.ok(ENGINE_DIFFERENCES.includes(flag), flag);
 });
 
 test("careerPhysics: a global's expression as the game's loader evaluates it (round T1PHYS)", () => {
