@@ -243,7 +243,7 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
 
     // the globals: the source's values; special items made of the game's own files. (round OWNPARTICLES, D-153) The
     // trick set's renames made in them as its translator makes them in the globals it brings - a particle structure's
-    // texture its game's own picture (THUG1's iron_particles: thug1_dt_ironblast01)
+    // texture its game's own picture (THUG1's iron_particles, data its brought scripts read: thug1_dt_ironblast01)
     const valueRenames = new Map(
         Object.entries(input.renames ?? {}).map(([a, b]) => {
             names.set(qb.checksum(b), b);
@@ -395,7 +395,7 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
             (thug2.globals.has(n) && !bringGlobals.has(n)) ||
             sourceScripts.has(n),
     ))
-        values.set(k, sourceGlobals.get(k)!);
+        values.set(k, scriptPort.renamedValue(sourceGlobals.get(k)!, valueRenames));
 
     // (a value holding a script in a structure - THPS4's Create-a-Skater part lists' disqualify_script - has no value
     // text of the core's: its file's NeverScript text, `globalText`)
