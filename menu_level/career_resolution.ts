@@ -82,6 +82,9 @@ export interface Row {
 // The host entries' reasons by a name (lower case): a Map, or the host list (HostList).
 export interface HostLookup {
     get(name: string, file?: string): string | undefined;
+    // (round TWIN6) whether the host entry of `name` follows THUG2's definition: THUG2's runs, and the names its body
+    // mentions are the career's code's (resolved by the rule) - an engine-run frame whose steps are the source game's
+    follows?(name: string, file?: string): boolean;
 }
 
 export function emptyDefinitions(): Definitions {
@@ -192,6 +195,18 @@ export function thug2Resolved(
             rows.set(n, row);
         }
         if (!row.callers.includes(caller)) row.callers.push(caller);
+        if (
+            row.host !== null &&
+            !followed.has(n) &&
+            kind === "script" &&
+            hosts.follows?.(row.name, row.file) === true
+        ) {
+            // (round TWIN6: a host that follows - THUG2's runs; the names its THUG2 body calls resolve as the career's)
+            followed.add(n);
+            const from = `thug2:${row.name}`;
+            for (const m of mentions(thug2.bodies.get(n) ?? [])) todo.push([m, from]);
+            continue;
+        }
         if (row.host !== null || followed.has(n)) continue;
         followed.add(n);
         const from = `source:${row.name}`;
@@ -562,6 +577,10 @@ export interface Host {
     // engine_started_scripts.json gives them: a script the engine starts there only is no root of a career's closure
     // (THUG2's runs; the career's code may still reach the name - then the other entries decide)
     site?: string;
+    // (round TWIN6) "thug2": THUG2's definition runs (the entry holds), and the names THUG2's body mentions are followed
+    // as the career's code - the engine's frame kept, its steps resolved by the rule (StandardGameFlow: THUG2's game
+    // flow states, each step - GameFlow_StartRun... - the source game's where it defines it)
+    follow?: "thug2";
     reason: string;
     engine: string;
     check?: "names" | "flags";
@@ -615,7 +634,8 @@ export class HostList implements HostLookup {
                 [h.name, h.prefix, h.file, h.set, h.site].filter((x) => x !== undefined).length !== 1 ||
                 !h.reason ||
                 !h.engine ||
-                (h.set !== undefined && !(h.set in HOST_SETS))
+                (h.set !== undefined && !(h.set in HOST_SETS)) ||
+                (h.follow !== undefined && (h.follow !== "thug2" || h.name === undefined))
             )
                 throw new Error(
                     `career_resolution_hosts.json: an entry needs one of a name, a prefix, a file, a set or a site, a reason and an engine: ${JSON.stringify(h)}`,
@@ -630,6 +650,7 @@ export class HostList implements HostLookup {
         return {
             get: (name: string, file?: string): string | undefined =>
                 this.get(name, file) ?? sets.find((s) => s.names.has(qb.checksum(name)))?.host.reason,
+            follows: (name: string, file?: string): boolean => this.follows(name, file),
         };
     }
     // (a name entry and a file any case, as the game's checksums; a prefix as written: the engine's families are
@@ -645,6 +666,9 @@ export class HostList implements HostLookup {
     }
     get(name: string, file?: string): string | undefined {
         return this.find(name, file)?.reason;
+    }
+    follows(name: string, file?: string): boolean {
+        return this.find(name, file)?.follow === "thug2";
     }
     // (round SRCDEFS2) The site entry covering an engine call site (a file of src/), if any.
     siteOf(site: string): Host | undefined {

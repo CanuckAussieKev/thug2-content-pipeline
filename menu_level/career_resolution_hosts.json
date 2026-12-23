@@ -133,9 +133,40 @@
         "engine": "src/frontend/new_frontend.cpp level_select_change_level; src/app/command_table.cpp"
     },
     {
-        "file": "gameflow.qb",
-        "reason": "the game flow THUG2's engine runs (StandardGameFlow and its steps): its run / end-of-run states are THUG2's engine's",
-        "engine": "src/game/skate/skate_module_skaters.cpp (StandardGameFlow)"
+        "name": "InitializeGameFlow",
+        "follow": "thug2",
+        "reason": "the game flow's frame THUG2's engine runs - the game flow THUG2's engine requests at a level's first start (skate_module_skaters.cpp kInitializeGameFlow); THUG2's (round TWIN6: followed - its steps, GameFlow_Startup / GameFlow_StartRun / GameFlow_PlayRun / GameFlow_WaitEnd / GameFlow_End, are the source game's where it defines them: THUG1's comp geometry and prosets at a run's start)",
+        "engine": "src/game/skate/skate_module_skaters.cpp (game_flow_->get_request)"
+    },
+    {
+        "name": "ChangeLevelGameFlow",
+        "follow": "thug2",
+        "reason": "the game flow's frame THUG2's engine runs - the game flow THUG2's engine requests at a level change (skate_module_skaters.cpp kChangeLevelGameFlow); THUG2's (round TWIN6: followed - its steps, GameFlow_Startup / GameFlow_StartRun / GameFlow_PlayRun / GameFlow_WaitEnd / GameFlow_End, are the source game's where it defines them: THUG1's comp geometry and prosets at a run's start)",
+        "engine": "src/game/skate/skate_module_skaters.cpp (game_flow_->get_request)"
+    },
+    {
+        "name": "StandardGameFlow",
+        "follow": "thug2",
+        "reason": "the game flow's frame THUG2's engine runs - the game flow THUG2's engine requests for a run (skate_module_skaters.cpp kStandardGameFlow); THUG2's (round TWIN6: followed - its steps, GameFlow_Startup / GameFlow_StartRun / GameFlow_PlayRun / GameFlow_WaitEnd / GameFlow_End, are the source game's where it defines them: THUG1's comp geometry and prosets at a run's start)",
+        "engine": "src/game/skate/skate_module_skaters.cpp (game_flow_->get_request)"
+    },
+    {
+        "name": "StandardGameFlowToggleView",
+        "follow": "thug2",
+        "reason": "the game flow's frame THUG2's engine runs - the standard game flow with the view toggle - the same frame as StandardGameFlow; THUG2's (round TWIN6: followed - its steps, GameFlow_Startup / GameFlow_StartRun / GameFlow_PlayRun / GameFlow_WaitEnd / GameFlow_End, are the source game's where it defines them: THUG1's comp geometry and prosets at a run's start)",
+        "engine": "src/game/skate/skate_module_skaters.cpp (game_flow_->get_request)"
+    },
+    {
+        "name": "StandardGameFlowBody",
+        "follow": "thug2",
+        "reason": "the game flow's frame THUG2's engine runs - the run loop of the standard game flow - its order of steps and the horse rounds; THUG2's (round TWIN6: followed - its steps, GameFlow_Startup / GameFlow_StartRun / GameFlow_PlayRun / GameFlow_WaitEnd / GameFlow_End, are the source game's where it defines them: THUG1's comp geometry and prosets at a run's start)",
+        "engine": "src/game/skate/skate_module_skaters.cpp (game_flow_->get_request)"
+    },
+    {
+        "name": "load_requested_level",
+        "follow": "thug2",
+        "reason": "the game flow's frame THUG2's engine runs - the level load the game flow starts with: a converted level, loaded as THUG2's (load_level is a host too); THUG2's (round TWIN6: followed - its steps, GameFlow_Startup / GameFlow_StartRun / GameFlow_PlayRun / GameFlow_WaitEnd / GameFlow_End, are the source game's where it defines them: THUG1's comp geometry and prosets at a run's start)",
+        "engine": "src/game/skate/skate_module_skaters.cpp (game_flow_->get_request)"
     },
     {
         "file": "Levels.qb",
@@ -339,22 +370,26 @@
     },
     {
         "name": "ped_add_components",
-        "reason": "(round SRCDEFS2) how the engine builds an object from its node: THUG2's components (component= names are THUG2's engine's - animblender, fam, projectileproximity, stream; THUG1's animation is no THUG2 component) with the node's parameters as the converters write them",
+        "follow": "thug2",
+        "reason": "(round TWIN6: followed - THUG2's builds the object; what its body starts on it, set_ped_anim_handlers and the event handlers it sets, is the source game's where it defines them) (round SRCDEFS2) how the engine builds an object from its node: THUG2's components (component= names are THUG2's engine's - animblender, fam, projectileproximity, stream; THUG1's animation is no THUG2 component) with the node's parameters as the converters write them",
         "engine": "src/engine/objects/game_objects.cpp (a ped's creation)"
     },
     {
         "name": "ped_init_model",
-        "reason": "(round SRCDEFS2) how the engine builds an object from its node: its model from the node's parameters (THUG2's Obj_InitModel <...>, as the converters write the nodes)",
+        "follow": "thug2",
+        "reason": "(round TWIN6: followed - THUG2's builds the object; what its body starts on it, set_ped_anim_handlers and the event handlers it sets, is the source game's where it defines them) (round SRCDEFS2) how the engine builds an object from its node: its model from the node's parameters (THUG2's Obj_InitModel <...>, as the converters write the nodes)",
         "engine": "src/engine/objects/game_objects.cpp (a ped's creation)"
     },
     {
         "name": "gameobj_add_components",
-        "reason": "(round SRCDEFS2) how the engine builds an object from its node: THUG2's components (animblender, stream, projectileproximity; THUG1's animation is no THUG2 component)",
+        "follow": "thug2",
+        "reason": "(round TWIN6: followed - THUG2's builds the object; what its body starts on it, set_ped_anim_handlers and the event handlers it sets, is the source game's where it defines them) (round SRCDEFS2) how the engine builds an object from its node: THUG2's components (animblender, stream, projectileproximity; THUG1's animation is no THUG2 component)",
         "engine": "src/engine/objects/node_objects.cpp (a game object's creation)"
     },
     {
         "name": "car_add_components",
-        "reason": "(round SRCDEFS2) how the engine builds an object from its node: THUG2's components",
+        "follow": "thug2",
+        "reason": "(round TWIN6: followed - THUG2's builds the object; what its body starts on it, set_ped_anim_handlers and the event handlers it sets, is the source game's where it defines them) (round SRCDEFS2) how the engine builds an object from its node: THUG2's components",
         "engine": "src/engine/objects/game_objects.cpp (a car's creation)"
     },
     {
