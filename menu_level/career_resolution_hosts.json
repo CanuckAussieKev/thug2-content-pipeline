@@ -209,6 +209,16 @@
         "engine": "tools/pipeline/menu_level/career_anims.ts; career_special_items.ts; src/engine/gfx/anim loading (LoadAnim)"
     },
     {
+        "site": "game/save_cards/",
+        "reason": "(round TWIN7: kept THUG2's as before - a question to the user) the save files' format versions (VERSION_PARK, VERSION_CAT...): the engine writes and checks THUG2's save formats, a source game's numbers are its own formats'",
+        "engine": "src/game/save_cards/save_types.cpp"
+    },
+    {
+        "site": "game/skate/game_mode.cpp",
+        "reason": "(round TWIN7: kept THUG2's as before - a question to the user) mode_info, the game modes the engine and the front end choose from by checksum (THUG2's scavengerhunt, classic... are not in a source game's list)",
+        "engine": "src/game/skate/game_mode.cpp (fetch_list(mode_info))"
+    },
+    {
         "site": "game/online/",
         "reason": "(round SRCDEFS2) the network game's flow - lobbies, server lists, joining, chat, dialogs, CTF / king / scavenger messages: a ported career is a single-player mode, never a net game; net games run THUG2's scripts",
         "engine": "src/game/online/ (every script it starts by name)"

@@ -1437,6 +1437,8 @@ export function addSourceDefinitions(
             t2,
             hosts,
             taken: { scripts: takenScripts, globals: takenGlobals },
+            // (round TWIN7: the engine reads its physics profile's names through the profile)
+            physicsKeys: careerProfile.get(career)?.keys ?? [],
             ...(tricks === undefined
                 ? {}
                 : {
@@ -2080,7 +2082,11 @@ export function careersGlobal(careers: readonly Career[]): string {
         const ownDefs =
             sourceDefs === undefined
                 ? ""
-                : ` source_layer=${sourceDefs.layerGlobal} source_globals=${sourceDefs.globalsGlobal}`;
+                : ` source_layer=${sourceDefs.layerGlobal} source_globals=${sourceDefs.globalsGlobal}` +
+                  // (round TWIN7: its level layer, lent in its game's levels outside a career - the level
+                  // structure's source_game, core ported_levels.ts - career_moves.h place_level_layer)
+                  ` level_layer=${sourceDefs.levelLayerGlobal} level_globals=${sourceDefs.levelGlobalsGlobal}` +
+                  ` source_game=${quoted(career.game.toLowerCase())}`;
         // (round T3CAS4: menu - its game's own career menu rows, career_menu.ts; newfe_ported_career_menu adds them)
         const menuRows = careerMenu.get(career);
         // (round CAREERUI2: choose_skater - with its game's career menu, the skater asked for at every start,

@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { checksum, Name, Struct } from "thug2-level-converter-core/level_port/qb.ts";
+import { checksum, Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import { Tok } from "thug2-level-converter-core/level_port/script_port.ts";
 import {
     addLevelsCode,
@@ -15,8 +15,10 @@ import {
     checkEnums,
     emptyCode,
     emptyDefinitions,
+    engineGlobalRoots,
     engineRoots,
     HostList,
+    isCompositeStructure,
     portedLevelNames,
     readEngineScripts,
     readHosts,
@@ -390,4 +392,30 @@ test("(round T1PAUSE) a converted level's load script and level structure are th
     } finally {
         fs.rmSync(staging, { recursive: true, force: true });
     }
+});
+
+test("an engine-read global both games define is the career's, but not a composite structure (round TWIN7)", () => {
+    const comp = (c: string): Struct => new Struct([[new Name(checksum("component")), new Name(checksum(c))]]);
+    assert.ok(isCompositeStructure([comp("suspend"), comp("skaterproximity")]));
+    assert.ok(!isCompositeStructure([]));
+    assert.ok(!isCompositeStructure(new Struct([[new Name(checksum("flush_slerp_factor")), 12]])));
+    const source = emptyDefinitions();
+    const thug2 = emptyDefinitions();
+    for (const [name, v] of [
+        ["walk_camera_parameters", new Struct([[new Name(checksum("flush_slerp_factor")), 12]])],
+        ["gameobj_composite_structure", [comp("suspend"), comp("skaterproximity")]],
+    ] as [string, QbValue][]) {
+        source.globals.set(checksum(name), "x.qb");
+        source.values.set(checksum(name), v);
+        thug2.globals.set(checksum(name), "y.qb");
+    }
+    const list = [
+        { name: "walk_camera_parameters", sites: ["game/rider/walk_camera.cpp"] },
+        { name: "gameobj_composite_structure", sites: ["engine/objects/node_objects.cpp"] },
+    ];
+    const roots = engineGlobalRoots(list, new HostList([]), source, thug2, () => false);
+    assert.deepEqual(
+        roots.map((r) => r.name),
+        ["walk_camera_parameters"],
+    );
 });

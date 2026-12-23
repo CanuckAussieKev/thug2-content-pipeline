@@ -40,15 +40,19 @@ import * as scriptPort from "thug2-level-converter-core/level_port/script_port.t
 import { type Decompile, splitGlobals } from "./career_cas.ts";
 import { platformOption } from "./career_platform.ts";
 import {
+    addFreeSkateCode,
     addLevelsCode,
     type CareerCode,
     careerPrefix,
     type Definitions,
     type EngineScript,
     emptyCode,
+    engineGlobalRoots,
     engineRoots,
     type HostList,
+    mentions,
     type Row,
+    readEngineGlobals,
     readEngineScripts,
     readSource,
     sourceWeights,
@@ -74,6 +78,10 @@ import {
 export const layerGlobal = (id: string): string => `${id}_source_layer`;
 export const globalsGlobal = (id: string): string => `${id}_source_globals`;
 export const sourceName = (id: string, name: string): string => `${id}_src_${name}`;
+// (round TWIN7) the part of the source layer the game's levels reach in every mode but a career's (the engine's
+// career_moves.h place_level_layer)
+export const levelLayerGlobal = (id: string): string => `${id}_level_layer`;
+export const levelGlobalsGlobal = (id: string): string => `${id}_level_globals`;
 
 export interface SourceDefinitions {
     layerGlobal: string;
@@ -81,6 +89,11 @@ export interface SourceDefinitions {
     ns: string; // the layer, the globals and the scripts, NeverScript
     rows: Row[]; // what the career resolved to THUG2's before (career_resolution's rows)
     scripts: string[]; // THUG2's names the layer installs the source's over
+    // (round TWIN7) the level layer: its global names, the scripts and globals of the source layer it installs
+    levelLayerGlobal: string;
+    levelGlobalsGlobal: string;
+    levelScripts: string[];
+    levelGlobals: string[];
     globals: string[]; // THUG2's names (and the source's own data) the globals install
     leftOut: [string, number][]; // the translation's
     notBrought: string[]; // names to bring the translator couldn't (a source script it has no way to take)
@@ -114,6 +127,10 @@ export interface SourceDefinitionsInput {
     madeItems?: string;
     // (round SRCDEFS2) the scripts the engine starts by name (default: engine_started_scripts.json)
     engine?: readonly EngineScript[];
+    // (round TWIN7) the globals the engine reads by name (default: engine_read_globals.json), and the names the
+    // career's physics profile holds (career_physics.ts PhysicsProfile.keys: the engine reads those through it)
+    engineGlobals?: readonly EngineScript[];
+    physicsKeys?: Iterable<number>;
 }
 
 // (round T1SHOPAI) The source game's level load scripts as the career's levels are loaded: each of the source's level
@@ -229,6 +246,19 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     const code = stagedCareerCode(input);
     // (round SRCDEFS2) the scripts the engine starts by name are roots too: the career brings the source's own
     const engine = engineRoots(input.engine ?? readEngineScripts(), hosts, code, careerPrefix(input.staging, id));
+    // (round TWIN7) and the globals it reads by name (TWIN6CAM: walk_camera_parameters - THUG1's flush_slerp_factor 12,
+    // THUG2's 3; no script reads it): the source's own where it defines the name otherwise, as a script's global
+    const physics = new Set(input.physicsKeys ?? []);
+    const engineScripts = [...engine]; // (the level layer's engine roots: what the engine starts, not what it reads)
+    engine.push(
+        ...engineGlobalRoots(
+            input.engineGlobals ?? readEngineGlobals(),
+            hosts,
+            source,
+            thug2,
+            (k) => physics.has(k) || takenGlobal(input, k) || code.globals.has(k),
+        ),
+    );
     const rows = thug2Resolved(code, source, thug2, hosts.forSource(source), engine);
     const wanted = rows.filter((r) => !r.alike && r.host === null);
     const key = (r: Row): number => qb.checksum(r.name);
@@ -420,6 +450,30 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
             throw e;
         }
     };
+    // (round TWIN7) the level layer: of the source layer, what the game's levels reach in every other mode - their
+    // free-skate scripts (free skate, net games, the twin) and the scripts the engine starts there (the object
+    // builders, the game flow's frame) - closed over the layer's own scripts, with the globals those read
+    const levelCode = emptyCode();
+    addFreeSkateCode(levelCode, input.levels ?? path.join(input.staging, "levels"), input.staging);
+    const levelRows = thug2Resolved(levelCode, source, thug2, hosts.forSource(source), engineScripts);
+    const installed = new Map(installs);
+    const levelTodo = levelRows.filter((r) => !r.alike && r.host === null).map(key);
+    const levelScripts = new Set<number>();
+    const levelGlobals = new Set<number>(
+        levelRows.filter((r) => !r.alike && r.host === null && r.kind === "global").map(key),
+    );
+    const bodies = bodiesOf(new Map([...installs].map(([k, to]) => [k, out.get(to)!])));
+    while (levelTodo.length) {
+        const k = levelTodo.pop()!;
+        if (!installed.has(k) || levelScripts.has(k)) continue;
+        levelScripts.add(k);
+        for (const m of mentions(bodies.get(k) ?? [])) {
+            if (installed.has(m)) levelTodo.push(m);
+            else if (values.has(m)) levelGlobals.add(m);
+        }
+    }
+    const levelLayer = installs.filter(([k]) => levelScripts.has(k));
+    const levelValues = [...values].filter(([k]) => levelGlobals.has(k));
     const layer = layerGlobal(id);
     const globals = globalsGlobal(id);
     const layerNs = `${layer} = ${valueNs(new Struct(installs.map(([k, to]) => [new Name(k), new Name(to)])), names, 0)}\n`;
@@ -440,13 +494,20 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
         return text;
     };
     const globalsNs = `${globals} = {\n${[...values].map(([k, v]) => `    ${qb.nameText(k, names)}=${textOf(k, v)}\n`).join("")}}\n`;
-    const ns = layerNs + globalsNs + (out.size ? compileEach(out) : "") + (specialItems?.ns ?? "");
+    const levelLayerNs =
+        `${levelLayerGlobal(id)} = ${valueNs(new Struct(levelLayer.map(([k, to]) => [new Name(k), new Name(to)])), names, 0)}\n` +
+        `${levelGlobalsGlobal(id)} = {\n${levelValues.map(([k, v]) => `    ${qb.nameText(k, names)}=${textOf(k, v)}\n`).join("")}}\n`;
+    const ns = layerNs + globalsNs + levelLayerNs + (out.size ? compileEach(out) : "") + (specialItems?.ns ?? "");
     return {
         layerGlobal: layer,
         globalsGlobal: globals,
         ns,
         rows,
         scripts: installs.map(([k]) => names.get(k) ?? String(k)).sort(),
+        levelLayerGlobal: levelLayerGlobal(id),
+        levelGlobalsGlobal: levelGlobalsGlobal(id),
+        levelScripts: levelLayer.map(([k]) => names.get(k) ?? String(k)).sort(),
+        levelGlobals: levelValues.map(([k]) => names.get(k) ?? String(k)).sort(),
         globals: [...values.keys()].map((k) => names.get(k) ?? String(k)).sort(),
         leftOut: [...tr.leftOut].sort((a, b) => b[1] - a[1]),
         notBrought,
@@ -475,7 +536,7 @@ export function report(id: string, d: SourceDefinitions): string {
     };
     return (
         `career ${id}: its source game's own definitions (career_definitions.ts) - scripts ${counts("script")}; globals ${counts("global")}; ` +
-        `the source layer installs ${d.scripts.length} scripts, ${d.globals.length} globals${d.notBrought.length ? `; not brought: ${d.notBrought.join(" ")}` : ""}` +
+        `the source layer installs ${d.scripts.length} scripts, ${d.globals.length} globals; its levels' layer (every other mode) ${d.levelScripts.length} scripts, ${d.levelGlobals.length} globals${d.notBrought.length ? `; not brought: ${d.notBrought.join(" ")}` : ""}` +
         `${d.leftOut.length ? `; left out ${d.leftOut.map(([k, v]) => `${k} x${v}`).join(", ")}` : ""}` +
         `${d.specialItems?.items.length ? `; special items ${d.specialItems.items.join(" ")}` : ""}`
     );
