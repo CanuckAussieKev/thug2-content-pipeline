@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
+import { nameTok, Tok } from "thug2-level-converter-core/level_port/script_port.ts";
 import {
     CHEAT_EFFECTS,
     CHEAT_SCRIPTS,
     careerGlobal,
     changedGlobals,
+    OPTIONS_ROW_SCRIPT,
+    optionsRowRewrite,
     rowText,
     type Sources,
     UNLOCK_GLOBALS,
@@ -89,7 +92,21 @@ test("THUG1's cheats: its engine effects, its codes typed in the pause menu and 
     // (THUG1's script-made cheats - its model, board, specials - aren't the engine's: THPS3's CHEAT_KID effect would be
     // drawn twice)
     assert.equal(CHEAT_EFFECTS.THUG1!.CHEAT_KID, undefined);
-    assert.match(CHEAT_SCRIPTS, /script ported_career_cheat_codes_item \{/);
-    assert.match(CHEAT_SCRIPTS, /pause_codes \{\n {12}create_pause_menu/);
+    // (round T1FLAGS3: typed in THUG1's own pause Options - its Cheats row's statement rewritten to the row script, which
+    // adds the codes' row; back to that Options screen; no pause menu row of the port's)
+    assert.doesNotMatch(CHEAT_SCRIPTS, /ported_career_cheat_codes_item|pause_codes/);
+    assert.match(CHEAT_SCRIPTS, /script ported_career_options_cheats_row \{\n {4}make_theme_menu_item <\.\.\.>/);
+    assert.match(CHEAT_SCRIPTS, /options_codes \{\n {12}create_options_menu/);
     assert.match(CHEAT_SCRIPTS, /min_length=<min_length>/);
+});
+
+test("THUG1's Options: its Cheats row's statement calls the row script, any other row stays (T1FLAGS3)", () => {
+    const tok = (s: string): Tok => nameTok(qb.checksum(s), 0);
+    const eq = new Tok(0x07, Buffer.alloc(0), 0);
+    const rewrite = optionsRowRewrite().get(qb.checksum("make_theme_menu_item"))!;
+    const cheats = [tok("make_theme_menu_item"), tok("id"), eq, tok("menu_real_cheats")];
+    assert.equal(rewrite(cheats)![0]!.name(), qb.checksum(OPTIONS_ROW_SCRIPT));
+    assert.equal(rewrite(cheats)!.length, cheats.length);
+    const other = [tok("make_theme_menu_item"), tok("id"), eq, tok("menu_sound_options")];
+    assert.equal(rewrite(other)![0]!.name(), qb.checksum("make_theme_menu_item"));
 });

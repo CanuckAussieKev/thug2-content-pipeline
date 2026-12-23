@@ -177,13 +177,13 @@ type Statement = readonly (readonly [number, Buffer])[];
 const BLOCK_OPEN = new Set([0x25, 0x47, 0x20, 0x3c]); // if, if (long), while, switch
 const BLOCK_CLOSE = new Set([0x28, 0x4a, 0x21, 0x3d]); // endif, endif (long), repeat, endswitch
 
-// `weights`: the game's script format (career_resolution sourceWeights - THUG1's randoms carry weights).
-export function startFlags(folder: string, weights: boolean, shared: ReadonlySet<number> = sharedFlags()): StartFlags {
-    const out: StartFlags = { flags: [], options: [], cheats: [], aliases: [], sources: [] };
-    if (!fs.existsSync(folder)) return out;
-    const byLower = new Map(fs.readdirSync(folder).map((n) => [n.toLowerCase(), n]));
-    const read = (file: string): qb.QbFile | undefined => {
-        const n = byLower.get(file);
+// A staged scripts folder's .qb reader (by lower-case file name; undefined: no such file, or unreadable).
+function folderReader(folder: string, weights: boolean): (file: string) => qb.QbFile | undefined {
+    const byLower = new Map(
+        fs.existsSync(folder) ? fs.readdirSync(folder).map((n): [string, string] => [n.toLowerCase(), n]) : [],
+    );
+    return (file) => {
+        const n = byLower.get(file.toLowerCase());
         if (n === undefined) return undefined;
         try {
             return new qb.QbFile(fs.readFileSync(path.join(folder, n)), n, weights);
@@ -191,6 +191,230 @@ export function startFlags(folder: string, weights: boolean, shared: ReadonlySet
             return undefined;
         }
     };
+}
+
+// (round T1FLAGS3) One flag per bit. A game that numbers its global flags (global_flags.qb `NAME = <n>` - THUG1, THPS4)
+// keeps a flag as its bit: every name of that number is the same flag (THUG1's LEVEL_UNLOCKED_SCH = 101 is
+// LEVEL_UNLOCKED_NJ's bit, and nine other names'; a script that sets SCH opens the level list's NJ). The career's
+// flags are kept by name (the engine's PortedCareer_SetFlag...), so the career's entry names, for each such bit, the one
+// name the engine keeps it by (`flag_names={<other name>=<its name> ...}`, career_flags flagNamesText): every read and
+// write of another name - its layers', the converter's story scripts', a start flag's, a cheat's - is that flag.
+// Which names are flags: a name the game's scripts use as one (a Set/UnSet/GetGlobalFlag call's flag=) or a name they
+// never mention (only the table has it); a name they use otherwise (THUG1's GOAL_LETTER_K = 60 is a goal's number, the
+// level flag commands' and the goal manager's, not SKATESHOP_JUST_GOT_LEVEL4_GOAL's bit) is no flag's other name. A
+// bit's name: its first name the scripts use as a flag, in the table's order. THUG2's options' names (shared - the
+// player's settings, career_shared_flags.json) are never merged with a career flag: THUG1's 406 SCREEN_MODE_STANDARD /
+// MOVIE_UNLOCKED_KONA and 421-424 NO_G_DISPLAY_BALANCE, FLAG_G_EXPERT_MODE_* / CHEAT_ON_20-23 share bits in THUG1 (its
+// KONA movie cheat set the screen mode's bit); the option stays the player's, the career's name its own flag (`apart`).
+// THPS3 keeps its flags by name (its game's career copy by name - not numbered here).
+export const NUMBERED_FLAG_GAMES: ReadonlySet<string> = new Set(["THUG1", "THPS4"]);
+export const numbersItsFlags = (game: string | undefined): boolean =>
+    NUMBERED_FLAG_GAMES.has((game ?? "").toUpperCase());
+
+export interface FlagBits {
+    names: Map<string, string>; // a flag's other name -> the bit's name
+    numbers: Map<string, number>; // every name of the table -> its number
+    order: string[]; // the table's names, in its order
+    flagUsed: Set<string>; // the names the scripts use as a flag
+    apart: string[]; // "<n>: <names>" - bits whose names include one of THUG2's options (not merged)
+}
+
+const GLOBAL_FLAG_CALLS = new Set(["SetGlobalFlag", "UnSetGlobalFlag", "GetGlobalFlag"].map(qb.checksum));
+
+// The names a statement's global flag calls name (flag=<name>; a call's arguments end with its line).
+function flagCallNames(line: readonly (readonly [number, Buffer])[], out: Set<number>, at?: Set<number>): void {
+    for (let k = 0; k < line.length; k++) {
+        const t = line[k]!;
+        if (t[0] !== 0x16 || !GLOBAL_FLAG_CALLS.has(t[1].readUInt32LE(0)) || line[k + 1]?.[0] === 0x07) continue;
+        for (let j = k + 1; j < Math.min(line.length - 2, k + 1 + ARGUMENT_WINDOW); j++) {
+            const a = line[j]!;
+            if (a[0] === 0x16 && a[1].readUInt32LE(0) === FLAG_KEY && line[j + 1]![0] === 0x07) {
+                const v = line[j + 2]!;
+                if (v[0] === 0x16) {
+                    out.add(v[1].readUInt32LE(0));
+                    at?.add(j + 2);
+                }
+                break;
+            }
+        }
+    }
+}
+
+function valueNames(v: qb.QbValue, out: Set<number>): void {
+    if (v instanceof qb.Name) out.add(v.value);
+    else if (Array.isArray(v)) for (const x of v) valueNames(x, out);
+    else if (v instanceof qb.Struct) for (const [, x] of v.entries) valueNames(x, out);
+}
+
+export function flagBits(
+    folder: string,
+    weights: boolean,
+    game: string | undefined,
+    shared: ReadonlySet<number> = sharedFlags(),
+): FlagBits {
+    const out: FlagBits = { names: new Map(), numbers: new Map(), order: [], flagUsed: new Set(), apart: [] };
+    if (!numbersItsFlags(game) || !fs.existsSync(folder)) return out;
+    const table = folderReader(folder, weights)(GLOBAL_FLAGS_QB);
+    if (table === undefined) return out;
+    const text = (k: number): string => table.names.get(k) ?? "";
+    for (const [k, v] of table.globals)
+        if (typeof v === "number" && text(k.value) !== "") {
+            out.numbers.set(text(k.value), v);
+            out.order.push(text(k.value));
+        }
+    // (the scripts' uses: as a flag, and any other mention)
+    const asFlag = new Set<number>();
+    const mentioned = new Set<number>();
+    for (const n of fs.readdirSync(folder).filter((f) => f.toLowerCase().endsWith(".qb"))) {
+        if (n.toLowerCase() === GLOBAL_FLAGS_QB) continue;
+        let f: qb.QbFile;
+        try {
+            f = new qb.QbFile(fs.readFileSync(path.join(folder, n)), n, weights);
+        } catch {
+            continue;
+        }
+        for (const statements of f.scripts.values())
+            for (const line of statements) {
+                const at = new Set<number>();
+                flagCallNames(line, asFlag, at);
+                line.forEach((t, j) => {
+                    if (t[0] === 0x16 && !at.has(j)) mentioned.add(t[1].readUInt32LE(0));
+                });
+            }
+        for (const [, v] of f.globals) valueNames(v, mentioned);
+    }
+    for (const name of out.order) if (asFlag.has(qb.checksum(name))) out.flagUsed.add(name);
+    const byNumber = new Map<number, string[]>();
+    for (const name of out.order)
+        byNumber.set(out.numbers.get(name)!, [...(byNumber.get(out.numbers.get(name)!) ?? []), name]);
+    for (const [bit, all] of byNumber) {
+        if (all.length < 2) continue;
+        const own = all.filter((s) => !shared.has(qb.checksum(s)));
+        const members = own.filter((s) => out.flagUsed.has(s) || !mentioned.has(qb.checksum(s)));
+        const first = members.find((s) => out.flagUsed.has(s));
+        if (own.length < all.length && all.some((s) => out.flagUsed.has(s))) out.apart.push(`${bit}: ${all.join(" ")}`);
+        if (first === undefined) continue;
+        for (const s of members) if (s !== first) out.names.set(s, first);
+    }
+    return out;
+}
+
+// A name as the career keeps it: its bit's name (FlagBits.names), or itself.
+export const bitName = (bits: FlagBits | undefined, name: string): string => bits?.names.get(name) ?? name;
+
+// The career entry's ` flag_names={<other name>=<the bit's name> ...}` ("" for none).
+export function flagNamesText(bits: FlagBits): string {
+    if (bits.names.size === 0) return "";
+    return ` flag_names={${[...bits.names].map(([a, b]) => `${a}=${b}`).join(" ")}}`;
+}
+
+// (round T1FLAGS3) What a new career keeps: THUG1's new story (skateshop.qb reset_career) clears only the flags its
+// CLEAR_GLOBAL_FLAGS list numbers - and those only while none of the GAME_COMPLETED_* flags it tests is set (`if !
+// GetGlobalFlag flag=GAME_COMPLETED_TOO_EASY` ... around the loop's UnSetGlobalFlag) - and the ones it unsets outright
+// (GOT_ALL_GOALS, CAREER_STARTED); every other global flag stays: cheats, movies, skaters, boards unlocked... (its engine's
+// CareerReset - THUG1.exe 0x00519D80 - clears the levels' goals and first 64 level flags, never a global flag). The
+// rule is read from the script: its depth-0 UnSetGlobalFlag flag=<name> statements (`always`), the list its
+// ArrayContains array= names (`listed` - each number's flag), the flags its GetGlobalFlag tests between that and the
+// loop's UnSetGlobalFlag (`unless`); `keep` is every flag of the game's table (each bit once, by its name; THUG2's
+// options never - the player's) but the `always` ones. THPS4's reset_career unsets every one of its 512 flags (a counter
+// over them, no list - `all`): nothing kept, as a game without reset_career (THPS3: its new career is a new save - its
+// ResetSkaterProfile, the created skater's, is Create-a-Skater's) - its new career starts with nothing kept.
+export interface NewCareerFlags {
+    keep: string[];
+    listed: string[];
+    unless: string[];
+    always: string[];
+    source: string; // "<file> <script>" ("" - none)
+    notFlags: string[]; // the list's numbers no career flag has (only THUG2's options' names)
+    all: boolean; // it clears every flag (THPS4's: `UnSetGlobalFlag flag=<index>` over all 512) - nothing kept
+}
+const NEW_CAREER = { file: "skateshop.qb", script: "reset_career" };
+
+export function newCareerFlags(
+    folder: string,
+    weights: boolean,
+    bits: FlagBits,
+    shared: ReadonlySet<number> = sharedFlags(),
+): NewCareerFlags {
+    const out: NewCareerFlags = { keep: [], listed: [], unless: [], always: [], source: "", notFlags: [], all: false };
+    const read = folderReader(folder, weights);
+    const f = read(NEW_CAREER.file);
+    const statements = f?.scripts.get(qb.checksum(NEW_CAREER.script)) as readonly Statement[] | undefined;
+    const table = read(GLOBAL_FLAGS_QB);
+    if (f === undefined || statements === undefined || table === undefined || bits.order.length === 0) return out;
+    out.source = `${NEW_CAREER.file} ${NEW_CAREER.script}`;
+    const text = (k: number): string => f.names.get(k) ?? table.names.get(k) ?? "";
+    const own = (s: string): boolean => !shared.has(qb.checksum(s));
+    const add = (list: string[], s: string): void => {
+        const b = bitName(bits, s);
+        if (own(b) && !list.includes(b)) list.push(b);
+    };
+    const u = (t: readonly [number, Buffer] | undefined): number | undefined =>
+        t?.[0] === 0x16 ? t[1].readUInt32LE(0) : undefined;
+    const unset = qb.checksum("UnSetGlobalFlag");
+    const getFlag = qb.checksum("GetGlobalFlag");
+    const contains = qb.checksum("ArrayContains");
+    const arrayKey = qb.checksum("array");
+    let depth = 0;
+    let inLoop = false;
+    for (const st of statements) {
+        const first = st[0];
+        if (first === undefined) continue;
+        if (BLOCK_OPEN.has(first[0])) depth++;
+        else if (BLOCK_CLOSE.has(first[0])) depth--;
+        const at = st.findIndex((t) => u(t) === contains);
+        if (at >= 0) {
+            const k = st.findIndex((t, j) => j > at && u(t) === arrayKey && st[j + 1]?.[0] === 0x07);
+            const list = k < 0 ? undefined : table.globals.find(([g]) => g.value === u(st[k + 2]))?.[1];
+            if (Array.isArray(list)) {
+                for (const n of list) {
+                    if (typeof n !== "number") continue;
+                    const names = bits.order.filter((s) => bits.numbers.get(s) === n);
+                    const flag = names.map((s) => bitName(bits, s)).find(own);
+                    if (flag === undefined) out.notFlags.push(`${n} (${names.join(" ") || "no name"})`);
+                    else if (!out.listed.includes(flag)) out.listed.push(flag);
+                }
+                inLoop = true;
+            }
+        }
+        if (inLoop) {
+            for (let j = 0; j + 3 < st.length; j++)
+                if (u(st[j]) === getFlag && st[j + 2]?.[0] === 0x07 && u(st[j + 3]) !== undefined)
+                    add(out.unless, text(u(st[j + 3])!));
+            if (u(first) === unset) inLoop = false;
+        } else if (u(first) === unset && st[2]?.[0] === 0x07 && st[3]?.[0] === 0x2d) {
+            // (an UnSetGlobalFlag of a counter outside a list's test: every flag - THPS4's reset_career clears its 512)
+            out.all = true;
+        } else if (depth === 0 && st.length === 4 && u(first) === unset && st[2]?.[0] === 0x07) {
+            const flag = u(st[3]);
+            if (flag !== undefined) add(out.always, text(flag));
+        }
+    }
+    if (out.all) return out;
+    for (const s of bits.order) {
+        const b = bitName(bits, s);
+        if (own(b) && !out.always.includes(b) && !out.keep.includes(b)) out.keep.push(b);
+    }
+    return out;
+}
+
+// The career entry's ` new_career={keep=[...] listed=[...] unless=[...]}` ("" - nothing kept).
+export function newCareerText(n: NewCareerFlags): string {
+    if (n.source === "" || n.keep.length === 0) return "";
+    return ` new_career={keep=[${n.keep.join(" ")}] listed=[${n.listed.join(" ")}] unless=[${n.unless.join(" ")}]}`;
+}
+
+// `weights`: the game's script format (career_resolution sourceWeights - THUG1's randoms carry weights). `bits`
+// (round T1FLAGS3): a numbered game's - a flag is set by its bit's name only, the engine reads its other names as it.
+export function startFlags(
+    folder: string,
+    weights: boolean,
+    shared: ReadonlySet<number> = sharedFlags(),
+    bits?: FlagBits,
+): StartFlags {
+    const out: StartFlags = { flags: [], options: [], cheats: [], aliases: [], sources: [] };
+    if (!fs.existsSync(folder)) return out;
+    const read = folderReader(folder, weights);
     // the flags' numbers (global_flags.qb's integer globals) and the names of each number, in the file's order
     const numbers = new Map<number, number>();
     const ofNumber = new Map<number, number[]>();
@@ -230,7 +454,13 @@ export function startFlags(folder: string, weights: boolean, shared: ReadonlySet
             if (depth !== 0 || st.length !== 4 || name(0) !== setFlag || st[2]?.[0] !== 0x07) continue;
             const flag = name(3);
             if (flag === undefined) continue;
-            add(flag, f.names.get(flag) ?? texts.get(flag) ?? "", false);
+            const own = f.names.get(flag) ?? texts.get(flag) ?? "";
+            if (bits !== undefined && bits.order.length > 0) {
+                // (one flag per bit: its name)
+                add(qb.checksum(bitName(bits, own)), bitName(bits, own), false);
+                continue;
+            }
+            add(flag, own, false);
             const n = numbers.get(flag);
             for (const other of n === undefined ? [] : (ofNumber.get(n) ?? []))
                 if (other !== flag) add(other, texts.get(other) ?? "", true);

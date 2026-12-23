@@ -36,7 +36,18 @@ import { buildThps3CasSet } from "./career_cas_thps3.ts";
 import { type CareerCheats, CHEAT_SCRIPTS, careerCheats, unlockGlobalsText } from "./career_cheats.ts";
 import * as careerCutscenes from "./career_cutscenes.ts";
 import * as careerDefinitions from "./career_definitions.ts";
-import { type StartFlags, startFlags, startFlagsText } from "./career_flags.ts";
+import {
+    type FlagBits,
+    flagBits,
+    flagNamesText,
+    type NewCareerFlags,
+    newCareerFlags,
+    newCareerText,
+    numbersItsFlags,
+    type StartFlags,
+    startFlags,
+    startFlagsText,
+} from "./career_flags.ts";
 import {
     addCasExitHook,
     addCasPlaceHook,
@@ -990,6 +1001,8 @@ const careerCheatsOf = new WeakMap<Career, CareerCheats>();
 const careerMoviesOf = new WeakMap<Career, CareerMovies>();
 // (round T1FLAGS2) each career's start flags (addCas; career_flags.ts startFlags)
 const careerStartFlags = new WeakMap<Career, StartFlags>();
+type Rewrite = (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null;
+const careerFlagBits = new WeakMap<Career, { bits: FlagBits; kept: NewCareerFlags }>(); // (round T1FLAGS3)
 // (round T3CAS8) each career's practice level - the load script of the converted level its menu's Practice skates
 // (career_menu.ts careerPracticeLevel: THPS4's front-end level, the skate shop; THPS4's own load script of a level is
 // Load_<its folder> - the thps4 converter's levels.json `folder`)
@@ -1131,8 +1144,30 @@ export function addCas(
         if (staged === undefined) continue;
         // (round T1FLAGS2) the flags its game sets for every new game (startup.qb, the new career's script) - set as a new
         // career begins (newfe_ported_career_begin)
-        const start = startFlags(path.join(careerFolder.get(career) ?? "", staged.scripts), sourceWeights(career.game));
+        const stagedFolder = path.join(careerFolder.get(career) ?? "", staged.scripts);
+        // (round T1FLAGS3: one flag per bit - a numbered game's names of a bit are its one flag, career_flags.ts
+        // flagBits; what its new career keeps - newCareerFlags)
+        const bits = flagBits(stagedFolder, sourceWeights(career.game), career.game);
+        const start = startFlags(stagedFolder, sourceWeights(career.game), undefined, bits);
         careerStartFlags.set(career, start);
+        const kept = newCareerFlags(stagedFolder, sourceWeights(career.game), bits);
+        careerFlagBits.set(career, { bits, kept });
+        if (numbersItsFlags(career.game))
+            report.push(
+                `career ${career.id}: one flag per bit - ${bits.names.size} other names read as their bit's flag` +
+                    (bits.names.size ? ` (${[...bits.names].map(([a, b]) => `${a}=${b}`).join(" ")})` : "") +
+                    (bits.apart.length
+                        ? `; bits shared with THUG2's options, not merged: ${bits.apart.join("; ")}`
+                        : ""),
+            );
+        report.push(
+            kept.source === "" || kept.all
+                ? `career ${career.id}: a new career keeps no flag (${kept.all ? `its game's ${kept.source} clears every one` : "its game has no new-career script"})`
+                : `career ${career.id}: a new career (${kept.source}) keeps ${kept.keep.length} flags but ${kept.listed.length} its list clears (${kept.listed.join(" ")}) unless ${kept.unless.join(" / ")}; always cleared: ${kept.always.join(" ")}` +
+                      (kept.notFlags.length
+                          ? `; the list's bits only THUG2's options have: ${kept.notFlags.join(", ")}`
+                          : ""),
+        );
         if (start.sources.length)
             report.push(
                 `career ${career.id}: its start flags (${start.sources.join(", ")}) - ${start.flags.length} its own` +
@@ -1344,6 +1379,28 @@ export function addSourceDefinitions(
 ): string[] {
     const report: string[] = [];
     const todo = careers.filter((c) => (c.source_scripts ?? c.trick_set) !== undefined);
+    // (round T1FLAGS3) the source layer's statement rewrites: the trick set's, then its cheats' (a command both rewrite:
+    // the trick set's first, the cheats' on its result) and the scripts they take as there
+    const sourceRewrites = (
+        tricks: { rewrites: ReadonlyMap<number, Rewrite>; provided: readonly number[] } | undefined,
+        cheats: CareerCheats | undefined,
+    ): { rewrites?: ReadonlyMap<number, Rewrite>; provided?: readonly number[] } => {
+        if (tricks === undefined && cheats?.rewrites === undefined) return {};
+        const rewrites = new Map<number, Rewrite>(tricks?.rewrites ?? []);
+        for (const [k, own] of cheats?.rewrites ?? []) {
+            const before = rewrites.get(k);
+            rewrites.set(
+                k,
+                before === undefined
+                    ? own
+                    : (toks) => {
+                          const t = before(toks);
+                          return t === null ? null : own(t);
+                      },
+            );
+        }
+        return { rewrites, provided: [...(tricks?.provided ?? []), ...(cheats?.provided ?? [])] };
+    };
     if (!todo.length) return report;
     const thug2 = readThug2(game);
     const t2 = new scriptPort.Thug2(game);
@@ -1383,10 +1440,10 @@ export function addSourceDefinitions(
                 ? {}
                 : {
                       layerBodies: careerDefinitions.bodiesOf(tricks.translated),
-                      rewrites: tricks.rewrites,
                       renames: tricks.renames,
-                      provided: tricks.provided,
                   }),
+            // (the trick set's statement rewrites, and - round T1FLAGS3 - its cheats': THUG1's pause Options' codes row)
+            ...sourceRewrites(tricks, careerCheatsOf.get(career)),
             compileScripts,
             decompile,
             ...(tricks?.specialItems === undefined
@@ -2063,6 +2120,9 @@ export function careersGlobal(careers: readonly Career[]): string {
             startFlagsText(
                 careerStartFlags.get(career) ?? { flags: [], options: [], cheats: [], aliases: [], sources: [] },
             ) +
+            // (round T1FLAGS3: its bits' names and what a new career keeps - career_flags.ts)
+            (careerFlagBits.has(career) ? flagNamesText(careerFlagBits.get(career)!.bits) : "") +
+            (careerFlagBits.has(career) ? newCareerText(careerFlagBits.get(career)!.kept) : "") +
             unlockGlobalsText(career.game) +
             (careerMoviesOf.get(career)?.entry ?? ""); // (round T3CHEATS3: its movies screen)
         // (round THPS3PAUSE: the pause menu's lists - the source game's items, career_pause.ts)
@@ -4439,9 +4499,7 @@ export function addCareerPauseItems(text: string, required = true): string {
     const i = at[0]!.index;
     const hook =
         `    if GameModeEquals is_ported_career {\n        if ScriptExists ${PAUSE_ITEMS_SCRIPT} {\n` +
-        `            ${PAUSE_ITEMS_SCRIPT}\n        }\n        ported_career_view_goals_item\n` +
-        // (round T1FLAGS2: a career whose cheat codes are typed in its pause menu - career_cheats.ts)
-        `        if ScriptExists ported_career_cheat_codes_item {\n            ported_career_cheat_codes_item\n        }\n    }\n`;
+        `            ${PAUSE_ITEMS_SCRIPT}\n        }\n        ported_career_view_goals_item\n    }\n`;
     return beforeRegister(text.slice(0, i) + hook + text.slice(i), REPLAY_SCRIPTS);
 }
 

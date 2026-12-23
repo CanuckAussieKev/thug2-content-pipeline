@@ -30,9 +30,10 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
-import { scopedGlobalName } from "thug2-level-converter-core/level_port/script_port.ts";
+import { nameTok, type Tok as PortTok, scopedGlobalName } from "thug2-level-converter-core/level_port/script_port.ts";
 import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
 import { FLAG_COMMANDS } from "thug2-thps3-level-converter/thps3_levels/thps3_career_scripts.ts";
+import { bitName, flagBits } from "./career_flags.ts";
 
 // THPS3's cheats' names whose effect the port has, as THPS3.exe had it (each the effect's reads in THPS3.exe and the
 // port's code that does the same). (Round T3CHEATS2: all of its pause menu's cheats.)
@@ -116,6 +117,10 @@ export interface CareerCheats {
     ns: string; // the scripts
     report: string[];
     unported: string[]; // statements the port has no screen for (reported; the questions)
+    // (round T1FLAGS3) its source layer's statement rewrites (career_definitions SourceDefinitionsInput.rewrites) and the
+    // scripts they call that the overlay defines (provided)
+    rewrites?: ReadonlyMap<number, (toks: PortTok[]) => PortTok[] | null>;
+    provided?: readonly number[];
 }
 
 type Tok = [number, Buffer];
@@ -543,14 +548,19 @@ export function careerCheats(
 //     create_onscreen_keyboard keyboard_title= max_length= min_length=, done -> skateshop.qb check_cheat_from_keyboard ->
 //     TryCheatString) - THUG1.exe 0x00528B40: THPS3's two numbers, looked up in Cheat_Array_Xbox (the PC game's table, in
 //     mainmenu.pre - no file the converter stages: read from the install); a code under 6 characters plays
-//     cheat_playsound_bad (`shortest`, `short_bad`). The port: the row is the career's pause menu's CHEAT CODES
-//     (`pause_codes` - its career has no menu of its own; THUG1's main menu is THUG2's front end), the keyboard THUG2's
-//     on-screen one with THUG1's title and lengths;
+//     cheat_playsound_bad (`shortest`, `short_bad`). The port (the user, 2026-12-23 - round T1FLAGS3): the row is in
+//     THUG1's own pause Options (gamemenu.qb create_options_menu, the career's source layer), under its Cheats - its
+//     text THUG1's ("Cheat Codes", the main menu row's: `options_codes`); back to that Options screen after; the
+//     keyboard THUG2's on-screen one with THUG1's title and lengths. (Round T1FLAGS2's own CHEAT CODES row in the pause
+//     menu is gone.) The row comes in by a statement rewrite of the source layer's translation: Options'
+//     `make_theme_menu_item ... id=menu_real_cheats` calls ported_career_options_cheats_row with the same arguments,
+//     which makes that row and the codes' row after it;
 //   - the cheat scripts (cheats.qb's and those they call in the game's other files), translated statement by statement
 //     as THPS3's, the flags by their names (the career's flags are THUG1's names - career_flags.ts): a write sets its
-//     bit's every name (global_flags.qb's numbers); a loop over a list's flags (cutscenemenu.qb unlock_all_cutscenes) the
-//     flags it sets; a script the translation doesn't take (chapter_info.qb unlock_all_chapters - CHAPTER_STATUS) called
-//     by its name - the career's source layer installs THUG1's own over it;
+//     bit's name (round T1FLAGS3: career_flags.ts flagBits - one flag per bit of global_flags.qb's numbers); a loop
+//     over a list's flags (cutscenemenu.qb unlock_all_cutscenes) the flags it sets; a script the translation doesn't
+//     take (chapter_info.qb unlock_all_chapters - CHAPTER_STATUS) called by its name - the career's source layer
+//     installs THUG1's own over it;
 //   - the pause menu's Cheats: THUG1's own (gamemenu.qb create_real_cheats_menu, reached through its Options - the
 //     career's source layer), its flags the career's (career_flags.ts: CHEAT_KID is CHEAT_ON_8 there too) - no menu of
 //     the port's here;
@@ -561,7 +571,6 @@ const THUG1_CODES_QB = /(^|[\\/])mainmenu_scripts\.qb$/i;
 const THUG1_CODE_ARRAY = "Cheat_Array_Xbox";
 const THUG1_KEYBOARD_DONE = "check_cheat_from_keyboard";
 const THUG1_SHORTEST = 6; // (THUG1.exe 0x00528B40: `cmp eax, 6`)
-const GLOBAL_FLAGS_QB = "global_flags.qb";
 
 function thug1Cheats(id: string, folder: string, install: string | undefined): CareerCheats | undefined {
     if (!fs.existsSync(folder) || findCaseless(folder, CHEATS_QB) === null) return undefined;
@@ -578,15 +587,8 @@ function thug1Cheats(id: string, folder: string, install: string | undefined): C
     const report: string[] = [];
     const unported: string[] = [];
     const prefix = `${id}_cheat_`;
-    // the flags' numbers (global_flags.qb) - a write sets each name of its bit
-    const flagsFile = src.files.get(GLOBAL_FLAGS_QB);
-    const numberOf = new Map<number, number>();
-    const ofNumber = new Map<number, number[]>();
-    for (const [k, v] of flagsFile?.globals ?? []) {
-        if (typeof v !== "number") continue;
-        numberOf.set(k.value, v);
-        ofNumber.set(v, [...(ofNumber.get(v) ?? []), k.value]);
-    }
+    // the flags' bits (global_flags.qb's numbers) - a write sets its bit's name
+    const bits = flagBits(folder, true, "THUG1");
     // (a sound: the source's own LoadSound path - THUG1's menu loads Shared\Menu\CheatGood / CheatBad, the same files
     // THUG2 ships at the same paths)
     const soundPaths = new Map<number, string>();
@@ -618,12 +620,9 @@ function thug1Cheats(id: string, folder: string, install: string | undefined): C
         flagName: (bit) => String(bit),
         soundPath: (sound) => soundPaths.get(sound),
         soundName: (sound) => nameOf(sound),
-        flagNames: (name, write) => {
-            const own = src.aliases.get(name) ?? name;
-            const n = numberOf.get(own);
-            const all = write && n !== undefined ? (ofNumber.get(n) ?? [own]) : [own];
-            return [own, ...all.filter((o) => o !== own)].map(nameOf);
-        },
+        // (round T1FLAGS3: one flag per bit - its name, career_flags.ts flagBits; the engine reads the bit's other names
+        // as it. Before: a write set each name of the bit)
+        flagNames: (name) => [bitName(bits, nameOf(src.aliases.get(name) ?? name))],
     };
     const rows: string[] = [];
     const roots: number[] = [qb.checksum(SOUND_GOOD), qb.checksum(SOUND_BAD)];
@@ -670,7 +669,7 @@ function thug1Cheats(id: string, folder: string, install: string | undefined): C
         .filter(([k]) => /^CHEAT_/i.test(nameOf(k)) && /^CHEAT_ON_\d+$/i.test(nameOf(src.aliases.get(k)!)))
         .map(([k, v]) => `{name=${nameOf(k)} flag=${nameOf(v)}${ported[nameOf(k)] !== undefined ? " ported" : ""}}`);
     const entry =
-        ` cheats={codes=[${rows.join(" ")}] good=${prefix}${SOUND_GOOD} bad=${prefix}${SOUND_BAD} shortest=${THUG1_SHORTEST} short_bad pause_codes` +
+        ` cheats={codes=[${rows.join(" ")}] good=${prefix}${SOUND_GOOD} bad=${prefix}${SOUND_BAD} shortest=${THUG1_SHORTEST} short_bad options_codes=${q(keyboard.row)}` +
         ` keyboard={title=${q(keyboard.title)} max_length=${keyboard.max} min_length=${keyboard.min}}` +
         ` flags=[${flags.join(" ")}]}`;
     report.push(
@@ -680,12 +679,19 @@ function thug1Cheats(id: string, folder: string, install: string | undefined): C
                 : "") +
             (unported.length ? `; not in the port: ${unported.join("; ")}` : ""),
     );
-    return { entry, ns, report, unported };
+    return {
+        entry,
+        ns,
+        report,
+        unported,
+        rewrites: optionsRowRewrite(),
+        provided: [qb.checksum(OPTIONS_ROW_SCRIPT)],
+    };
 }
 
 // THUG1's code keyboard: the menu row whose keyboard is done with check_cheat_from_keyboard - its keyboard_title,
 // max_length, min_length.
-function thug1Keyboard(file: qb.QbFile): { title: string; max: number; min: number } {
+function thug1Keyboard(file: qb.QbFile): { title: string; max: number; min: number; row: string } {
     // (the row's structure spans lines: the script's tokens as one run, the keyboard's structure the one holding the
     // done script - from its opening brace to its closing one)
     for (const statements of file.scripts.values()) {
@@ -716,14 +722,55 @@ function thug1Keyboard(file: qb.QbFile): { title: string; max: number; min: numb
             const max = after("max_length");
             const min = after("min_length");
             if (title === undefined) continue;
+            // (round T1FLAGS3) the row's own text: the structure around the keyboard's (theme_menu_add_item {text=%"Cheat
+            // Codes" ... pad_choose_params={... keyboard ...}}) - its text= before the keyboard's structure
+            let outer = open - 1;
+            for (let depth = 0; outer > 0; outer--) {
+                const t = all[outer]![0];
+                if (t === 0x04) depth++;
+                else if (t === 0x03 && depth-- === 0) break;
+            }
+            let row: string | undefined;
+            for (let j = Math.max(outer, 0); j + 2 < open && row === undefined; j++)
+                if (
+                    all[j]![0] === 0x16 &&
+                    u32(all[j]![1]) === qb.checksum("text") &&
+                    all[j + 1]![0] === 0x07 &&
+                    (all[j + 2]![0] === 0x1b || all[j + 2]![0] === 0x1c)
+                )
+                    row = str(all[j + 2]![1]);
+            if (row === undefined) throw new Error(`mainmenu_scripts.qb: the cheat codes row has no text`);
             return {
                 title: str(title[1]),
                 max: max === undefined ? 0 : max[1].readInt32LE(0),
                 min: min === undefined ? 0 : min[1].readInt32LE(0),
+                row,
             };
         }
     }
     throw new Error(`mainmenu_scripts.qb: the cheat keyboard (${THUG1_KEYBOARD_DONE}) not found`);
+}
+
+// (round T1FLAGS3) The source layer's rewrite that puts the codes' row in THUG1's own pause Options: its Cheats row's
+// statement (make_theme_menu_item ... id=menu_real_cheats - create_options_menu) calls ported_career_options_cheats_row
+// with the same arguments (CHEAT_SCRIPTS: that row, then the codes' row).
+export const OPTIONS_ROW_SCRIPT = "ported_career_options_cheats_row";
+const THUG1_OPTIONS_ROW = "make_theme_menu_item";
+const THUG1_CHEATS_ROW_ID = "menu_real_cheats";
+export function optionsRowRewrite(): Map<number, (toks: PortTok[]) => PortTok[] | null> {
+    const id = qb.checksum("id");
+    const cheats = qb.checksum(THUG1_CHEATS_ROW_ID);
+    return new Map([
+        [
+            qb.checksum(THUG1_OPTIONS_ROW),
+            (toks: PortTok[]): PortTok[] => {
+                const at = toks.findIndex(
+                    (t, j) => t.name() === id && toks[j + 1]?.t === 0x07 && toks[j + 2]?.name() === cheats,
+                );
+                return at < 0 ? toks : [nameTok(qb.checksum(OPTIONS_ROW_SCRIPT), toks[0]!.i), ...toks.slice(1)];
+            },
+        ],
+    ]);
 }
 
 // A row's text: its name as the source's texts gave it - the On text up to its colon ("Snowboard: On" - "Snowboard"),
@@ -851,22 +898,28 @@ script ported_career_cheat_code_done {
     PortedCareer_TryCheatString string=<string>
     ported_career_cheat_code_return
 }
-// (round T1FLAGS2) back where the code was typed: the career's menu, or - a career whose codes are typed in its pause
-// menu (cheats.pause_codes: THUG1's) - the pause menu
+// back where the code was typed: the career's menu, or - a career whose codes are typed in its own pause Options
+// (cheats.options_codes: THUG1's - round T1FLAGS3) - that Options screen (create_options_menu: the career's source
+// layer's, THUG1's own)
 script ported_career_cheat_code_return {
     ported_career_active_index
     if GotParam index {
-        if StructureContains structure=((ported_careers [<index>]).cheats) pause_codes {
-            create_pause_menu
+        if StructureContains structure=((ported_careers [<index>]).cheats) options_codes {
+            create_options_menu
             return
         }
     }
     ported_career_menu_reopen
 }
-// (round T1FLAGS2) the pause menu's CHEAT CODES of a career whose codes are typed there (cheats.pause_codes): THUG1's
-// main menu's Options "Cheat Codes" - not in a network game
-script ported_career_cheat_codes_item {
+// (round T1FLAGS3) THUG1's pause Options' Cheats row (the source layer's rewrite of its make_theme_menu_item -
+// career_cheats.ts optionsRowRewrite), then the codes' row under it: THUG1's main menu's Options "Cheat Codes"
+// (cheats.options_codes, its text) - not in a network game, once
+script ported_career_options_cheats_row {
+    make_theme_menu_item <...>
     if InNetGame {
+        return
+    }
+    if ObjectExists id=menu_ported_cheat_codes {
         return
     }
     ported_career_active_index
@@ -876,8 +929,8 @@ script ported_career_cheat_codes_item {
     if ! StructureContains structure=(ported_careers [<index>]) cheats {
         return
     }
-    if StructureContains structure=((ported_careers [<index>]).cheats) pause_codes {
-        add_roundbar_menu_item text="CHEAT CODES" id=menu_ported_cheat_codes pad_choose_script=ported_career_cheat_code_entry
+    if StructureContains structure=((ported_careers [<index>]).cheats) options_codes {
+        make_theme_menu_item text=((ported_careers [<index>]).cheats.options_codes) id=menu_ported_cheat_codes pad_choose_script=ported_career_cheat_code_entry
     }
 }
 script ported_career_cheat_menu {
