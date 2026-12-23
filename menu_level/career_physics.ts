@@ -155,6 +155,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "walk_acid_drop_at_once",
     "walk_rotate_upright_on_dismount",
     "walk_uber_frig_stops",
+    "ground_turn_ramp_divides",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -501,6 +502,11 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
         THUG1:
             "update_ground_below 0x00463340: 1 above to 4800 below (0x004633E2-0x004633F8), the model shaded by it " +
             "(0x00463432); none: the old position, velocity 0, ground, Land (0x004634A4-0x00463512)",
+    },
+    ground_turn_ramp_divides: {
+        THUG1:
+            "the ground turn 0x0055E790: the sharp turn's ramp held x rate / 600.0 (the double 0x00646DE0, " +
+            "0x0055E865-0x0055E86D), stored as a float (0x0055E873) before the frame's multiply (0x0055E88A)",
     },
 };
 // (round T3DIFFS1) Engine differences a converter's PHYSICS_ENGINE names that its game's code was read NOT to have
