@@ -16,6 +16,7 @@
 // YOUR OPTIONS is the one item of ours in the lists (`your_options`): the shared hub with the career's progress, stats,
 // gaps and restarts, which neither source menu has a place for.
 
+import * as levelPause from "thug2-level-converter-core/level_port/level_pause.ts";
 import { exitWith } from "thug2-level-converter-core/lib/cli.ts";
 import { PAUSE_HUD } from "./ported_career_hud.ts";
 
@@ -278,6 +279,35 @@ const STATS_REMINDER_ITEM = String.raw`script ported_career_stats_reminder_item 
 }
 `;
 
+// (round T3TUT2) A ported level's own pause menu in free skate (core level_port/level_pause.ts): the list script its
+// .qb has, built item by item as a career's; its own items close the pause menu and run their level script, as the
+// source's kill_menu items ran their target.
+export const LEVEL_PAUSE_BUILDER = "ported_level_pause_menu";
+const LEVEL_PAUSE_CHOOSE = "ported_level_pause_choose";
+export function levelPauseScripts(): string {
+    return `script ${LEVEL_PAUSE_BUILDER} {
+    ${levelPause.LEVEL_PAUSE_LIST}
+    GetArraySize <items>
+    if (<array_size> > 0) {
+        i = 0
+        while {
+            item = (<items> [<i>])
+            <item>
+            i = (<i> + 1)
+        } repeat <array_size>
+    }
+    return made=1
+}
+script ${levelPause.LEVEL_PAUSE_ITEM} {
+    add_roundbar_menu_item text=<text> id=<id> pad_choose_script=${LEVEL_PAUSE_CHOOSE} pad_choose_params={target=<target>}
+}
+script ${LEVEL_PAUSE_CHOOSE} {
+    exit_pause_menu
+    SpawnScript <target>
+}
+`;
+}
+
 // The scripts: the builder, every item, End Competition. (round PHYS24, D-113b) The builder first gives the career's HUD
 // what its game's pause left of it (its HUD profile's PAUSE_HUD, when it has one - THPS4's goal-points panel): THUG2's
 // create_pause_menu has hidden the whole HUD just before (hide_all_hud_items).
@@ -324,6 +354,7 @@ export function pauseScripts(): string {
 ` +
         items +
         STATS_REMINDER_ITEM +
+        levelPauseScripts() +
         `script ${END_COMPETITION_SCRIPT} {
     if GoalManager_IsInCompetition {
         change ${COMP_ENDING_GLOBAL}=1
@@ -339,6 +370,8 @@ export function pauseScripts(): string {
 // create_pause_menu: after its frame is made, a ported career whose game has a list builds that and finishes the menu
 // (THUG2's own items - goals, restart, level select, options... - are for THUG2's modes). The one focus THUG2's
 // CHANGE LEVEL asks for on coming back (highlight_change_level) is dropped: the list's first item is focused.
+// (round T3TUT2) Outside a ported career and a network game, a level with its own list (LEVEL_PAUSE_BUILDER) builds it
+// the same way.
 const FRAME_END = /^( {4})add_music_track_text pos=\(575\.0, 320\.0\) *\n/gm;
 export function addCareerPauseMenu(text: string, required = true): string {
     const at = [...text.matchAll(FRAME_END)];
@@ -346,11 +379,17 @@ export function addCareerPauseMenu(text: string, required = true): string {
     if (at.length !== 1) exitWith("gamemenu_pause.qb: create_pause_menu's add_music_track_text not found once");
     const m = at[0]!;
     const end = m.index + m[0].length;
-    const hook =
-        `    if GameModeEquals is_ported_career {\n        ${PAUSE_BUILDER}\n        if GotParam made {\n` +
+    const finish =
         `            kill_blur start=0\n            if root_window:GetSingleTag highlight_change_level {\n` +
         `                root_window:RemoveTags tags=[highlight_change_level]\n            }\n` +
-        `            roundbar_menu_finish show_deck=show_deck\n            return\n        }\n    }\n`;
+        `            roundbar_menu_finish show_deck=show_deck\n            return\n`;
+    const hook =
+        `    if GameModeEquals is_ported_career {\n        ${PAUSE_BUILDER}\n        if GotParam made {\n` +
+        finish +
+        `        }\n    } else {\n        if ! InNetGame {\n            if ScriptExists ${levelPause.LEVEL_PAUSE_LIST} {\n` +
+        `                ${LEVEL_PAUSE_BUILDER}\n` +
+        finish.replace(/^ {12}/gm, "                ") +
+        `            }\n        }\n    }\n`;
     const register = text.indexOf("\n__register_checksums__");
     const scripts = pauseScripts();
     const tail = register >= 0 ? register + 1 : text.length;
