@@ -17,8 +17,6 @@ import {
     SPARKS_END,
     STATS_BAIL_RESET,
     statIndexOf,
-    WAIT_FRAMES_SIXTIETHS,
-    WAIT_WHOLE,
     withEngineFacts,
 } from "./career_physics.ts";
 
@@ -192,12 +190,8 @@ test("withEngineFacts: what a career's game's engine did added, once", () => {
         OBJECT_EXISTS_ZERO,
         BALANCE_RAMP,
         BONK_BACKS_OFF,
-        WAIT_WHOLE,
-        WAIT_FRAMES_SIXTIETHS,
         STATS_BAIL_RESET,
     ]);
-    // (round T1BAIL) THPS4 states wait_whole_ms in its converter: not added twice
-    assert.equal(withEngineFacts("thps4", [WAIT_WHOLE]).filter((f) => f === WAIT_WHOLE).length, 1);
 });
 
 test("careerPhysics: a global's expression as the game's loader evaluates it (round T1PHYS)", () => {

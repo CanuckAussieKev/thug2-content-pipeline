@@ -116,7 +116,6 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "object_exists_reads_id_zero",
     "object_sound_range_from_wave",
     "balance_ramped_safe_push",
-    "wait_frames_in_sixtieths",
     "stats_bail_reset_ungated",
 ];
 
@@ -228,24 +227,6 @@ export const BONK_BACKS_OFF_WALL: Readonly<Record<string, string>> = {
         "(0x00566EF5-0x00566F21)",
 };
 export const BONK_BACKS_OFF = "bonk_backs_off_wall";
-// (round T1BAIL) Which source games' engines are known (from their code - THPS4 states it in its converter) to have
-// counted a script's timed wait down in whole ms, each Update taking its frame time truncated - where; made the engine
-// difference wait_whole_ms.
-export const WAIT_WHOLE_MS: Readonly<Record<string, string>> = {
-    THUG1:
-        "Wait 0x0051F050 -> 0x0040DBB0 (the length in ms +0x98, the clock at the start +0x94 - its first-Update mark); " +
-        "counted by the script's wait update 0x0040D820 case 2: ftol(0x00582D70's frame time x 1000.0) taken off while " +
-        "it fits, else done (the first Update only zeroes it)",
-};
-export const WAIT_WHOLE = "wait_whole_ms";
-// (round T1BAIL) Which source games' Wait n frames worked its milliseconds out as n x 1000.0 / 60.0 (THUG2's: n x
-// 16.666666F, a ms short when n is a multiple of 3) - where; made the engine difference wait_frames_in_sixtieths.
-export const WAIT_FRAMES_IN_SIXTIETHS: Readonly<Record<string, string>> = {
-    THUG1:
-        "Wait 0x0051F050: frame / frames (0x4A07C332 / 0x019176C5) -> 0x0051F14F-0x0051F18D: the count x 1000.0 " +
-        "(0x0066A460) / 60.0 (0x0062EEA8), ftol",
-};
-export const WAIT_FRAMES_SIXTIETHS = "wait_frames_in_sixtieths";
 // (round T1BAIL) Which source games' stat tracker ran its bail reset (stats_message_bail, the goals not stood on
 // cleared) for every skater in every mode - THUG2's only when the tracker is operative (a career, a custom skater...) -
 // where; made the engine difference stats_bail_reset_ungated.
@@ -269,8 +250,6 @@ export function withEngineFacts(game: string, engine: readonly string[] = []): s
         ...(OBJECT_SOUND_RANGE_FROM_WAVE[source] !== undefined ? [OBJECT_SOUND_RANGE] : []),
         ...(BALANCE_RAMPED_SAFE_PUSH[source] !== undefined ? [BALANCE_RAMP] : []),
         ...(BONK_BACKS_OFF_WALL[source] !== undefined ? [BONK_BACKS_OFF] : []),
-        ...(WAIT_WHOLE_MS[source] !== undefined ? [WAIT_WHOLE] : []),
-        ...(WAIT_FRAMES_IN_SIXTIETHS[source] !== undefined ? [WAIT_FRAMES_SIXTIETHS] : []),
         ...(STATS_BAIL_RESET_UNGATED[source] !== undefined ? [STATS_BAIL_RESET] : []),
     ];
     return [...engine, ...facts.filter((fact) => !engine.includes(fact))];
