@@ -241,11 +241,20 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     const sourceGlobals = new Map<number, QbValue>();
     for (const f of files) for (const [k, v] of f.globals) sourceGlobals.set(k.value, v);
 
-    // the globals: the source's values; special items made of the game's own files
+    // the globals: the source's values; special items made of the game's own files. (round OWNPARTICLES, D-153) The
+    // trick set's renames made in them as its translator makes them in the globals it brings - a particle structure's
+    // texture its game's own picture (THUG1's iron_particles: thug1_dt_ironblast01)
+    const valueRenames = new Map(
+        Object.entries(input.renames ?? {}).map(([a, b]) => {
+            names.set(qb.checksum(b), b);
+            return [qb.checksum(a), qb.checksum(b)];
+        }),
+    );
     const values = new Map<number, QbValue>();
     for (const g of [...bringGlobals].sort((a, b) => a - b)) {
         const v = sourceGlobals.get(g);
-        if (v !== undefined) values.set(g, physicsStructure(g, v, source, thug2));
+        if (v !== undefined)
+            values.set(g, physicsStructure(g, scriptPort.renamedValue(v, valueRenames), source, thug2));
     }
     // (round SRCDEFS2) a special item the career's levels carry as the source game's own structure - the converter's copy
     // of a game-wide one its level names (THPS4 cnv's gun_details, specialitems.qb's) - is the source's: made of the
