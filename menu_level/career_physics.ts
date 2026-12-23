@@ -157,6 +157,9 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "walk_uber_frig_stops",
     "ground_turn_ramp_divides",
     "walk_air_steer_keeps_speed",
+    "camera_blend_rounds_frame",
+    "walk_camera_settles_closer",
+    "walk_camera_swing_rounded",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -515,6 +518,24 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
             "the walk's air steering 0x00462CF0: the speed along the jump kept when faster than the push asks " +
             "(0x00462EE6-0x00462F00 - no push: target 0, kept), eased otherwise (0x00462F02-0x00462F72); the side " +
             "always eased (0x00462E3D-0x00462E5F); no unsteered flag (get_begin 0x00467270 sets none)",
+    },
+    // (round TWIN6CAM) the cameras
+    camera_blend_rounds_frame: {
+        THUG1:
+            "the cameras' blend 0x00435F10: seconds x 60.0 (the double 0x0062EEA8) stored as a float (0x00435F1A), the " +
+            "blend stored (0x00435F32); its callers the skater camera 0x0044B550 / 0x0044BED0, the walk camera " +
+            "0x004615D0 / 0x00461440",
+    },
+    walk_camera_settles_closer: {
+        THUG1:
+            "the walk camera 0x004615D0: still only when each row's dot (stored as a float, the third through " +
+            "0x00402110) is above the double 0.99989998 (0x0062FEF0) - 0x00461A71-0x00461AEB",
+    },
+    walk_camera_swing_rounded: {
+        THUG1:
+            "the walk camera 0x004615D0: the facings' dot and lock_angle's cosine stored (0x00461703-0x0046174E), the " +
+            "flat speed stored before and after its root (0x004617A3-0x004617D6), the lerp 0x004610A0 in floats, the " +
+            "stick's turn 0x0042F6D0 with its cosine stored",
     },
 };
 // (round T3DIFFS1) Engine differences a converter's PHYSICS_ENGINE names that its game's code was read NOT to have
