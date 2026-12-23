@@ -31,6 +31,7 @@ import {
     scriptSpans,
     setStructEntries,
 } from "thug2-level-converter-core/level_port/qb_write.ts";
+import { reportLines as syncReportLines, syncWritten } from "thug2-level-converter-core/level_port/qbts/sync.ts";
 import * as thug2Col from "thug2-level-converter-core/level_port/thug2_col.ts";
 import * as thug2Scene from "thug2-level-converter-core/level_port/thug2_scene.ts";
 import { isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
@@ -692,7 +693,12 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
         out = path.join(root, "thug2-decomp-data");
     }
     for (const l of install(values.game, out, entries, values.thugpro, values["dry-run"])) print(l);
-    return 0;
+    if (!values.install || values["dry-run"]) return 0;
+    // (an unpacked game: the .qb / .ts pairs written brought into step - core qbts/sync.ts syncWritten; nothing on a
+    // packed game or outside one)
+    const synced = syncWritten(out);
+    for (const line of synced ? syncReportLines(synced) : []) print(`scripts (unpacked game): ${line}`);
+    return synced?.errors.length || synced?.failed.length ? 1 : 0;
 }
 
 if (isMain(import.meta.url)) await runMain(() => main());

@@ -63,8 +63,7 @@ import type { UnitLookup } from "thug2-level-converter-core/lib/edits.ts";
 import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { requireNs } from "thug2-level-converter-core/lib/neverscript.ts";
 import { findall, search } from "thug2-level-converter-core/lib/re.ts";
-import { unpackNumbers } from "thug2-level-converter-core/lib/struct.ts";
-import { decodeAsciiReplace, decodeLatin1, encodeLatin1, writeText } from "thug2-level-converter-core/lib/text.ts";
+import { decodeLatin1, encodeLatin1, writeText } from "thug2-level-converter-core/lib/text.ts";
 import { applyTextEdits, CAR_SCRIPTS, DRIVING_EDITS } from "thug2-thug1-level-converter/thug1_levels/driving.ts"; // (PC-THUG1-22, Anteara Mod's copy)
 import { thugproLevelLoads } from "thug2-thugpro-compat/thugpro/online_levels.ts"; // (TP-R14: the levels THUGPRO plays online)
 import { installPath } from "../install_path.ts";
@@ -108,6 +107,10 @@ import * as thugproNet from "./thugpro_net.ts"; // (THUGPRO's host flags and hos
 const USAGE =
     "usage: make_menu_level.ts [--game GAME] [--out OUT] [--ns NS] [--frontend-fonts DIR] [--scenic-style a|b|c|off] [--art-choices FILE] [--compat thugpro|none]";
 
+import { archiveExists, archivesIn } from "thug2-level-converter-core/level_port/archive_files.ts";
+import * as prx from "thug2-level-converter-core/level_port/prx.ts";
+import { reportLines as syncReportLines, syncWritten } from "thug2-level-converter-core/level_port/qbts/sync.ts";
+
 // Anteara Mod (the anteara-mod repository, the decomp's submodule tools/anteara) is optional: without it the
 // overlay is made without its anteara\ folder. (AntearaMod: the part of its anteara.ts this uses.)
 type AntearaEdit = (text: string) => string;
@@ -133,90 +136,24 @@ export function checksum(name: string): number {
     return (zlib.crc32(Buffer.from(name.toLowerCase(), "utf-8")) ^ 0xffffffff) >>> 0;
 }
 
-// src/game/util/lzss.cpp Decode: a 4096-byte window filled with spaces, writing from 4096 - 18.
-export function lzssDecode(data: Uint8Array, size: number): Buffer {
-    const window = Buffer.alloc(4096, 0x20);
-    let r = 4096 - 18;
-    const out: number[] = [];
-    let i = 0;
-    let flags = 0;
-    while (out.length < size && i < data.length) {
-        flags >>= 1;
-        if (!(flags & 0x100)) {
-            flags = data[i]! | 0xff00;
-            i += 1;
-        }
-        if (flags & 1) {
-            if (i >= data.length) break;
-            const c = data[i]!;
-            i += 1;
-            out.push(c);
-            window[r] = c;
-            r = (r + 1) & 4095;
-        } else {
-            if (i + 1 >= data.length) break;
-            const position = data[i]! | ((data[i + 1]! & 0xf0) << 4);
-            const last = (data[i + 1]! & 0x0f) + 2;
-            i += 2;
-            for (let k = 0; k < last + 1; k++) {
-                const c = window[(position + k) & 4095]!;
-                out.push(c);
-                window[r] = c;
-                r = (r + 1) & 4095;
-            }
-        }
-    }
-    return Buffer.from(out.slice(0, Math.max(0, size)));
-}
-
-function entryName(data: Buffer, offset: number, body: number): string {
-    const raw = data.subarray(offset + 16, body);
-    const nul = raw.indexOf(0);
-    return decodeAsciiReplace(nul >= 0 ? raw.subarray(0, nul) : raw);
-}
-
-// An archive as stored: {total size, version, file count}, then per file {size, compressed size, name size
-// (int16), use count, checksum}, its name, and its data padded to 4 bytes (src/game/file/pip.cpp NextRawEntry).
 // THUG2's physics.qb (a ported career's physics fill in from it: career_physics.ts).
 const PHYSICS_QB = "scripts\\game\\skater\\physics.qb";
 
 export function prxFile(file: string, name: string): Buffer {
-    const data = fs.readFileSync(file);
-    const count = unpackNumbers("<iii", data, 0)[2]!;
-    let offset = 12;
+    // (core's prx.entries: the archive either way it is there - its file, or an unpacked game's loose files by its list)
     const wanted = checksum(name);
-    for (let k = 0; k < count; k++) {
-        const [size, compressed, nameSize, , fileChecksum] = unpackNumbers("<iihHI", data, offset) as number[];
-        const stored = compressed! || size!;
-        const body = offset + 16 + nameSize!;
-        const entry = entryName(data, offset, body);
-        if (fileChecksum === wanted || entry.toLowerCase().replaceAll("/", "\\") === name.toLowerCase()) {
-            const raw = data.subarray(body, body + stored);
-            return compressed ? lzssDecode(raw, size!) : Buffer.from(raw);
-        }
-        offset = body + ((stored + 3) & ~3);
-    }
+    const key = name.toLowerCase().replaceAll("/", "\\");
+    for (const [, data] of prx.entries(
+        file,
+        (entry) => checksum(entry) === wanted || entry.toLowerCase().replaceAll("/", "\\") === key,
+    ))
+        return data;
     exitWith(`${file}: ${name} not found`);
 }
 
 // {name as stored: data} of an archive's files with `extension` (as prxFile reads one).
 export function prxFiles(file: string, extension = ".qb"): Map<string, Buffer> {
-    const data = fs.readFileSync(file);
-    const count = unpackNumbers("<iii", data, 0)[2]!;
-    let offset = 12;
-    const out = new Map<string, Buffer>();
-    for (let k = 0; k < count; k++) {
-        const [size, compressed, nameSize] = unpackNumbers("<iihHI", data, offset) as number[];
-        const stored = compressed! || size!;
-        const body = offset + 16 + nameSize!;
-        const entry = entryName(data, offset, body);
-        if (entry.toLowerCase().endsWith(extension)) {
-            const raw = data.subarray(body, body + stored);
-            out.set(entry, compressed ? lzssDecode(raw, size!) : Buffer.from(raw));
-        }
-        offset = body + ((stored + 3) & ~3);
-    }
-    return out;
+    return new Map(prx.entries(file, (entry) => entry.toLowerCase().endsWith(extension)));
 }
 
 export const MARKER = "made-by-make_menu_level.txt";
@@ -976,18 +913,10 @@ async function main(): Promise<number> {
     const qbScripts = path.join(pre, "qb_scripts.prx");
     const menuScripts = path.join(pre, "mainmenu_scripts.prx");
 
-    // (what the overlay is made from checked before anything is emptied: a game unpacked to loose files keeps its
-    // archives in thug2-decomp-backup - the overlay made over it would be emptied, then fail)
-    const missing = [qbScripts, menuScripts].filter((file) => !fs.existsSync(file));
-    if (missing.length > 0) {
-        const unpacked = fs.existsSync(path.join(game, "thug2-decomp-backup", "unpacked.json"));
-        exitWith(
-            unpacked
-                ? `${game} is unpacked (its archives are in thug2-decomp-backup): the data overlay can't be made until ` +
-                      "its archives are put back - nothing was changed"
-                : `${missing.join(", ")} not found - nothing was changed`,
-        );
-    }
+    // (what the overlay is made from checked before anything is emptied - either way each archive is there: its file,
+    // or on an unpacked game the list in its place, whose files are loose in Data - core archive_files)
+    const missing = [qbScripts, menuScripts].filter((file) => !archiveExists(file));
+    if (missing.length > 0) exitWith(`${missing.join(", ")} not found - nothing was changed`);
 
     // The folder is ours: emptied first (a file left from an earlier layout would still be read).
     const marker = path.join(out, MARKER);
@@ -1753,12 +1682,7 @@ async function main(): Promise<number> {
         // And the script values only the overlay has (net_values.ts): what the game never sends to THUG2's and
         // THUGPRO's players.
         const gamePre = installPath(game, "Data", "pre");
-        const gameQbs = fs.existsSync(gamePre)
-            ? fs
-                  .readdirSync(gamePre)
-                  .filter((name) => /\.prx$/i.test(name))
-                  .flatMap((name) => [...prxFiles(path.join(gamePre, name)).values()])
-            : [];
+        const gameQbs = archivesIn(gamePre, ".prx").flatMap((name) => [...prxFiles(path.join(gamePre, name)).values()]);
         print(netValues.writeNetValues(out, gameQbs, installPath(game, "Data", "scripts")));
         // And the level files' global names against the start files' (overlay_names.ts): a level file defining a start
         // file's name takes it away from every later level when it is unloaded (round C4PEDCRASH) - the run fails.
@@ -1772,6 +1696,14 @@ async function main(): Promise<number> {
         const cycles = proximCycles.checkGame(game);
         for (const line of proximCycles.reportLines(cycles).filter((l) => !l.endsWith("no cycle"))) print(line);
         if (cycles.some((l) => l.cycles.length)) return 1;
+        // Last, on an unpacked game: the overlay's .qb / .ts pairs brought into step (core qbts/sync.ts syncWritten) -
+        // the TypeScript of every script written now made from it, so both script engines run the same overlay.
+        // Nothing on a packed game.
+        const synced = syncWritten(out);
+        if (synced) {
+            for (const line of syncReportLines(synced)) print(`overlay scripts (unpacked game): ${line}`);
+            if (synced.errors.length || synced.failed.length) return 1;
+        }
     } finally {
         fs.rmSync(work, { recursive: true, force: true });
     }

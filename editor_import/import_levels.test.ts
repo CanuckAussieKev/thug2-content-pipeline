@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { detect, GAMES, importedLevels, levelLine, parseListLine, titleCase, unpackedReason } from "./import_levels.ts";
+import { detect, GAMES, importedLevels, levelLine, parseListLine, titleCase } from "./import_levels.ts";
 
 function folderWith(files: readonly string[]): string {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "import-levels-"));
@@ -88,11 +88,4 @@ test("list lines and the imported levels", () => {
     } finally {
         fs.rmSync(thug2, { recursive: true, force: true });
     }
-});
-
-test("a THUG2 folder unpacked to loose files takes no import (its archives are in its backup)", () => {
-    const packed = folderWith(["THUG2.exe", "Data/pre/qb_scripts.prx"]);
-    const unpacked = folderWith(["THUG2.exe", "Data/scripts/", "thug2-decomp-backup/unpacked.json"]);
-    assert.equal(unpackedReason(packed), null);
-    assert.match(unpackedReason(unpacked) ?? "", /is unpacked .* nothing was changed/);
 });

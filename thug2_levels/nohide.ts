@@ -16,6 +16,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as proximHide from "thug2-level-converter-core/level_port/proxim_hide.ts";
+import { reportLines as syncReportLines, syncWritten } from "thug2-level-converter-core/level_port/qbts/sync.ts";
 import { isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { findCaseless, resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { Archives, DEFAULT_GAME, LEVELS } from "./sources.ts";
@@ -124,7 +125,12 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
     const before = results.reduce((n, r) => n + r.audit.hiding, 0);
     const after = results.reduce((n, r) => n + r.audit.kept, 0);
     print(`all: hiding ${before} -> ${after}`);
-    return 0;
+    if (overlay === null) return 0;
+    // (an unpacked game: the .qb / .ts pairs written brought into step - core qbts/sync.ts syncWritten; nothing on a
+    // packed game or outside one)
+    const synced = syncWritten(overlay);
+    for (const line of synced ? syncReportLines(synced) : []) print(`scripts (unpacked game): ${line}`);
+    return synced?.errors.length || synced?.failed.length ? 1 : 0;
 }
 
 if (isMain(import.meta.url)) await runMain(() => main());

@@ -30,6 +30,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { findArchive } from "thug2-level-converter-core/level_port/archive_files.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
@@ -1115,7 +1116,7 @@ export function menuRowScripts(code: Uint8Array, names: ReadonlyMap<number, stri
 // (the menus run THUG2's), not its game's brought in. Empty when the game has no such archive (unpacked: restore it).
 export const MENU_SCRIPTS_PRX = ["Data", "pre", "mainmenu_scripts.prx"] as const;
 export function thug2MenuScripts(game: string): Set<number> {
-    const file = findCaseless(game, ...MENU_SCRIPTS_PRX);
+    const file = findArchive(game, ...MENU_SCRIPTS_PRX);
     const out = new Set<number>();
     if (file === null) return out;
     for (const [, data] of prx.entries(file, (n) => n.toLowerCase().endsWith(".qb")))
@@ -1126,7 +1127,7 @@ export function thug2MenuScripts(game: string): Set<number> {
 // (round T1CAS) The names each script of THUG2's front-end level uses (its body's name tokens) - what its Create-a-Skater
 // screens read.
 export function thug2MenuBodies(game: string): Map<number, Set<number>> {
-    const file = findCaseless(game, ...MENU_SCRIPTS_PRX);
+    const file = findArchive(game, ...MENU_SCRIPTS_PRX);
     const out = new Map<number, Set<number>>();
     if (file === null) return out;
     for (const [, data] of prx.entries(file, (n) => n.toLowerCase().endsWith(".qb"))) {

@@ -15,8 +15,8 @@
 //
 //   node tools/pipeline/menu_level/career_asset_files.ts --game <folder> [--career <id>]... [--json] [--check]
 //
-// <folder>: a THUG2 game folder with converted careers (an unpacked one is read from its thug2-decomp-backup's .qb;
-// its loose Data files count as the archives' would). Read only. --check: exit 1 on a missing file.
+// <folder>: a THUG2 game folder with converted careers (packed or unpacked: a soft-deleted archive's files are
+// read by its list - core archive_files; its loose Data files count as the archives' would). Read only. --check: exit 1 on a missing file.
 //
 // (round GATEFIX) A model of a career's converted Create-a-Skater set (models/<id>_cas/...) its source game lacks too is
 // the source's own gap, not a port loss: THUG1's part lists name ped_male/ped_testing.skin and its archives hold no such
@@ -27,7 +27,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import * as prx from "thug2-level-converter-core/level_port/prx.ts";
+import { archiveAt, archivesIn } from "thug2-level-converter-core/level_port/archive_files.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import { exitWith, isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
@@ -95,11 +95,9 @@ export function gameFiles(game: string): Set<string> {
     for (const top of [installPath(game, "Data"), path.join(game, "thug2-decomp-data")])
         if (fs.existsSync(top)) walk(top, "");
     for (const pre of [installPath(root, "Data", "pre"), installPath(game, "Data", "pre")]) {
-        if (!fs.existsSync(pre)) continue;
-        for (const f of fs.readdirSync(pre)) {
-            if (!f.toLowerCase().endsWith(".prx")) continue;
+        for (const f of archivesIn(pre, ".prx")) {
             try {
-                for (const e of prx.readArchive(fs.readFileSync(path.join(pre, f))).entries)
+                for (const e of archiveAt(path.join(pre, f)).entries)
                     out.add(e.name.replace(/[\\/]+/g, "/").toLowerCase());
             } catch {
                 // (an archive the reader refuses: its files aren't counted)

@@ -71,6 +71,7 @@ import {
     writeArchive,
 } from "thug2-level-converter-core/level_port/prx.ts";
 import { checksum, tokens } from "thug2-level-converter-core/level_port/qb.ts";
+import { reportLines as syncReportLines, syncWritten } from "thug2-level-converter-core/level_port/qbts/sync.ts";
 import * as budget from "thug2-level-converter-core/level_port/retail_budget.ts";
 import { readScene } from "thug2-level-converter-core/level_port/thug2_scene.ts";
 import { exitWith, isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
@@ -1078,8 +1079,15 @@ function applyWith(options: Options, mode: "install" | "uninstall", ns: Scripts)
             continue;
         }
         fs.rmSync(target);
+        // (an unpacked game's .qb has its TypeScript beside it: it goes too, or the sync would make the .qb again)
+        if (/\.qb$/i.test(target))
+            for (const ext of [".ts", ".json"]) fs.rmSync(target.replace(/\.qb$/i, ext), { force: true });
         removeEmptyFolders(path.dirname(target), installPath(game, "Data"));
     }
+    // (an unpacked game: Data's .qb / .ts pairs written brought into step - core qbts/sync.ts syncWritten; nothing on a
+    // packed game, the export's usual target)
+    const synced = syncWritten(game);
+    for (const line of synced ? syncReportLines(synced) : []) print(`scripts (unpacked game): ${line}`);
     // the limits DLL
     for (const line of dllPlan?.lines ?? []) print(line);
     dllPlan?.run();

@@ -17,6 +17,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as portedLevels from "thug2-level-converter-core/level_port/ported_levels.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
+import { isScriptGlobals } from "thug2-level-converter-core/level_port/qbts/game_files.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import { exitWith } from "thug2-level-converter-core/lib/cli.ts";
 import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
@@ -1550,7 +1551,7 @@ export function loadCareers(game: string): Career[] {
         if (!fs.existsSync(folder)) continue;
         for (const name of fs
             .readdirSync(folder)
-            .filter((n) => n.toLowerCase().endsWith(".json"))
+            .filter((n) => n.toLowerCase().endsWith(".json") && !isScriptGlobals(path.join(folder, n)))
             .sort()) {
             const file = path.join(folder, name);
             const career = JSON.parse(fs.readFileSync(file, "utf8")) as Career;

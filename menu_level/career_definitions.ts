@@ -90,7 +90,7 @@ export interface SourceDefinitionsInput {
     game: string; // (round T1SHOPAI) the source game (Career.game): its scripts' format - career_resolution sourceWeights
     scripts: string; // the staged source scripts folder
     staging: string; // the converter's staging folder (levels\, levels.json, careers\<id>.json)
-    levels?: string; // its levels' folder, if not the staging's (an unpacked game's .qb: its thug2-decomp-backup)
+    levels?: string; // its levels' folder, if not the staging's
     thug2: Definitions; // career_resolution readThug2
     t2: scriptPort.Thug2;
     hosts: HostList;

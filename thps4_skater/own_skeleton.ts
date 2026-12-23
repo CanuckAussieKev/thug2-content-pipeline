@@ -28,6 +28,7 @@
 //     start, and puts the skater on the skeleton while the career runs (src/game/rider/skater_rig.h).
 
 import * as fs from "node:fs";
+import { findArchive } from "thug2-level-converter-core/level_port/archive_files.ts";
 import { FormatError } from "thug2-level-converter-core/level_port/binio.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import { checksum, nameText, QbFile } from "thug2-level-converter-core/level_port/qb.ts";
@@ -205,7 +206,7 @@ export interface OwnSkater {
 function thug2ClipFiles(thug2: string): { get(file: string): Buffer | null } {
     const packed = new Map<string, Buffer>();
     for (const archive of THUG2_ARCHIVES) {
-        const file = findCaseless(thug2, "Data", "pre", archive);
+        const file = findArchive(thug2, "Data", "pre", archive);
         if (file === null) continue;
         for (const [n, data] of prx.entries(file, (x) => x.toLowerCase().endsWith(".ska.xbx")))
             packed.set(n.toLowerCase().replace(/\.xbx$/, ""), data);
@@ -225,7 +226,7 @@ function thug2Tables(thug2: string): ska.KeyTables {
     const read = (name: string): Buffer => {
         const loose = findCaseless(thug2, "Data", "anims", name);
         if (loose !== null) return fs.readFileSync(loose);
-        const bits = findCaseless(thug2, "Data", "pre", "Bits.prx");
+        const bits = findArchive(thug2, "Data", "pre", "Bits.prx");
         const packed = bits === null ? null : prx.find(bits, `anims\\${name}`);
         if (packed === null) throw new FormatError(`${thug2}: no Data\\anims\\${name}`);
         return packed;
@@ -236,7 +237,7 @@ function thug2Tables(thug2: string): ska.KeyTables {
 function thug2Allanims(thug2: string): QbFile {
     const loose = findCaseless(thug2, "Data", "scripts", "allanims.qb");
     if (loose !== null) return new QbFile(fs.readFileSync(loose), "allanims.qb", true);
-    const scripts = findCaseless(thug2, "Data", "pre", "qb_scripts.prx");
+    const scripts = findArchive(thug2, "Data", "pre", "qb_scripts.prx");
     const data = scripts === null ? null : prx.find(scripts, "scripts\\allanims.qb");
     if (data === null) throw new FormatError(`${thug2}: no scripts\\allanims.qb (a packed game: restore it first)`);
     return new QbFile(data, "allanims.qb", true);

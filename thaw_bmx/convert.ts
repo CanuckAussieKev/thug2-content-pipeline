@@ -85,6 +85,8 @@ import * as sounds from "./sounds.ts";
 
 export { STAGING } from "./install.ts";
 
+import { archiveExists } from "thug2-level-converter-core/level_port/archive_files.ts";
+import { reportLines as syncReportLines, syncWritten } from "thug2-level-converter-core/level_port/qbts/sync.ts";
 import { installPath } from "../install_path.ts";
 import { STAGING } from "./install.ts";
 export const SKELETON = "THAW_SI_BMX"; // (THAW's own name is si_bmx; THUG2 has no skeleton of that name, ours can't collide)
@@ -519,7 +521,7 @@ export function convert(c: Context, out: string, ns: string | null): Result {
         files.push("scripts\\thaw_bmx\\thaw_bmx.qb");
         compiled = true;
         // (phase 4) every command the scripts run is THUG2's or ours (check.ts) - with the game's scripts to hand
-        if (fs.existsSync(installPath(c.thug2, "Data", "pre", "qb_scripts.prx"))) {
+        if (archiveExists(installPath(c.thug2, "Data", "pre", "qb_scripts.prx"))) {
             const thug2 = new Thug2(c.thug2);
             const unknown = check.unknownCommands(fs.readFileSync(target), thug2, c.names);
             if (unknown.length)
@@ -818,7 +820,11 @@ export function main(argv: string[]): number {
     const result = convert(c, out, ns);
     for (const line of result.report) print(line);
     print(`${result.files.length} files into ${out}`);
-    return 0;
+    // (an unpacked game: the .qb / .ts pairs written brought into step - core qbts/sync.ts syncWritten; nothing on a
+    // packed game or outside one)
+    const synced = syncWritten(out);
+    for (const line of synced ? syncReportLines(synced) : []) print(`scripts (unpacked game): ${line}`);
+    return synced?.errors.length || synced?.failed.length ? 1 : 0;
 }
 
 if (isMain(import.meta.url)) {

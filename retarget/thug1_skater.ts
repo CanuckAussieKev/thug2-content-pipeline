@@ -27,6 +27,7 @@
 // THUG1's own animations on THPS5_human (the converter's - career_cutscenes.ts retargets them only for a skater on
 // THUG2's rig). Read from the user's THUG1 install each time; nothing of THUG1 is stored.
 
+import { findArchive } from "thug2-level-converter-core/level_port/archive_files.ts";
 import { FormatError } from "thug2-level-converter-core/level_port/binio.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import { checksum, QbFile, type Statement } from "thug2-level-converter-core/level_port/qb.ts";
@@ -118,7 +119,7 @@ export class Thug1Skater {
         if (data === null) throw new FormatError(`${install}: no THUG1 data folder`);
         this.data = data;
         const pre = (name: string): string => {
-            const f = findCaseless(data, "pre", name);
+            const f = findArchive(data, "pre", name);
             if (f === null) throw new FormatError(`THUG1: no Data\\pre\\${name}`);
             return f;
         };

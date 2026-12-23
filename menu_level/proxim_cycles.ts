@@ -15,7 +15,7 @@
 //   node tools/pipeline/run.ts menu_level/proxim_cycles.ts --game <game folder> [--json]
 //
 // Reads every converted level of the game (thug2-decomp-<id>\levels\<level>\*.qb and the overlay's
-// thug2-decomp-data\levels - an unpacked game's .qb from its thug2-decomp-backup). Exit 1 if a level has a cycle.
+// thug2-decomp-data\levels - packed or unpacked: an unpack keeps every .qb beside its .ts). Exit 1 if a level has a cycle.
 // make_menu_level runs it on the game it makes the overlay for (checkGame) and stops on a cycle.
 
 import * as fs from "node:fs";
@@ -251,10 +251,9 @@ export function findCycles(edges: ReadonlyMap<number, readonly number[]>): numbe
     return cycles;
 }
 
-// A game's folder its .qb are read from: its thug2-decomp-backup when unpacked.
+// A game's folder its .qb are read from: the folder itself, packed or unpacked (an unpack keeps every .qb beside its .ts).
 function qbRoot(game: string): string {
-    const backup = path.join(game, "thug2-decomp-backup");
-    return fs.existsSync(installPath(backup, "Data", "pre", "qb_scripts.prx")) ? backup : game;
+    return game;
 }
 
 /** Every converted level of a game (each thug2-decomp-<id>\levels and the overlay's), checked. */

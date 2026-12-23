@@ -24,7 +24,9 @@
 //            it is there. --thps2 ... --thp8: the games' folders, for their loading pictures (make_menu_level's).
 //
 // The source game's folder is only read. <THUG2> is the folder the converted levels go to (the game folder: the
-// converters' --thug2).
+// converters' --thug2) - packed or unpacked (tools/qbjs/unpack_game.ts of the decomp): every archive is read either way
+// it is there (core archive_files), and on an unpacked game the converter and make_menu_level bring the .qb / .ts pairs
+// they wrote into step (core qbts/sync.ts syncWritten), so the imported levels run in either script engine.
 
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
@@ -332,14 +334,6 @@ function overlay(thug2: string, games: Partial<Record<Game, string>>): number {
     return status;
 }
 
-// A THUG2 folder unpacked to loose files (its archives in thug2-decomp-backup - thug2-decomp's unpack_game.ts): the
-// overlay can't be made over it, so no level is converted into it either (nothing changed, the reason said).
-export function unpackedReason(thug2: string): string | null {
-    const root = findInstall(thug2, "thug2") ?? thug2;
-    if (!fs.existsSync(path.join(root, "thug2-decomp-backup", "unpacked.json"))) return null;
-    return `${root} is unpacked (its archives are in thug2-decomp-backup): levels can't be imported into it until its archives are put back - nothing was changed`;
-}
-
 const USAGE =
     "usage: import_levels.ts {detect,list,convert,overlay} [folder] [levels ...] [--game GAME] [--thug2 THUG2] [--thps2 ... --thp8 FOLDER]";
 
@@ -356,8 +350,6 @@ async function main(): Promise<number> {
     const thug2 = values.thug2;
     if (command === "overlay") {
         if (!thug2) exitWith("overlay: --thug2 <folder> is needed");
-        const unpacked = unpackedReason(thug2);
-        if (unpacked) exitWith(unpacked);
         const games: Partial<Record<Game, string>> = {};
         for (const g of LOADING_ART_GAMES) {
             const given = (values as Record<string, string | undefined>)[g];
@@ -378,8 +370,6 @@ async function main(): Promise<number> {
     }
     if (!thug2) exitWith("convert: --thug2 <folder> is needed");
     if (!levels.length) exitWith("convert: no levels given");
-    const unpacked = unpackedReason(thug2);
-    if (unpacked) exitWith(unpacked);
     const file = toolFile(GAMES[found.game].tool);
     if (file === null) exitWith(`${GAMES[found.game].tool}: the converter isn't installed`);
     // (the source game's folder only read: the converter writes into <thug2>\<staging>)

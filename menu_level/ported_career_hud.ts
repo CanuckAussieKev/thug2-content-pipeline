@@ -6,6 +6,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as zlib from "node:zlib";
+import { findArchive } from "thug2-level-converter-core/level_port/archive_files.ts";
 import { FormatError } from "thug2-level-converter-core/level_port/binio.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
@@ -228,7 +229,7 @@ function colorTable(
 export function gameFonts(game: string, install: string | undefined): CareerFont[] {
     const parts = GAME_SCRIPT_ARCHIVES[game.toUpperCase()];
     if (parts === undefined || install === undefined) return [];
-    const archive = findCaseless(install, ...parts);
+    const archive = findArchive(install, ...parts);
     if (archive === null) return [];
     const files: qb.QbFile[] = [];
     for (const [name, data] of prx.entries(archive, (n) => n.toLowerCase().endsWith(".qb"))) {

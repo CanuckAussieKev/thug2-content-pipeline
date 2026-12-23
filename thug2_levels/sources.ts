@@ -7,8 +7,8 @@
 // the THUG2 install it runs on: a file THUGPRO hasn't is THUG2's, the same as ours.
 // Used by tools/pipeline/thug2_levels/thugpro_compare.ts (the comparison and the register's data) and thugpro_apply.ts.
 
-import * as fs from "node:fs";
 import * as path from "node:path";
+import { archivesIn } from "thug2-level-converter-core/level_port/archive_files.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
@@ -27,10 +27,7 @@ const norm = (name: string): string => name.toLowerCase().replaceAll("/", "\\").
 // name order) having it wins.
 export function archiveIndex(pre: string): Map<string, string> {
     const out = new Map<string, string>();
-    const files = fs
-        .readdirSync(pre)
-        .filter((f) => f.toLowerCase().endsWith(".prx"))
-        .sort();
+    const files = archivesIn(pre, ".prx").sort();
     for (const f of files) {
         const p = path.join(pre, f);
         // (nothing is decompressed: the test only records each name)

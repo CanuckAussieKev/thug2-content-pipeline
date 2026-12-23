@@ -35,9 +35,11 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
+import { findArchive } from "thug2-level-converter-core/level_port/archive_files.ts";
 import { FormatError } from "thug2-level-converter-core/level_port/binio.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import { checksum, QbFile } from "thug2-level-converter-core/level_port/qb.ts";
+import { reportLines as syncReportLines, syncWritten } from "thug2-level-converter-core/level_port/qbts/sync.ts";
 import {
     type Quat,
     readSkeleton,
@@ -288,7 +290,7 @@ export function careerSkaterAnims(thug2: string): string[] {
 export function readThug2Skeleton(thug2: string): Buffer {
     const loose = findCaseless(thug2, "Data", "skeletons", "THPS6_Human.ske.xbx");
     if (loose !== null) return fs.readFileSync(loose);
-    const pre = findCaseless(thug2, "Data", "pre", "skeletons.prx");
+    const pre = findArchive(thug2, "Data", "pre", "skeletons.prx");
     const packed = pre === null ? null : prx.find(pre, "skeletons\\THPS6_Human.ske.xbx");
     if (packed === null) throw new FormatError(`${thug2}: no Data\\skeletons\\THPS6_Human.ske.xbx`);
     return packed;
@@ -471,7 +473,11 @@ export function main(argv: string[]): number {
     const out = values.out ?? path.join(values.thug2!, STAGING);
     fs.rmSync(out, { recursive: true, force: true });
     print(`${writeFiles(built, out).length} files into ${out}`);
-    return 0;
+    // (an unpacked game: the .qb / .ts pairs written brought into step - core qbts/sync.ts syncWritten; nothing on a
+    // packed game or outside one)
+    const synced = syncWritten(out);
+    for (const line of synced ? syncReportLines(synced) : []) print(`scripts (unpacked game): ${line}`);
+    return synced?.errors.length || synced?.failed.length ? 1 : 0;
 }
 
 if (isMain(import.meta.url)) {

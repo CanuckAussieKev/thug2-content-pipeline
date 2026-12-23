@@ -30,8 +30,8 @@
 //     node tools/pipeline/menu_level/career_resolution.ts --game C:\Games\THUG2-2 [--career thps4]... [--json] [--check]
 //         [--thps3 <THPS3>] [--thps4 <THPS4>]
 //
-// --game: a game with the converted careers and the overlay (an unpacked game - ts_scripts - is read from its
-// thug2-decomp-backup, where unpack_game.ts keeps the .qb). The source game's scripts are those its converter staged
+// --game: a game with the converted careers and the overlay (packed or unpacked: an unpack keeps every .qb beside its
+// .ts, and an archive is read from its list when soft-deleted - core archive_files). The source game's scripts are those its converter staged
 // beside the career (careers/<scripts folder>: trick_set.scripts or source_scripts.scripts); --thps3 / --thps4 are read
 // when a career staged none.
 
@@ -512,8 +512,8 @@ export function addLevelsCode(
     return levels;
 }
 
-// The career `id`'s code in a game's files (`root`: the game, or its thug2-decomp-backup when unpacked - the .qb;
-// `game`: the game - the converters' .json, which unpacking leaves in place).
+// The career `id`'s code in a game's files (`root`: the game's folder its .qb are read from - gameRoot;
+// `game`: the game - the converters' .json).
 export function readCareer(root: string, id: string, game: string = root): { code: CareerCode; levels: string[] } {
     const overlay = path.join(root, "thug2-decomp-data");
     const staging = path.join(game, "thug2-decomp-" + id);
@@ -827,7 +827,7 @@ export function auditCareer(
     return { levels, rows, problems: checkEnums(rows, code, source, thug2, hosts) };
 }
 
-// Every converted career of a game (`game`: its folder - an unpacked game is read from its thug2-decomp-backup - or
+// Every converted career of a game (`game`: its folder, packed or unpacked - or
 // `careers`), audited. `installs`: a career's source scripts where its converter staged none (an install's folders).
 export function auditGame(
     game: string,
@@ -847,10 +847,10 @@ export function auditGame(
     return report;
 }
 
-// A game's folder its files are read from: its thug2-decomp-backup when unpacked (unpack_game.ts keeps the .qb there).
+// A game's folder its files are read from: the folder itself, packed or unpacked (an unpack keeps every .qb beside its
+// .ts and leaves each soft-deleted archive's list in Data\\pre, which prx.entries reads: core archive_files).
 export function gameRoot(game: string): string {
-    const backup = path.join(game, "thug2-decomp-backup");
-    return fs.existsSync(installPath(backup, "Data", "pre", "qb_scripts.prx")) ? backup : game;
+    return game;
 }
 
 // The careers a game's converters made (thug2-decomp-<id>\careers) and the overlay holds.
