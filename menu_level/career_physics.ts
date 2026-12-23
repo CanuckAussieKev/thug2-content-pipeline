@@ -117,6 +117,10 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "object_sound_range_from_wave",
     "balance_ramped_safe_push",
     "stats_bail_reset_ungated",
+    "wait_frames_in_sixtieths",
+    "wait_frame_sync",
+    "turn_angle_sums_xyz",
+    "bash_kept_at_reset",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -142,6 +146,10 @@ export const RUN_START_RESEED = "random_seed_at_run_start";
 export const SPARKS_END_OFF_RAIL: Readonly<Record<string, string>> = {
     THPS3: "the skater update 0x004A9060, after the physics: the sparks' need of the rail, then the state (4)",
     THPS4: "the skater update 0x004CA030: +0x270C (the need), +0x3520 (the state, 4), +0x270D (on) -> TurnOffSkaterSparks",
+    // (round T1DIFFS1)
+    THUG1:
+        "a skater component's update 0x0055C8E0: the need +0x1E8 (SparksOn 0x00517B42, cleared by RailNotRequired at " +
+        "0x00517B59), the state (+0x18 of the core, 4) -> sparks off 0x00517B70 (sparks_off while +0x1E9)",
 };
 export const SPARKS_END = "sparks_end_off_the_rail";
 // Which source games' engines updated the goals after the objects and the skater each frame (THUG2: before them) - where;
@@ -178,6 +186,10 @@ export const LIP_START_RIDES_OBJECT: Readonly<Record<string, string>> = {
         "the lip step 0x004C56E0 adds the ride tracker's move of the frame (0x00505A80, after 0x005057D0) to the " +
         "position and to the lip's start +0x36E8 (0x004C57A1-0x004C57D4), kept at the lip's start (0x004C7635); " +
         "leaving the lip puts the skater there (0x004BC960)",
+    // (round T1DIFFS1)
+    THUG1:
+        "the lip step 0x0056B010 adds the ride's move of the frame (+0x5C of the ride) to the position " +
+        "(0x0056B0AF-0x0056B0D5) and to the lip's start +0x258 (0x0056B0E1-0x0056B11A)",
 };
 export const LIP_START_CARRIED = "lip_start_rides_object";
 // (round LIONS2) Which source games' ObjectExists looked up id 0 - the local skater - when it was given no id= (the id
@@ -236,6 +248,84 @@ export const STATS_BAIL_RESET_UNGATED: Readonly<Record<string, string>> = {
         "stats_message_bail run by name, then the goals and the air / jump counts reset",
 };
 export const STATS_BAIL_RESET = "stats_bail_reset_ungated";
+// (round T1BAIL) Which source games' engines are known (from their code - THPS4 states it in its converter) to have
+// counted a script's timed wait down in whole ms, each Update taking its frame time truncated - where; made the engine
+// difference wait_whole_ms.
+export const WAIT_WHOLE_MS: Readonly<Record<string, string>> = {
+    THUG1:
+        "Wait 0x0051F050 -> 0x0040DBB0 (the length in ms +0x98, the clock at the start +0x94 - its first-Update mark); " +
+        "counted by the script's wait update 0x0040D820 case 2: ftol(0x00582D70's frame time x 1000.0) taken off while " +
+        "it fits, else done (the first Update only zeroes it)",
+};
+export const WAIT_WHOLE = "wait_whole_ms";
+// (round T1BAIL) Which source games' Wait n frames worked its milliseconds out as n x 1000.0 / 60.0 (THUG2's: n x
+// 16.666666F, a ms short when n is a multiple of 3) - where; made the engine difference wait_frames_in_sixtieths.
+export const WAIT_FRAMES_IN_SIXTIETHS: Readonly<Record<string, string>> = {
+    THUG1:
+        "Wait 0x0051F050: frame / frames (0x4A07C332 / 0x019176C5) -> 0x0051F14F-0x0051F18D: the count x 1000.0 " +
+        "(0x0066A460) / 60.0 (0x0062EEA8), ftol",
+};
+export const WAIT_FRAMES_SIXTIETHS = "wait_frames_in_sixtieths";
+// (round T1DIFFS1) Engine differences the engine already had (for THPS3 / THPS4, stated in their converters), each with
+// the source games now known from their code to have worked so too - where. withEngineFacts adds them.
+export const ENGINE_FACTS_FROM_CODE: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+    // THPS4's converter states wait_whole_ms but not this, which round PHYS6 keyed on wait_whole_ms
+    wait_frame_sync: {
+        THPS4:
+            "Wait 0x00507340: 999 frames at 0x0050740E - one off the vblanks its frame loop waited (0x00429180, " +
+            "0x004293AD-0x004293C8), 16 ms (0x00412F70) only when none is left",
+    },
+    air_spin_before_lean: {
+        THUG1: "the air step 0x0056BAD0: the spin 0x0055F050 (0x0056BB46) before the lean 0x0055F6A0 (0x0056BB4D)",
+    },
+    turn_angle_in_place: {
+        THUG1:
+            "the turn about an axis 0x00406150 makes the axis unit and flattens + makes unit both directions in the " +
+            "vectors given (0x0040615A-0x00406182); callers with the skater's rows: 0x0055D7B1 (up), 0x0055F4F3 " +
+            "(facing, the ramp's facing), 0x0056402B (facing, up), 0x00562E79 (up), 0x00564EC6 (facing, up)",
+    },
+    turn_angle_sums_xyz: {
+        THUG1:
+            "0x00406150: the dot product and the side summed x, y, z and stored (0x004061BA-0x004061EC), the dot clamped " +
+            "to [-1, 1] (0x004061F0-0x00406224), acos 0x005F88D0 stored; unit 0x00403820, flatten 0x00405AD0 (dot x, y, z)",
+    },
+    bash_counts_every_press: {
+        THUG1: "the bash count 0x004546D0: every press of kind 1 or 2 counted, no Triangle test",
+    },
+    bash_sets_speed: {
+        THUG1:
+            "the trick component's update 0x004555C0 sets the animation speed (0x00431930) to the bash speed " +
+            "0x004546D0 every frame while +0x1330 is on - no RunOut test, no 1.5 threshold, no TantrumOff / quick get-up",
+    },
+    bash_kept_at_reset: {
+        THUG1:
+            "+0x1330 turned on only by 0x00452080, called only from the trick component's constructor 0x00454850 " +
+            "(0x004548B9); the skater's reset leaves it",
+    },
+    rail_overshoot_always_carried: {
+        THUG1:
+            "the grind step 0x0056CE20: the overshoot carried along the facing (0x0056DB39 on) with no test of the new " +
+            "segment's length",
+    },
+    ground_snap_acos_unclamped: {
+        THUG1: "kept to the ground 0x00568C80: acos 0x005F88D0 at 0x00569081 of the turn unclamped",
+    },
+    frame_end_feeler_plumb: {
+        THUG1:
+            "the end-of-frame ground feeler 0x0055B530: 0.001 (double 0x0062F900) along the up row, 8 (0x0062F8F8) " +
+            "above, 4800 (0x0062F8F0) below (0x0055B5D4-0x0055B64D)",
+    },
+    anim_wait_keeps_other_waits: {
+        THUG1:
+            "the animation update 0x00431EA0: a channel's WaitAnim (+0x48) whose object's script isn't waiting on an " +
+            "animation (0x0040D7D0: wait type +0x9C == 3) is only forgotten (0x00431F57-0x00431F63)",
+    },
+    wallride_while_tricking: {
+        THUG1:
+            "the air's forward collision 0x005666A0 tries the wallplant and wall ride (0x00566CB6 / 0x00566CC5) and the " +
+            "side collision 0x005693C0 the wall ride (0x005695BE) with no trick or bail test",
+    },
+};
 // The career's engine flags with its game's facts above added.
 export function withEngineFacts(game: string, engine: readonly string[] = []): string[] {
     const source = game.toUpperCase();
@@ -251,6 +341,11 @@ export function withEngineFacts(game: string, engine: readonly string[] = []): s
         ...(BALANCE_RAMPED_SAFE_PUSH[source] !== undefined ? [BALANCE_RAMP] : []),
         ...(BONK_BACKS_OFF_WALL[source] !== undefined ? [BONK_BACKS_OFF] : []),
         ...(STATS_BAIL_RESET_UNGATED[source] !== undefined ? [STATS_BAIL_RESET] : []),
+        ...(WAIT_WHOLE_MS[source] !== undefined ? [WAIT_WHOLE] : []),
+        ...(WAIT_FRAMES_IN_SIXTIETHS[source] !== undefined ? [WAIT_FRAMES_SIXTIETHS] : []),
+        ...Object.entries(ENGINE_FACTS_FROM_CODE)
+            .filter(([, games]) => games[source] !== undefined)
+            .map(([fact]) => fact),
     ];
     return [...engine, ...facts.filter((fact) => !engine.includes(fact))];
 }
