@@ -125,6 +125,18 @@ test("(round SRCDEFS) the source's definitions are followed: a callee of a sourc
         thug2Resolved(code, source, thug2, hosts).map((r) => [r.name, r.host]),
         [["Car_Generic01", "r"]],
     );
+    // (round TWIN6: a host that follows THUG2's - its THUG2 body's callees are the career's, resolved by the rule)
+    thug2.bodies.set(checksum("Car_Generic01"), [n("Car_Sound_Stop01")]);
+    const follow = new HostList([{ name: "Car_Generic01", follow: "thug2", reason: "r", engine: "e" }]);
+    assert.deepEqual(
+        thug2Resolved(code, source, thug2, follow).map((r) => [r.name, r.host, r.callers]),
+        [
+            ["Car_Generic01", "r", ["lon.qb:node_script"]],
+            ["Car_Sound_Stop01", null, ["thug2:Car_Generic01"]],
+        ],
+    );
+    // (a follow needs a name entry)
+    assert.throws(() => new HostList([{ prefix: "Car_", follow: "thug2", reason: "r", engine: "e" }]));
 });
 
 test("(round SRCDEFS) a host family keeps its names THUG2's, and checkEnums compares a mask's bits by name", () => {
