@@ -230,6 +230,10 @@ test("withEngineFacts: what a career's game's engine did added, once", () => {
         "no_shoulder_spin_delay",
         "vert_target_feeler_from_point",
         "balance_same_type_only",
+        "walk_ground_control_scalar",
+        "walk_acid_drop_at_once",
+        "walk_rotate_upright_on_dismount",
+        "walk_uber_frig_stops",
     ]);
     // (round T1BAIL) THPS4 states wait_whole_ms in its converter: not added twice
     assert.equal(withEngineFacts("thps4", [WAIT_WHOLE]).filter((f) => f === WAIT_WHOLE).length, 1);

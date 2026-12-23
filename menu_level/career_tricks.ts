@@ -632,11 +632,18 @@ export function levelOwnScripts(files: readonly qb.QbFile[], levelScripts: Reado
 
 // (round CAREERSKATER) The scripts of the source game's skater layer: every script its skater files define, its
 // skater kills and (round SKINDARK) its skater model scripts.
+// (round T1WALK) and its walking files' (SKATER_FILES_OFF_BOARD: THUG1's walking_control.qb): career_resolution's
+// skater_layer set leaves them to the set, which brought only their globals - THUG1's career ran THUG2's walking states,
+// SwitchToWalkingPhysics' flip_skater_if_180_off turning a switch skater round as it stepped off (THUG1 has no such
+// command), and nothing took the RotateLeft / RotateRight exceptions THUG1's walking raises
 export function skaterLayerScripts(files: readonly qb.QbFile[]): Set<number> {
     const out = killScripts(files);
     for (const k of modelScripts(files)) out.add(k);
-    for (const f of files)
-        if (SKATER_LAYER_FILES.test(path.basename(f.name))) for (const k of f.scripts.keys()) out.add(k);
+    for (const f of files) {
+        const name = path.basename(f.name);
+        if (SKATER_LAYER_FILES.test(name) || SKATER_FILES_OFF_BOARD.test(name))
+            for (const k of f.scripts.keys()) out.add(k);
+    }
     return out;
 }
 

@@ -270,13 +270,23 @@ test("the skater layer: every script of the skater files and the shared files' k
         }),
         qbOf("levels.qb", { Killer: [["Killskater"]] }), // (not a shared level file)
         qbOf("skater_particlesys.qb", { InitSkaterParticles: [["CreateParticleSystem"]] }), // (THPS4's: round SKATERUI2)
+        qbOf("walking_control.qb", { SwitchToWalkingPhysics: [["SkaterPhysicsControl_SwitchSkatingToWalking"]] }), // (THUG1's: round T1WALK)
     ];
     const names = (s: Set<number>): number[] => [...s].sort((a, b) => a - b);
     const ids = (...t: string[]): number[] => t.map(checksum).sort((a, b) => a - b);
     assert.deepEqual(names(killScripts(files)), ids("Kill_Water", "Kill_Finish", "Kill_Bail"));
     assert.deepEqual(
         names(skaterLayerScripts(files)),
-        ids("Ollie", "Manual", "Nutter", "Kill_Water", "Kill_Finish", "Kill_Bail", "InitSkaterParticles"),
+        ids(
+            "Ollie",
+            "Manual",
+            "Nutter",
+            "Kill_Water",
+            "Kill_Finish",
+            "Kill_Bail",
+            "InitSkaterParticles",
+            "SwitchToWalkingPhysics",
+        ),
     );
 });
 

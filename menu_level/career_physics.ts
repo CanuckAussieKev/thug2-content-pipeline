@@ -151,6 +151,10 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "spin_buttons_independent",
     "vert_target_feeler_from_point",
     "balance_same_type_only",
+    "walk_ground_control_scalar",
+    "walk_acid_drop_at_once",
+    "walk_rotate_upright_on_dismount",
+    "walk_uber_frig_stops",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -475,6 +479,28 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
     },
     balance_same_type_only: {
         THUG1: "DoBalanceTrick in 0x0055C370: carried on only when Type equals +0x18 (0x0055C73B); no IsATap",
+    },
+    // (round T1WALK) walking
+    walk_ground_control_scalar: {
+        THUG1:
+            "the walk's ground update 0x00469C50: speed = |velocity| (0x00469C64-0x00469C9A), the ground control " +
+            "0x00465380 on it, velocity = facing x speed (0x00469CEA-0x00469D31); in place 0x0046555D-0x00465822 " +
+            "(returns, speed kept), skid 0x00465ABA-0x00465B54, facing eased 0x00465881-0x00465AB5, speed " +
+            "0x004659DD-0x00465C2B; slope along the facing 0x00462870; the forward lock's push 0x00464BB3-0x00464C2D; " +
+            "the clamp keeps RotateLeft / RotateRight 0x00464F80",
+    },
+    walk_acid_drop_at_once: {
+        THUG1: "the walk tick 0x00469EC0: on the ground the acid drop 0x00463810 every frame (0x00469FED-0x00469FF5)",
+    },
+    walk_rotate_upright_on_dismount: {
+        THUG1:
+            "get_begin 0x00467270: up.y <= 0.999 sets the turn (0x004672EA-0x004673AF: axis, angle +0x72C, " +
+            "rotate_upright_duration +0x728); up.y < 0: 6 along the up and the air (0x004673B5-0x00467437)",
+    },
+    walk_uber_frig_stops: {
+        THUG1:
+            "update_ground_below 0x00463340: 1 above to 4800 below (0x004633E2-0x004633F8), the model shaded by it " +
+            "(0x00463432); none: the old position, velocity 0, ground, Land (0x004634A4-0x00463512)",
     },
 };
 // (round T3DIFFS1) Engine differences a converter's PHYSICS_ENGINE names that its game's code was read NOT to have
