@@ -82,6 +82,7 @@ import * as careerMenus from "./career_menus.ts"; // (YOUR OPTIONS scoped to the
 import { addCareerPauseMenu, addEditTricksMidRun, EDIT_TRICKS_QB } from "./career_pause.ts";
 import * as careerSkin from "./career_skin.ts";
 import { addDemoMenu } from "./demo_menu.ts"; // (the pause menu's DEMOS: the game's src/devtools/demo.h)
+import * as endlessWaits from "./endless_waits.ts"; // (round T3TUT4: the waits the port made endless)
 import * as frontendArt from "./frontend_art.ts"; // (the new front end's text-free versions of them)
 import * as frontendLevels from "./frontend_levels.ts"; // (the game's new front end: frontend\levels.json)
 import * as homeFrontEnd from "./home_front_end.ts"; // (round FEHOME: THUG2's front end in THPS4's skate shop)
@@ -1769,6 +1770,12 @@ async function main(): Promise<number> {
         for (const problem of nameProblems) print(`ERROR - overlay names: ${problem}`);
         print(`overlay names: ${nameProblems.length} problem(s)`);
         if (nameProblems.length > 0) return 1;
+        // (round T3TUT4) And the waits the port made endless (endless_waits.ts): a loop whose every way out was decided
+        // false - the run fails.
+        const waits = endlessWaits.endlessWaits(out);
+        for (const w of waits) print(`ERROR - endless wait: ${endlessWaits.waitText(w)}`);
+        print(`endless waits: ${waits.length}`);
+        if (waits.length > 0) return 1;
         // (round SPLATGUARD) And every `<game>_<name>` particle picture the overlay's scripts name against the converted
         // levels it was made with (particle_pictures.ts): a convert older than the pipeline lacks them - the run fails,
         // reconvert that game.

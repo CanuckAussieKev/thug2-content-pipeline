@@ -419,3 +419,39 @@ test("an engine-read global both games define is the career's, but not a composi
         ["walk_camera_parameters"],
     );
 });
+
+test("(round T3TUT4) thug2Frames: a followed host only THUG2 defines is followed - THPS3's flow steps under its run loop", () => {
+    const source = emptyDefinitions();
+    const thug2 = emptyDefinitions();
+    for (const name of ["GameFlow_Startup", "GameFlow_PlayRun"]) {
+        source.scripts.set(checksum(name), `${name}3`);
+        source.names.set(checksum(name), name);
+        source.files.set(checksum(name), "gameflow.qb");
+        thug2.scripts.set(checksum(name), `${name}2`);
+    }
+    for (const name of ["StandardGameFlow", "StandardGameFlowBody"]) thug2.scripts.set(checksum(name), name);
+    thug2.names.set(checksum("StandardGameFlowBody"), "StandardGameFlowBody");
+    thug2.bodies.set(checksum("StandardGameFlow"), [n("GameFlow_Startup"), n("StandardGameFlowBody")]);
+    thug2.bodies.set(checksum("StandardGameFlowBody"), [n("GameFlow_PlayRun")]);
+    // (THPS3 has a StandardGameFlow of its own, no StandardGameFlowBody)
+    source.scripts.set(checksum("StandardGameFlow"), "flow3");
+    source.names.set(checksum("StandardGameFlow"), "StandardGameFlow");
+    const hosts = new HostList(
+        ["StandardGameFlow", "StandardGameFlowBody"].map((name) => ({
+            name,
+            follow: "thug2" as const,
+            reason: "r",
+            engine: "e",
+        })),
+    );
+    const roots = [
+        { name: "StandardGameFlow", key: checksum("StandardGameFlow"), sites: ["game/skate/skate_module_skaters.cpp"] },
+    ];
+    const code: CareerCode = { bodies: new Map(), scripts: new Set(), globals: new Set(), names: new Map() };
+    const steps = (frames: boolean): string[] =>
+        thug2Resolved(code, source, thug2, hosts, roots, frames)
+            .filter((r) => r.host === null)
+            .map((r) => r.name);
+    assert.deepEqual(steps(false), ["GameFlow_Startup"]);
+    assert.deepEqual(steps(true), ["GameFlow_PlayRun", "GameFlow_Startup"]);
+});

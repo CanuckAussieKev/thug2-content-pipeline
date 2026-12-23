@@ -264,6 +264,21 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     const key = (r: Row): number => qb.checksum(r.name);
     const bringScripts = new Set(wanted.filter((r) => r.kind === "script").map(key));
     const bringGlobals = new Set(wanted.filter((r) => r.kind === "global").map(key));
+    // (round TWIN7) the level layer: of the source's definitions, what the game's levels reach in every other mode -
+    // their free-skate scripts (free skate, net games, the twin) and the scripts the engine starts there (the object
+    // builders, the game flow's frame), of what the source layer brings. (round T3TUT4) And what THUG2's frames the
+    // source hasn't reach (thug2Resolved's thug2Frames - THPS3's game flow steps under THUG2's StandardGameFlowBody):
+    // translated with the rest and installed in the level layer alone
+    const levelCode = emptyCode();
+    addFreeSkateCode(levelCode, input.levels ?? path.join(input.staging, "levels"), input.staging);
+    const unwanted = (r: Row): boolean => !r.alike && r.host === null;
+    const levelPlain = thug2Resolved(levelCode, source, thug2, hosts.forSource(source), engineScripts).filter(unwanted);
+    const plainKeys = new Set(levelPlain.map(key));
+    const frameRows = thug2Resolved(levelCode, source, thug2, hosts.forSource(source), engineScripts, true)
+        .filter(unwanted)
+        .filter((r) => !plainKeys.has(key(r)) && !(r.kind === "script" ? bringScripts : bringGlobals).has(key(r)));
+    const levelWanted = [...levelPlain, ...frameRows];
+    const levelOnlyGlobals = new Set(frameRows.filter((r) => r.kind === "global").map(key));
 
     const { files, sources } = readSources(input.scripts, weights, input.game);
     const names = new Map<number, string>();
@@ -285,7 +300,7 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     // (round ENGINEPARTICLES, D-155: and in a string given as a texture - core particleTextureStrings)
     const valueStrings = particleTextureStrings(input.renames);
     const values = new Map<number, QbValue>();
-    for (const g of [...bringGlobals].sort((a, b) => a - b)) {
+    for (const g of [...bringGlobals, ...levelOnlyGlobals].sort((a, b) => a - b)) {
         const v = sourceGlobals.get(g);
         if (v !== undefined)
             values.set(g, physicsStructure(g, scriptPort.renamedValue(v, valueRenames, valueStrings), source, thug2));
@@ -338,6 +353,9 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
         }
     }
 
+    // (round T3TUT4) the level layer's own scripts, translated with the career's
+    const careerRoots = new Set(bringScripts);
+    for (const r of frameRows) if (r.kind === "script") bringScripts.add(key(r));
     // the scripts: translated with THUG2 seen without them, so the translator takes the source's
     const levelOwn = new Set(code.scripts);
     for (const n of input.taken.scripts) levelOwn.add(n);
@@ -418,20 +436,53 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
         installs.push([k, to]);
     }
     const notBrought = [...bringScripts].filter((s) => !translated.has(s)).map((s) => names.get(s) ?? String(s));
+    const installed = new Map(installs);
+    const bodies = bodiesOf(new Map([...installs].map(([k, to]) => [k, out.get(to)!])));
+    // (round T3TUT4) each layer the closure of its roots over the translated scripts (the level layer's below): the
+    // career's source layer what the career's rows reach
+    const closure = (roots: Iterable<number>, globalsOut?: Set<number>): Set<number> => {
+        const reached = new Set<number>();
+        const todo = [...roots];
+        while (todo.length) {
+            const k = todo.pop()!;
+            if (!installed.has(k) || reached.has(k)) continue;
+            reached.add(k);
+            for (const m of mentions(bodies.get(k) ?? [])) {
+                if (installed.has(m)) todo.push(m);
+                else if (globalsOut !== undefined && values.has(m)) globalsOut.add(m);
+            }
+        }
+        return reached;
+    };
+    const careerScripts = closure(careerRoots);
+    const careerInstalls = installs.filter(([k]) => careerScripts.has(k));
 
     // the data the brought scripts read that only the source has
     const takenGlobals = new Set(input.taken.globals);
-    for (const k of scriptDataGlobals(
-        out.values(),
-        sourceGlobals,
-        (n) =>
-            values.has(n) ||
-            takenGlobals.has(n) ||
-            code.globals.has(n) ||
-            (thug2.globals.has(n) && !bringGlobals.has(n)) ||
-            sourceScripts.has(n),
-    ))
-        values.set(k, scriptPort.renamedValue(sourceGlobals.get(k)!, valueRenames, valueStrings));
+    // (round T3TUT4: the career's scripts' first, then the level layer's own scripts' - those are the level layer's alone)
+    const dataOf = (scripts: Iterable<Buffer>, levelOnly: boolean): void => {
+        for (const k of scriptDataGlobals(
+            scripts,
+            sourceGlobals,
+            (n) =>
+                values.has(n) ||
+                takenGlobals.has(n) ||
+                code.globals.has(n) ||
+                (thug2.globals.has(n) && !bringGlobals.has(n)) ||
+                sourceScripts.has(n),
+        )) {
+            values.set(k, scriptPort.renamedValue(sourceGlobals.get(k)!, valueRenames, valueStrings));
+            if (levelOnly) levelOnlyGlobals.add(k);
+        }
+    };
+    dataOf(
+        careerInstalls.map(([, to]) => out.get(to)!),
+        false,
+    );
+    dataOf(
+        installs.filter(([k]) => !careerScripts.has(k)).map(([, to]) => out.get(to)!),
+        true,
+    );
 
     // (a value holding a script in a structure - THPS4's Create-a-Skater part lists' disqualify_script - has no value
     // text of the core's: its file's NeverScript text, `globalText`)
@@ -451,33 +502,16 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
             throw e;
         }
     };
-    // (round TWIN7) the level layer: of the source layer, what the game's levels reach in every other mode - their
-    // free-skate scripts (free skate, net games, the twin) and the scripts the engine starts there (the object
-    // builders, the game flow's frame) - closed over the layer's own scripts, with the globals those read
-    const levelCode = emptyCode();
-    addFreeSkateCode(levelCode, input.levels ?? path.join(input.staging, "levels"), input.staging);
-    const levelRows = thug2Resolved(levelCode, source, thug2, hosts.forSource(source), engineScripts);
-    const installed = new Map(installs);
-    const levelTodo = levelRows.filter((r) => !r.alike && r.host === null).map(key);
-    const levelScripts = new Set<number>();
-    const levelGlobals = new Set<number>(
-        levelRows.filter((r) => !r.alike && r.host === null && r.kind === "global").map(key),
-    );
-    const bodies = bodiesOf(new Map([...installs].map(([k, to]) => [k, out.get(to)!])));
-    while (levelTodo.length) {
-        const k = levelTodo.pop()!;
-        if (!installed.has(k) || levelScripts.has(k)) continue;
-        levelScripts.add(k);
-        for (const m of mentions(bodies.get(k) ?? [])) {
-            if (installed.has(m)) levelTodo.push(m);
-            else if (values.has(m)) levelGlobals.add(m);
-        }
-    }
+    // (round TWIN7) the level layer closed over the layer's own scripts, with the globals those read
+    const levelGlobals = new Set<number>(levelWanted.filter((r) => r.kind === "global").map(key));
+    const levelScripts = closure(levelWanted.map(key), levelGlobals);
     const levelLayer = installs.filter(([k]) => levelScripts.has(k));
     const levelValues = [...values].filter(([k]) => levelGlobals.has(k));
     const layer = layerGlobal(id);
     const globals = globalsGlobal(id);
-    const layerNs = `${layer} = ${valueNs(new Struct(installs.map(([k, to]) => [new Name(k), new Name(to)])), names, 0)}\n`;
+    const layerNs = `${layer} = ${valueNs(new Struct(careerInstalls.map(([k, to]) => [new Name(k), new Name(to)])), names, 0)}\n`;
+    // (round T3TUT4: the level layer's own globals aren't the career's)
+    const careerValues = [...values].filter(([k]) => !levelOnlyGlobals.has(k));
     const decompiled = new Map<string, Map<number, string>>();
     const textOf = (k: number, v: QbValue): string => {
         if (!qb.holdsScript(v)) return valueNs(v, names, 1);
@@ -494,7 +528,7 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
         if (text === undefined) throw new Error(`career definitions ${id}: no ${names.get(k) ?? k} in ${file}'s text`);
         return text;
     };
-    const globalsNs = `${globals} = {\n${[...values].map(([k, v]) => `    ${qb.nameText(k, names)}=${textOf(k, v)}\n`).join("")}}\n`;
+    const globalsNs = `${globals} = {\n${careerValues.map(([k, v]) => `    ${qb.nameText(k, names)}=${textOf(k, v)}\n`).join("")}}\n`;
     const levelLayerNs =
         `${levelLayerGlobal(id)} = ${valueNs(new Struct(levelLayer.map(([k, to]) => [new Name(k), new Name(to)])), names, 0)}\n` +
         `${levelGlobalsGlobal(id)} = {\n${levelValues.map(([k, v]) => `    ${qb.nameText(k, names)}=${textOf(k, v)}\n`).join("")}}\n`;
@@ -504,12 +538,12 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
         globalsGlobal: globals,
         ns,
         rows,
-        scripts: installs.map(([k]) => names.get(k) ?? String(k)).sort(),
+        scripts: careerInstalls.map(([k]) => names.get(k) ?? String(k)).sort(),
         levelLayerGlobal: levelLayerGlobal(id),
         levelGlobalsGlobal: levelGlobalsGlobal(id),
         levelScripts: levelLayer.map(([k]) => names.get(k) ?? String(k)).sort(),
         levelGlobals: levelValues.map(([k]) => names.get(k) ?? String(k)).sort(),
-        globals: [...values.keys()].map((k) => names.get(k) ?? String(k)).sort(),
+        globals: careerValues.map(([k]) => names.get(k) ?? String(k)).sort(),
         leftOut: [...tr.leftOut].sort((a, b) => b[1] - a[1]),
         notBrought,
         ...(specialItems === undefined ? {} : { specialItems }),

@@ -132,6 +132,9 @@ export function thug2Resolved(
     thug2: Definitions,
     hosts: HostLookup,
     engine: readonly EngineRoot[] = [],
+    // (round T3TUT4) whether a followed host THUG2 defines and the source game hasn't is followed too - the level layer's
+    // (career_definitions.ts): outside a career the source's game flow runs whole
+    thug2Frames = false,
 ): Row[] {
     const text = (n: number): string =>
         source.names.get(n) ?? code.names.get(n) ?? thug2.names.get(n) ?? `#${n.toString(16).padStart(8, "0")}`;
@@ -161,6 +164,25 @@ export function thug2Resolved(
             alike = source.globals.get(n) === thug2.globals.get(n);
         }
         if (kind === null) {
+            // (round T3TUT4, thug2Frames) a host that follows THUG2's definition the source game hasn't - THUG2's
+            // StandardGameFlowBody, its run loop (THPS3's StandardGameFlow is one script) -: THUG2's runs, and the names
+            // its body calls resolve as any other followed host's. Skipped as a THUG2 name, its steps (GameFlow_StartRun,
+            // GameFlow_PlayRun, GameFlow_WaitEnd, GameFlow_End) stayed THUG2's in THPS3's levels while GameFlow_Startup
+            // was THPS3's: its start ran without the rest of its flow. (Not in a career's resolution: a THPS3 career's
+            // run is its classic host's - D-146, its run scripts at the run's start and end.)
+            if (
+                thug2Frames &&
+                !followed.has(n) &&
+                thug2.scripts.has(n) &&
+                !source.scripts.has(n) &&
+                !code.scripts.has(n) &&
+                hosts.follows?.(text(n), thug2.files.get(n)) === true
+            ) {
+                followed.add(n);
+                const from = `thug2:${text(n)}`;
+                for (const m of mentions(thug2.bodies.get(n) ?? [])) todo.push([m, from]);
+                continue;
+            }
             // (a name only the source defines, which the career's code doesn't: the translator brings it with whatever
             // calls it - its own names are the career's too)
             if (
