@@ -214,6 +214,18 @@ export const BALANCE_RAMPED_SAFE_PUSH: Readonly<Record<string, string>> = {
         "0x00579EC2 DIV); the lean's growth stored part by part 0x0050BB0F-0x0050BB7F; the shake rnd(50) / 100.0 0x0050BD97",
 };
 export const BALANCE_RAMP = "balance_ramped_safe_push";
+// (round T1BONK) Which source games' engines are known (from their code, not their converters' PHYSICS_ENGINE lists)
+// to have turned the facing along the wall and put the skater back at the hit, Skater_Min_Distance_To_Wall off it, on
+// a bonk in the air - where; made the engine difference bonk_backs_off_wall (THPS3 / THPS4 state it in their
+// converters).
+export const BONK_BACKS_OFF_WALL: Readonly<Record<string, string>> = {
+    THUG1:
+        "the air's forward collision 0x005666A0: after the velocity along the wall, the facing's y kept, zeroed, the " +
+        "facing aligned to the wall and its y put back (0x00566E04-0x00566E33), then the position the hit less the " +
+        "collision height's raise (0x00566ED0-0x00566EF0) plus the normal x Skater_Min_Distance_To_Wall " +
+        "(0x00566EF5-0x00566F21)",
+};
+export const BONK_BACKS_OFF = "bonk_backs_off_wall";
 // The career's engine flags with its game's facts above added.
 export function withEngineFacts(game: string, engine: readonly string[] = []): string[] {
     const source = game.toUpperCase();
@@ -227,6 +239,7 @@ export function withEngineFacts(game: string, engine: readonly string[] = []): s
         ...(OBJECT_EXISTS_ID_ZERO[source] !== undefined ? [OBJECT_EXISTS_ZERO] : []),
         ...(OBJECT_SOUND_RANGE_FROM_WAVE[source] !== undefined ? [OBJECT_SOUND_RANGE] : []),
         ...(BALANCE_RAMPED_SAFE_PUSH[source] !== undefined ? [BALANCE_RAMP] : []),
+        ...(BONK_BACKS_OFF_WALL[source] !== undefined ? [BONK_BACKS_OFF] : []),
     ];
     return [...engine, ...facts.filter((fact) => !engine.includes(fact))];
 }
