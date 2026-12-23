@@ -38,6 +38,7 @@ import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import { type Decompile, splitGlobals } from "./career_cas.ts";
+import { platformOption } from "./career_platform.ts";
 import {
     addLevelsCode,
     type CareerCode,
@@ -328,6 +329,7 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     for (const s of sources) renameNames(s, loads);
     const translate = (keptIn: string[]): [scriptPort.Translator, Map<number, Buffer>] => {
         const tr = new scriptPort.Translator(sources, view, () => true, [], [], names, {
+            ...platformOption(input.game), // (round PLATFORMTESTS, D-157: the source game's PC platform answers)
             keptIn,
             provided: [
                 ...view.scripts,
