@@ -33,6 +33,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { particleTextureStrings } from "thug2-level-converter-core/level_port/particle_textures.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
@@ -250,11 +251,13 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
             return [qb.checksum(a), qb.checksum(b)];
         }),
     );
+    // (round ENGINEPARTICLES, D-155: and in a string given as a texture - core particleTextureStrings)
+    const valueStrings = particleTextureStrings(input.renames);
     const values = new Map<number, QbValue>();
     for (const g of [...bringGlobals].sort((a, b) => a - b)) {
         const v = sourceGlobals.get(g);
         if (v !== undefined)
-            values.set(g, physicsStructure(g, scriptPort.renamedValue(v, valueRenames), source, thug2));
+            values.set(g, physicsStructure(g, scriptPort.renamedValue(v, valueRenames, valueStrings), source, thug2));
     }
     // (round SRCDEFS2) a special item the career's levels carry as the source game's own structure - the converter's copy
     // of a game-wide one its level names (THPS4 cnv's gun_details, specialitems.qb's) - is the source's: made of the
@@ -395,7 +398,7 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
             (thug2.globals.has(n) && !bringGlobals.has(n)) ||
             sourceScripts.has(n),
     ))
-        values.set(k, scriptPort.renamedValue(sourceGlobals.get(k)!, valueRenames));
+        values.set(k, scriptPort.renamedValue(sourceGlobals.get(k)!, valueRenames, valueStrings));
 
     // (a value holding a script in a structure - THPS4's Create-a-Skater part lists' disqualify_script - has no value
     // text of the core's: its file's NeverScript text, `globalText`)
