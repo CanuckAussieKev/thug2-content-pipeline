@@ -223,7 +223,7 @@ export function physicsStructure(name: number, value: QbValue, source: Definitio
 export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDefinitions {
     const { id, thug2, t2, hosts } = input;
     const weights = sourceWeights(input.game);
-    const source = readSource(input.scripts, weights);
+    const source = readSource(input.scripts, weights, input.game);
     const code = stagedCareerCode(input);
     // (round SRCDEFS2) the scripts the engine starts by name are roots too: the career brings the source's own
     const engine = engineRoots(input.engine ?? readEngineScripts(), hosts, code, careerPrefix(input.staging, id));
@@ -233,7 +233,7 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     const bringScripts = new Set(wanted.filter((r) => r.kind === "script").map(key));
     const bringGlobals = new Set(wanted.filter((r) => r.kind === "global").map(key));
 
-    const { files, sources } = readSources(input.scripts, weights);
+    const { files, sources } = readSources(input.scripts, weights, input.game);
     const names = new Map<number, string>();
     for (const f of files) for (const [k, v] of f.names) names.set(k, v);
     for (const [k, v] of thug2.names) if (!names.has(k)) names.set(k, v);

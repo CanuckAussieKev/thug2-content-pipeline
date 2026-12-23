@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
+import { nameTok, Tok } from "thug2-level-converter-core/level_port/script_port.ts";
 import {
     CHEAT_EFFECTS,
     CHEAT_SCRIPTS,
     careerGlobal,
     changedGlobals,
+    OPTIONS_ROW_SCRIPT,
+    optionsRowRewrite,
     rowText,
     type Sources,
     UNLOCK_GLOBALS,
@@ -74,4 +77,36 @@ test("changedGlobals / careerGlobal: the globals a change statement names, under
     };
     assert.deepEqual([...changedGlobals(src)], [qb.checksum("give_neversoft_skaters")]);
     assert.equal(careerGlobal("thps3", "give_neversoft_skaters"), "thps3_global_give_neversoft_skaters");
+});
+
+// (round T1FLAGS2) THUG1's: the six its exe asks by name with the effect in the engine; the codes typed in the pause menu
+test("THUG1's cheats: its engine effects, its codes typed in the pause menu and back there (T1FLAGS2)", () => {
+    assert.deepEqual(Object.keys(CHEAT_EFFECTS.THUG1!).sort(), [
+        "CHEAT_ALWAYS_SPECIAL",
+        "CHEAT_MOON",
+        "CHEAT_PERFECT_MANUAL",
+        "CHEAT_PERFECT_RAIL",
+        "CHEAT_PERFECT_SKITCH",
+        "CHEAT_STATS_13",
+    ]);
+    // (THUG1's script-made cheats - its model, board, specials - aren't the engine's: THPS3's CHEAT_KID effect would be
+    // drawn twice)
+    assert.equal(CHEAT_EFFECTS.THUG1!.CHEAT_KID, undefined);
+    // (round T1FLAGS3: typed in THUG1's own pause Options - its Cheats row's statement rewritten to the row script, which
+    // adds the codes' row; back to that Options screen; no pause menu row of the port's)
+    assert.doesNotMatch(CHEAT_SCRIPTS, /ported_career_cheat_codes_item|pause_codes/);
+    assert.match(CHEAT_SCRIPTS, /script ported_career_options_cheats_row \{\n {4}make_theme_menu_item <\.\.\.>/);
+    assert.match(CHEAT_SCRIPTS, /options_codes \{\n {12}create_options_menu/);
+    assert.match(CHEAT_SCRIPTS, /min_length=<min_length>/);
+});
+
+test("THUG1's Options: its Cheats row's statement calls the row script, any other row stays (T1FLAGS3)", () => {
+    const tok = (s: string): Tok => nameTok(qb.checksum(s), 0);
+    const eq = new Tok(0x07, Buffer.alloc(0), 0);
+    const rewrite = optionsRowRewrite().get(qb.checksum("make_theme_menu_item"))!;
+    const cheats = [tok("make_theme_menu_item"), tok("id"), eq, tok("menu_real_cheats")];
+    assert.equal(rewrite(cheats)![0]!.name(), qb.checksum(OPTIONS_ROW_SCRIPT));
+    assert.equal(rewrite(cheats)!.length, cheats.length);
+    const other = [tok("make_theme_menu_item"), tok("id"), eq, tok("menu_sound_options")];
+    assert.equal(rewrite(other)![0]!.name(), qb.checksum("make_theme_menu_item"));
 });

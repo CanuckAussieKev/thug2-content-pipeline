@@ -44,6 +44,7 @@ import { Name, type QbValue, Struct } from "thug2-level-converter-core/level_por
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import { exitWith, isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { installPath } from "../install_path.ts";
+import { ownCheatsOf, ownGlobalFlags, sharedFlags } from "./career_flags.ts";
 
 // A game's definitions as the audit compares them: a script by its shape, a global by its value's text - and the bodies
 // and values themselves (the closure follows them).
@@ -218,9 +219,17 @@ function scriptsAsText(v: QbValue): QbValue {
 // A global's value as the comparison sees it (two games' definitions are alike when these are equal).
 export const globalShape = (v: QbValue): string => qb.toNs(scriptsAsText(v), new Map());
 
-export function addFile(into: Definitions, data: Uint8Array, label: string, weights: boolean): void {
+// (`own`: what the career does to the file's scripts before it runs them - readSource's flags)
+export function addFile(
+    into: Definitions,
+    data: Uint8Array,
+    label: string,
+    weights: boolean,
+    own?: (s: scriptPort.Source) => void,
+): void {
     try {
         const s = new scriptPort.Source(data, label, weights);
+        own?.(s);
         for (const [k, v] of s.scripts) {
             if (into.scripts.has(k)) continue;
             into.scripts.set(k, scriptPort.scriptShape(v));
@@ -256,11 +265,20 @@ export function sourceWeights(game: string): boolean {
 
 // A source game's scripts folder (its game-wide .qb files; the converters stage them so - flat, as the game had them),
 // read in the game's own format (`weights`: sourceWeights).
-export function readSource(folder: string, weights: boolean): Definitions {
+// (round T1FLAGS2) Its scripts as the career runs them: their global flags the career's own (career_flags.ts
+// ownGlobalFlags - as every layer translates them; `game`, the career's source game: its cheats' too where the career
+// owns them). A script that reads or writes a flag is then never alike THUG2's of the same shape - THUG2's would ask
+// THUG2's table, the career's flags are its own (THUG1's toggle_cheat, make_cheats_menu_item: THUG2's ran, and set
+// THUG2's cheat flags under a THUG1 career).
+export function readSource(folder: string, weights: boolean, game?: string): Definitions {
     const out = emptyDefinitions();
+    const shared = sharedFlags();
+    const cheats = ownCheatsOf(folder, weights, game);
     for (const f of fs.readdirSync(folder).sort()) {
         if (!f.toLowerCase().endsWith(".qb")) continue;
-        addFile(out, fs.readFileSync(path.join(folder, f)), f, weights);
+        addFile(out, fs.readFileSync(path.join(folder, f)), f, weights, (s) => {
+            ownGlobalFlags(s, shared, s.names, cheats);
+        });
     }
     return out;
 }
@@ -515,7 +533,7 @@ export function addLevelsCode(
 // The career `id`'s code in a game's files (`root`: the game's folder its .qb are read from - gameRoot;
 // `game`: the game - the converters' .json).
 export function readCareer(root: string, id: string, game: string = root): { code: CareerCode; levels: string[] } {
-    const overlay = path.join(root, "thug2-decomp-data");
+    const overlay = overlayFolder(game, root);
     const staging = path.join(game, "thug2-decomp-" + id);
     const code = emptyCode();
     const levelsQb = fs.readFileSync(path.join(overlay, "scripts", "game", "levels.qb"));
@@ -816,7 +834,7 @@ export function auditCareer(
     game: string = root,
 ): CareerReport {
     const { code, levels } = readCareer(root, id, game);
-    const source = readSource(folder, sourceWeights(careerGame(game, id)));
+    const source = readSource(folder, sourceWeights(careerGame(game, id)), careerGame(game, id));
     const engine = engineRoots(
         readEngineScripts(),
         hosts,
@@ -853,9 +871,19 @@ export function gameRoot(game: string): string {
     return game;
 }
 
+// (round T1FLAGS2) The data overlay's folder: the game's own - unpacking leaves every .qb where it is (unpack_game.ts) -,
+// else its thug2-decomp-backup's (an older unpacking moved the overlay's .qb there). Read from the backup alone, an
+// unpacked workspace had no careers: the audit checked none and passed.
+export function overlayFolder(game: string, root: string = gameRoot(game)): string {
+    const own = fs.existsSync(path.join(game, "thug2-decomp-data", "scripts", "game", "levels.qb"));
+    return path.join(own ? game : root, "thug2-decomp-data");
+}
+
 // The careers a game's converters made (thug2-decomp-<id>\careers) and the overlay holds.
 export function convertedCareers(game: string): string[] {
-    const root = gameRoot(game);
+    const root = fs.existsSync(path.join(game, "thug2-decomp-data", "scripts", "game", "levels.qb"))
+        ? game
+        : gameRoot(game);
     if (!fs.existsSync(path.join(root, "thug2-decomp-data", "scripts", "game", "levels.qb"))) return [];
     // (the .json in the game itself: unpacking moves only the .qb)
     return fs

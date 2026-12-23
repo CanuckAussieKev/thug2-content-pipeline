@@ -37,7 +37,7 @@ import {
     stateAnims,
     trickAnims,
 } from "./career_anims.ts";
-import { ownGlobalFlags, sharedFlags } from "./career_flags.ts";
+import { ownCheatsOf, ownGlobalFlags, sharedFlags } from "./career_flags.ts";
 import { globalShape, SKATER_FILES_OFF_BOARD, sourceWeights } from "./career_resolution.ts";
 import { type CareerSounds, loaderName, loaderNs, PERM_ENTRY, renameBuilt } from "./career_sounds.ts";
 import {
@@ -641,7 +641,13 @@ function parsed(data: Uint8Array, name: string, weights = false): qb.QbFile | un
 // The source game's scripts folder's .qb files, sorted (later files win, as the game loads them all), in the game's
 // script format (`weights`: career_resolution sourceWeights - a trick set's THPS3 / THPS4 have none; round T1SHOPAI:
 // THUG1's source layer read its files so lost every file with a random in it).
-export function readSources(folder: string, weights = false): { files: qb.QbFile[]; sources: scriptPort.Source[] } {
+// (round T1FLAGS2) `game`: the career's source game - a game whose cheats the career owns (career_flags.ts
+// careerOwnsCheats) has its CHEAT_* flags the career's too.
+export function readSources(
+    folder: string,
+    weights = false,
+    game?: string,
+): { files: qb.QbFile[]; sources: scriptPort.Source[] } {
     const names = fs
         .readdirSync(folder)
         .filter((n) => n.toLowerCase().endsWith(".qb"))
@@ -649,6 +655,7 @@ export function readSources(folder: string, weights = false): { files: qb.QbFile
     const files: qb.QbFile[] = [];
     const sources: scriptPort.Source[] = [];
     const shared = sharedFlags();
+    const cheats = ownCheatsOf(folder, weights, game);
     for (const n of names) {
         const data = fs.readFileSync(path.join(folder, n));
         const file = parsed(data, n, weights);
@@ -656,7 +663,7 @@ export function readSources(folder: string, weights = false): { files: qb.QbFile
         files.push(file);
         const source = new scriptPort.Source(data, n, weights);
         // (round CAREERFLAGS: its global flags the career's own - career_flags.ts)
-        ownGlobalFlags(source, shared, file.names);
+        ownGlobalFlags(source, shared, file.names, cheats);
         sources.push(source);
     }
     return { files, sources };
@@ -1028,7 +1035,11 @@ export function buildTrickSet(
 ): TrickSet {
     unread.length = 0;
     // (round T1SKATER: the scripts in their game's format - THUG1's randoms carry weights; THPS3 / THPS4's none)
-    const { files, sources } = readSources(folder, soundGame === undefined ? false : sourceWeights(soundGame));
+    const { files, sources } = readSources(
+        folder,
+        soundGame === undefined ? false : sourceWeights(soundGame),
+        soundGame,
+    );
     const levelOwn = levelOwnScripts(files, levelScripts); // (round PUSHPED2)
     const globals = new Map<number, QbValue>();
     const scripts = new Set<number>();
