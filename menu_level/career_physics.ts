@@ -115,6 +115,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "lip_start_rides_object",
     "object_exists_reads_id_zero",
     "object_sound_range_from_wave",
+    "balance_ramped_safe_push",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -204,6 +205,15 @@ export const OBJECT_SOUND_RANGE_FROM_WAVE: Readonly<Record<string, string>> = {
         "in the voice by 0x00437100 (read by the positional update 0x004369D0)",
 };
 export const OBJECT_SOUND_RANGE = "object_sound_range_from_wave";
+// (round T1BRAKE) Which source games' balance (a manual's, a grind's...) let a push against the lean ramp in during
+// BalanceSafeButtonPeriod - elapsed / period as a float, THUG2's integer division giving no push at all - with their
+// own order of the balance's sums - where; made the engine difference balance_ramped_safe_push.
+export const BALANCE_RAMPED_SAFE_PUSH: Readonly<Record<string, string>> = {
+    THUG1:
+        "the balance's frame 0x0050B9C0: the ramp (float)elapsed / (float)period at 0x0050BC10-0x0050BC30 (THUG2's " +
+        "0x00579EC2 DIV); the lean's growth stored part by part 0x0050BB0F-0x0050BB7F; the shake rnd(50) / 100.0 0x0050BD97",
+};
+export const BALANCE_RAMP = "balance_ramped_safe_push";
 // The career's engine flags with its game's facts above added.
 export function withEngineFacts(game: string, engine: readonly string[] = []): string[] {
     const source = game.toUpperCase();
@@ -216,6 +226,7 @@ export function withEngineFacts(game: string, engine: readonly string[] = []): s
         ...(LIP_START_RIDES_OBJECT[source] !== undefined ? [LIP_START_CARRIED] : []),
         ...(OBJECT_EXISTS_ID_ZERO[source] !== undefined ? [OBJECT_EXISTS_ZERO] : []),
         ...(OBJECT_SOUND_RANGE_FROM_WAVE[source] !== undefined ? [OBJECT_SOUND_RANGE] : []),
+        ...(BALANCE_RAMPED_SAFE_PUSH[source] !== undefined ? [BALANCE_RAMP] : []),
     ];
     return [...engine, ...facts.filter((fact) => !engine.includes(fact))];
 }
