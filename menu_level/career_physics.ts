@@ -161,6 +161,8 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "camera_blend_rounds_frame",
     "walk_camera_settles_closer",
     "walk_camera_swing_rounded",
+    "rail_jump_triggers_once",
+    "wait_anim_time_divides",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -537,6 +539,19 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
             "the walk camera 0x004615D0: the facings' dot and lock_angle's cosine stored (0x00461703-0x0046174E), the " +
             "flat speed stored before and after its root (0x004617A3-0x004617D6), the lerp 0x004610A0 in floats, the " +
             "stick's turn 0x0042F6D0 with its cosine stored",
+    },
+    rail_jump_triggers_once: {
+        THUG1:
+            "a jump off a rail runs its TriggerScript once: the rail 0x0056CE20 pushes 2 (TRIGGER_JUMP_OFF) to " +
+            "0x00567140 at 0x0056CFD9, the lip 0x0056B010 pushes 9 (TRIGGER_LIP_JUMP) at 0x0056B20A",
+        THPS3: "the rail 0x004A4A60 pushes 2 to 0x004A5FF0 at 0x004A4C0F, the lip 0x004A5B70 pushes 9 at 0x004A5BCC",
+        THPS4: "the rail 0x004C4030 pushes 2 to 0x004C60A0 at 0x004C4878, the lip 0x004C56E0 pushes 9 at 0x004C590F",
+    },
+    wait_anim_time_divides: {
+        THUG1:
+            "the animation's member functions 0x004329E0: WaitAnim frames / 60.0 (0x0062EEA8), ms / 1000.0 " +
+            "(0x0066A460), a percentage's range x n / 100.0 (0x0062EA00), stored as a float (0x00432D10-0x00432D64); " +
+            "0x922E7D14's frames / 60.0 (0x00432F57-0x00432F61)",
     },
 };
 // (round T3DIFFS1) Engine differences a converter's PHYSICS_ENGINE names that its game's code was read NOT to have
