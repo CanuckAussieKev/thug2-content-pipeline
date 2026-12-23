@@ -19,6 +19,7 @@
 import * as fs from "node:fs";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
+import { platformConstant } from "./career_platform.ts";
 
 export type MenuAction =
     | "levels" // the career's levels (the list itself)
@@ -121,7 +122,8 @@ export const CONDITIONS: Readonly<Record<string, boolean>> = {
     insplitscreengame: false,
     isdemo: false,
     istrue_demo_build: false,
-    isxbox: false,
+    // (round PLATFORMTESTS, D-157: THPS4 PC's own answer - its IsXBOX is true, thps4_platform.ts; was false)
+    isxbox: platformConstant("THPS4", "IsXBOX") === true,
 };
 
 // --- tokens as values ------------------------------------------------------------------------------------------------
