@@ -404,6 +404,30 @@ test("the blood commands: THUG2's blood by THUG2's blood setting, the arguments 
     assert.ok(blood.ns.includes("script thps3_layer_blood_off {\n    BloodParticlesOff\n}"));
 });
 
+test("the blood commands: the source's own definitions where it has them, still by THUG2's blood setting (round SOURCEBLOOD, D-156)", () => {
+    const blood = layerBlood(
+        "thps4_layer",
+        new Map([
+            ["BloodOn", "thps4_set_BloodOn"],
+            ["BloodOff", "thps4_set_BloodOff"],
+        ]),
+    );
+    assert.ok(
+        blood.ns.includes(
+            "script thps4_layer_blood_on {\n    if ! GetGlobalFlag flag=BLOOD_OFF {\n        thps4_set_BloodOn <...>\n",
+        ),
+    );
+    assert.ok(blood.ns.includes("script thps4_layer_blood_off {\n    thps4_set_BloodOff <...>\n}"));
+    assert.equal(
+        blood.rewrites.get(checksum("BloodOn"))!([scriptPort.nameTok(checksum("BloodOn"), 0)])[0]!.name(),
+        checksum("thps4_layer_blood_on"),
+    );
+    // (one only: the other stays THUG2's stand-in)
+    const half = layerBlood("x_layer", new Map([["BloodOn", "x_set_BloodOn"]]));
+    assert.ok(half.ns.includes("x_set_BloodOn <...>"));
+    assert.ok(half.ns.includes("script x_layer_blood_off {\n    BloodParticlesOff\n}"));
+});
+
 test("the source globals only the brought scripts name come with the set, closed over their names (round T4SKIN: THPS4's grind aliases)", () => {
     // script Trick_5050_FS / grind ExtraTricks=Extra_5050_FS GrindBail=FiftyFiftyFall / endscript - as name tokens
     const name = (t: string): Buffer => {

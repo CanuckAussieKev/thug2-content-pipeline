@@ -430,14 +430,27 @@ export const CAREER_ENGINE_COMMANDS: readonly string[] = [
 // (the splat THUG2's own bails call with the same size / freq / rnd_radius) when THUG2's blood is on; BloodOff is
 // THUG2's blood off (BloodParticlesOff). Each call is rewritten to a layer script of the career's (`<id>_layer_blood_on`
 // / `_off`, NeverScript appended to the layer's) - THPS3's scripts call BloodOn without testing the flag.
+// (round SOURCEBLOOD, port decision D-156) The wrapper stays - blood follows THUG2's blood setting - but where the source
+// game defines a script of the command's name it calls that, the source's own (`own`: the command -> the career's name
+// of the source's definition, brought by buildTrickSet): THPS4's and THUG1's BloodOn (bails.qb: TextureSplat with the
+// game's own blood_01) and their BloodOff (skutils.qb: an empty script). THUG2's stand-in only where the source has
+// none - THPS3, whose BloodOn / BloodOff are its engine's skater members.
 export const BLOOD_COMMANDS: Readonly<Record<string, string>> = { BloodOn: "blood_on", BloodOff: "blood_off" };
-export function layerBlood(prefix: string): {
+const BLOOD_STAND_INS: Readonly<Record<string, string>> = { BloodOn: "BloodOn <...>", BloodOff: "BloodParticlesOff" };
+export function layerBlood(
+    prefix: string,
+    own: ReadonlyMap<string, string> = new Map(),
+): {
     rewrites: Map<number, (toks: scriptPort.Tok[]) => scriptPort.Tok[]>;
     scripts: string[];
     ns: string;
 } {
     const rewrites = new Map<number, (toks: scriptPort.Tok[]) => scriptPort.Tok[]>();
     const scripts: string[] = [];
+    const call = (command: string): string => {
+        const source = own.get(command);
+        return source === undefined ? BLOOD_STAND_INS[command]! : `${source} <...>`;
+    };
     for (const [command, suffix] of Object.entries(BLOOD_COMMANDS)) {
         const script = `${prefix}_${suffix}`;
         scripts.push(script);
@@ -445,8 +458,8 @@ export function layerBlood(prefix: string): {
         rewrites.set(qb.checksum(command), (toks) => [scriptPort.nameTok(to, toks[0]!.i), ...toks.slice(1)]);
     }
     const ns =
-        `script ${prefix}_blood_on {\n    if ! GetGlobalFlag flag=BLOOD_OFF {\n        BloodOn <...>\n    }\n}\n` +
-        `script ${prefix}_blood_off {\n    BloodParticlesOff\n}\n`;
+        `script ${prefix}_blood_on {\n    if ! GetGlobalFlag flag=BLOOD_OFF {\n        ${call("BloodOn")}\n    }\n}\n` +
+        `script ${prefix}_blood_off {\n    ${call("BloodOff")}\n}\n`;
     return { rewrites, scripts, ns };
 }
 // (round LUGE) The source game's reset is the layer's SkaterInit as it is: the career's rides are its game's own
@@ -1233,6 +1246,22 @@ export function buildTrickSet(
     // (round T4SEL: and the scripts the special items those scripts make run - specialItemScripts)
     const itemScripts = specialItemScripts(new Map(files.flatMap((f) => [...f.scripts])), globals, roots);
     for (const s of itemScripts) roots.add(s);
+    // (round SOURCEBLOOD, D-156: the blood commands the source game defines a script of - layerBlood calls the source's
+    // own, brought as <id>_set_<name> like the layer's: every call of the name is rewritten to the layer's wrapper, so
+    // the definition is the career's under that name only; a skater-layer one THUG2 has a script of is installed over it
+    // above, as the layer's are)
+    const bloodOwn = new Map<string, string>();
+    for (const command of Object.keys(BLOOD_COMMANDS)) {
+        const k = qb.checksum(command);
+        if (!scripts.has(k)) continue;
+        roots.add(k);
+        if (!defined.has(k)) {
+            const name = `${id}_set_${command}`;
+            names.set(qb.checksum(name), name);
+            defined.set(k, qb.checksum(name));
+        }
+        bloodOwn.set(command, names.get(defined.get(k)!)!);
+    }
     const kills = killScripts(files);
     for (const s of careerOnlyScripts(roots, (x) => t2.scripts.has(x) || defined.has(x), kills, levelOwn, scripts)) {
         const name = `${id}_set_${nameText(s, names)}`;
@@ -1277,8 +1306,10 @@ export function buildTrickSet(
     const rewrites = new Map(
         written === undefined ? [] : (messages?.commands ?? []).map((c) => [qb.checksum(c), written.rewrite] as const),
     );
-    // (round BATCH13: the blood commands - THUG2's blood, by THUG2's setting: layerBlood)
-    const blood = layerBlood(`${id}_layer`);
+    // (round BATCH13: the blood commands - by THUG2's setting: layerBlood; round SOURCEBLOOD: the source's own where it
+    // defines them)
+    const blood = layerBlood(`${id}_layer`, bloodOwn);
+    const bloodBrought = new Set([...bloodOwn.keys()].map(qb.checksum));
     // (round T3PARTICLES: the skater particles its game's engine made - layerEngineParticles)
     const engineParticles =
         career?.engineParticles === undefined
@@ -1319,13 +1350,15 @@ export function buildTrickSet(
                 // (round T1SKATER: and the blood commands' names - the layer rewrites every call of them to its blood
                 // scripts; THUG1's skutils.qb has a `script BloodOff {}` of its own, which brought under its name was a
                 // second global BloodOff beside the one THPS4's levels define, taken away at their unload)
+                // (round SOURCEBLOOD: but those the source defines - brought under the set's names, bloodOwn - though
+                // its levels define one too: THPS4's levels' BloodOff, theirs under its own name)
                 provided: [
                     ...view.scripts,
                     ...levelOwn,
                     ...careerCommands,
                     ...messageScripts,
                     ...blood.rewrites.keys(),
-                ],
+                ].filter((k) => !bloodBrought.has(k)),
                 auditPart: "career tricks",
                 rewrites,
                 // (round REACH-T4NODES2, D-151: its particle systems' textures by its own names - its levels load them so)
