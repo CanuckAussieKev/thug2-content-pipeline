@@ -33,6 +33,8 @@ test("a move is the game's when its physics.qb has the move's own tuning, or its
     assert.equal(had("skitch"), true);
     assert.equal(had("acid_drop"), false);
     assert.equal(had("wallplant"), false);
+    assert.equal(had("vert_wallplant"), false);
+    assert.equal(had("sticker_slap"), false);
     assert.equal(had("walking"), false);
     assert.equal(had("focus"), false);
     // (round CAREERTRICKS) no list-made classes: the closed trick namespace decides those moves
@@ -57,6 +59,8 @@ test("a move is the game's when its physics.qb has the move's own tuning, or its
         [
             "acid_drop",
             "wallplant",
+            "vert_wallplant",
+            "sticker_slap",
             "wallpush",
             "natas_spin",
             "point_rail",
@@ -72,7 +76,9 @@ test("a move is the game's when its physics.qb has the move's own tuning, or its
             "thug2_physics",
         ],
     );
-    assert.equal(rules.find((r) => r.rule === "wallplant")!.text, "STICKER SLAP");
+    assert.equal(rules.find((r) => r.rule === "wallplant")!.text, "WALLPLANTS");
+    // (round T1DIFFS2) the vert wallplant and the sticker slap are classes of their own
+    assert.equal(rules.find((r) => r.rule === "sticker_slap")!.text, "STICKER SLAPS");
     assert.match(rulesNs(rules), /^rules=\[\{rule=acid_drop text="ACID DROPS"\} /);
     assert.equal(rulesNs(careerRules(undefined, { hud: false, physics: false })), "");
 });

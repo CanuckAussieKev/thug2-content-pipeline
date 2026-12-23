@@ -107,12 +107,30 @@ export const MOVES: readonly MoveClass[] = [
         starts: ["ex:Skitched", "ex:SkitchLeft", "ex:SkitchRight", "script:Skitch", "engine:try_start_skitch"],
     },
     {
+        // (round T1DIFFS2) the air wallplant only: THUG1 had it (Physics_Wallplant_Duration) but neither the vert one
+        // nor the sticker slap - THUG.exe has no vert plant step and no TaggingControl
         move: "wallplant",
-        rule: "STICKER SLAP",
-        title: "wallplant (air and vert: the sticker slap)",
+        rule: "WALLPLANTS",
+        title: "wallplant (from the air, and walking)",
         refusal: "engine",
-        physics: ["Physics_Wallplant_Duration", "Physics_vert_wallplant_distance"],
-        starts: ["ex:Wallplant", "ex:Vert_Wallplant", "engine:wall_plant", "engine:vert_wallplant"],
+        physics: ["Physics_Wallplant_Duration"],
+        starts: ["ex:Wallplant", "engine:wall_plant"],
+    },
+    {
+        move: "vert_wallplant",
+        rule: "VERT WALLPLANTS",
+        title: "vert wallplant (planted from vert air, with its sticker)",
+        refusal: "engine",
+        physics: ["Physics_vert_wallplant_distance"],
+        starts: ["ex:Vert_Wallplant", "engine:vert_wallplant"],
+    },
+    {
+        move: "sticker_slap",
+        rule: "STICKER SLAPS",
+        title: "sticker slap (the sticker a wallplant leaves)",
+        refusal: "engine",
+        physics: ["sticker_feeler_length"],
+        starts: ["engine:wall_plant's slap_sticker"],
     },
     {
         move: "wallpush",
