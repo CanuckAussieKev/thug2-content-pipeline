@@ -239,6 +239,8 @@ test("withEngineFacts: what a career's game's engine did added, once", () => {
         "camera_blend_rounds_frame",
         "walk_camera_settles_closer",
         "walk_camera_swing_rounded",
+        "rail_jump_triggers_once",
+        "wait_anim_time_divides",
     ]);
     // (round T1BAIL) THPS4 states wait_whole_ms in its converter: not added twice
     assert.equal(withEngineFacts("thps4", [WAIT_WHOLE]).filter((f) => f === WAIT_WHOLE).length, 1);
