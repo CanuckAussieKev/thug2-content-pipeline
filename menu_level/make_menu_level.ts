@@ -96,6 +96,7 @@ import { countNegations } from "./negation_audit.ts"; // (no script calls a name
 import * as netLevels from "./net_levels.ts"; // (the online level table: net_levels.txt)
 import * as netValues from "./net_values.ts"; // (the script values only the overlay has: net_values.txt)
 import * as overlayNames from "./overlay_names.ts"; // (the level files' names against the start files')
+import * as particlePictures from "./particle_pictures.ts"; // (round SPLATGUARD: the scripts' particle pictures against the converts)
 import { addPhotoMenu } from "./photo_menu.ts"; // (the pause menu's PHOTO MODE: the game's src/devtools/photo_mode.h)
 import * as portedCareerHud from "./ported_career_hud.ts";
 import * as portedCareers from "./ported_careers.ts"; // (the ported careers: <staging>/careers/*.json)
@@ -1690,6 +1691,18 @@ async function main(): Promise<number> {
         for (const problem of nameProblems) print(`ERROR - overlay names: ${problem}`);
         print(`overlay names: ${nameProblems.length} problem(s)`);
         if (nameProblems.length > 0) return 1;
+        // (round SPLATGUARD) And every `<game>_<name>` particle picture the overlay's scripts name against the converted
+        // levels it was made with (particle_pictures.ts): a convert older than the pipeline lacks them - the run fails,
+        // reconvert that game.
+        const missingPictures = particlePictures.missingParticlePictures(
+            out,
+            particlePictures.portedLevelFolders(ported?.levels),
+        );
+        if (missingPictures.length > 0) {
+            print(`ERROR - ${particlePictures.missingPicturesText(missingPictures)}`);
+            return 1;
+        }
+        print("particle pictures: every one the overlay's scripts name is there");
         // And the proximity nodes whose scripts switch each other off without end (proxim_cycles.ts - round
         // SCHCRASH): every converted level of the game and the overlay's - a cycle is a stack overflow as the level
         // loads; the run fails.
