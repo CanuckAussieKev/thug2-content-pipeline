@@ -121,6 +121,15 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "wait_frame_sync",
     "turn_angle_sums_xyz",
     "bash_kept_at_reset",
+    "wallplant_press_tested_last",
+    "wallplant_while_tricking",
+    "no_late_wallplant",
+    "wallride_right_after_wallplant",
+    "turn_round_keeps_flip",
+    "no_shoulder_spin_delay",
+    "spin_buttons_independent",
+    "vert_target_feeler_from_point",
+    "balance_same_type_only",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -324,6 +333,42 @@ export const ENGINE_FACTS_FROM_CODE: Readonly<Record<string, Readonly<Record<str
         THUG1:
             "the air's forward collision 0x005666A0 tries the wallplant and wall ride (0x00566CB6 / 0x00566CC5) and the " +
             "side collision 0x005693C0 the wall ride (0x005695BE) with no trick or bail test",
+    },
+    // (round T1DIFFS2)
+    wallplant_press_tested_last: {
+        THUG1:
+            "the wallplant 0x005657B0: the Wallplant_Trick press tested after the speed, the approach and the wall " +
+            "above - its trigger check 0x004526F0(trick, 1, -1) at 0x00565B60-0x00565B65: unused presses only, marked used",
+    },
+    wallplant_while_tricking: {
+        THUG1: "the air's forward collision 0x005666A0 calls the wallplant 0x005657B0 at 0x00566CB6 with no trick or bail test",
+    },
+    no_late_wallplant: {
+        THUG1:
+            "the wallplant 0x005657B0 returns false on no press (0x00565B76): no late window, back-off or re-align; " +
+            "the air step 0x0056BAD0 has no countdown",
+    },
+    wallride_right_after_wallplant: {
+        THUG1: "the wall ride's start 0x00565F40 waits Wall_Ride_Delay after the last ride's start (+0x360) only",
+    },
+    turn_round_keeps_flip: {
+        THUG1: "turned round rolling backwards 0x0055EE80: the facing and right rows of both matrices negated, no call",
+    },
+    no_shoulder_spin_delay: {
+        THUG1: "the spin 0x0055F050: +0xA0 / +0x100 held (the other up) spin at once - no time test",
+        THPS4: "the spin 0x004B80E0: +0x810 / +0x858 held (the other up) spin at once (0x004B8253 / 0x004B830B)",
+        THPS3: "the spin 0x0049C4C0: +0x8540 / +0x8578 held spin at once (0x0049C5D0 / 0x0049C64B)",
+    },
+    spin_buttons_independent: {
+        THPS3:
+            "the spin 0x0049C4C0: taps +0x8550 / +0x8588 queue their half turn with no test of the other button " +
+            "(0x0049C4F6-0x0049C535); held, each sets the speed - both held, the second's (0x0049C64B) wins",
+    },
+    vert_target_feeler_from_point: {
+        THUG1: "the vert target search 0x0055DF90: the feeler from the point itself (0x0055E1AE-0x0055E1CE) to 4000 below",
+    },
+    balance_same_type_only: {
+        THUG1: "DoBalanceTrick in 0x0055C370: carried on only when Type equals +0x18 (0x0055C73B); no IsATap",
     },
 };
 // The career's engine flags with its game's facts above added.

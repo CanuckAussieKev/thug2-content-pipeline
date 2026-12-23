@@ -176,8 +176,16 @@ test("withEngineFacts: what a career's game's engine did added, once", () => {
         RUN_START_RESEED,
         SPARKS_END,
         OBJECT_SOUND_RANGE,
+        "no_shoulder_spin_delay",
+        "spin_buttons_independent",
     ]);
-    assert.deepEqual(withEngineFacts("THPS3", [RUN_START_RESEED]), [RUN_START_RESEED, SPARKS_END, OBJECT_SOUND_RANGE]);
+    assert.deepEqual(withEngineFacts("THPS3", [RUN_START_RESEED]), [
+        RUN_START_RESEED,
+        SPARKS_END,
+        OBJECT_SOUND_RANGE,
+        "no_shoulder_spin_delay",
+        "spin_buttons_independent",
+    ]);
     assert.deepEqual(withEngineFacts("thps4", ["no_robot_rail", SPARKS_END]), [
         "no_robot_rail",
         SPARKS_END,
@@ -188,6 +196,7 @@ test("withEngineFacts: what a career's game's engine did added, once", () => {
         OBJECT_EXISTS_ZERO,
         OBJECT_SOUND_RANGE,
         "wait_frame_sync",
+        "no_shoulder_spin_delay",
     ]);
     assert.deepEqual(withEngineFacts("thug1"), [
         SPARKS_END,
@@ -209,6 +218,14 @@ test("withEngineFacts: what a career's game's engine did added, once", () => {
         "frame_end_feeler_plumb",
         "anim_wait_keeps_other_waits",
         "wallride_while_tricking",
+        "wallplant_press_tested_last",
+        "wallplant_while_tricking",
+        "no_late_wallplant",
+        "wallride_right_after_wallplant",
+        "turn_round_keeps_flip",
+        "no_shoulder_spin_delay",
+        "vert_target_feeler_from_point",
+        "balance_same_type_only",
     ]);
     // (round T1BAIL) THPS4 states wait_whole_ms in its converter: not added twice
     assert.equal(withEngineFacts("thps4", [WAIT_WHOLE]).filter((f) => f === WAIT_WHOLE).length, 1);
