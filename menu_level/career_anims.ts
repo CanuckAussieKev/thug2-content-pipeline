@@ -32,6 +32,7 @@ import { decodeLatin1 } from "thug2-level-converter-core/lib/text.ts";
 import * as thps3Peds from "thug2-thps3-level-converter/thps3_levels/thps3_peds.ts";
 import { Thps4Animals } from "thug2-thps4-level-converter/thps4_levels/thps4_animals.ts";
 import * as thps4ParticleTextures from "thug2-thps4-level-converter/thps4_levels/thps4_particle_textures.ts";
+import * as thug1ParticleTextures from "thug2-thug1-level-converter/thug1_levels/thug1_particle_textures.ts";
 import type { Clip, Retarget } from "../retarget/retarget.ts";
 import * as thps3Skater from "../retarget/thps3_skater.ts";
 import * as thug1Skater from "../retarget/thug1_skater.ts";
@@ -343,6 +344,10 @@ export const SKATER_RIGS: Readonly<
         install: "thug1",
         animSet: thug1Skater.ANIM_SET,
         rig: thug1Skater.rig,
+        // (round OWNPARTICLES, D-153) skater_particlesys.qb's systems draw THUG1's own pictures (its blood's
+        // particle_test02, dt_barf02, dt_ironblast01, dt_generic_particle01; skutils.qb's dt_nj_flame02) - loaded by
+        // THUG1's levels as thug1_<name> (thug2-thug1-level-converter thug1_particle_textures.ts)
+        particleTextureRenames: thug1ParticleTextures.ownTextureRenames,
         memberScripts: { SparksOn: "sparks_on", SparksOff: "sparks_off" },
     },
 };
