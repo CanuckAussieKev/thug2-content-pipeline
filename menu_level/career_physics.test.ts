@@ -7,6 +7,8 @@ import {
     BALANCE_RAMP,
     BONK_BACKS_OFF,
     careerPhysics,
+    ENGINE_DIFFERENCES,
+    ENGINE_FACTS,
     GOAL_TIMERS_OWN,
     GOALS_LATE,
     LANDING_GAPS,
@@ -185,8 +187,14 @@ test("withEngineFacts: what a career's game's engine did added, once", () => {
         LIP_START_CARRIED,
         OBJECT_EXISTS_ZERO,
         OBJECT_SOUND_RANGE,
+        ...Object.keys(ENGINE_FACTS),
     ]);
     assert.deepEqual(withEngineFacts("thug1"), [OBJECT_EXISTS_ZERO, BALANCE_RAMP, BONK_BACKS_OFF, STATS_BAIL_RESET]);
+});
+
+// (round T4DIFFS1) every fact names an engine difference
+test("ENGINE_FACTS: engine differences only", () => {
+    for (const flag of Object.keys(ENGINE_FACTS)) assert.ok(ENGINE_DIFFERENCES.includes(flag), flag);
 });
 
 test("careerPhysics: a global's expression as the game's loader evaluates it (round T1PHYS)", () => {

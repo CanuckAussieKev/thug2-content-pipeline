@@ -117,6 +117,16 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "object_sound_range_from_wave",
     "balance_ramped_safe_push",
     "stats_bail_reset_ungated",
+    "skitch_keeps_to_ground",
+    "wallride_object_change_skate_off",
+    "landing_step_up_no_ride_timer",
+    "vert_wall_follow_while_riding",
+    "recover_during_spine",
+    "anim_wait_unclamped",
+    "wall_bounce_corner_feeler_one_lift",
+    "grind_start_no_coin_toss",
+    "lip_start_no_gap_scan",
+    "balance_frame_scale_last",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -236,6 +246,46 @@ export const STATS_BAIL_RESET_UNGATED: Readonly<Record<string, string>> = {
         "stats_message_bail run by name, then the goals and the air / jump counts reset",
 };
 export const STATS_BAIL_RESET = "stats_bail_reset_ungated";
+// (round T4DIFFS1) THPS4's skater differences from THUG2's found by the THPS4 audits (t4audit #1, #5-#7, t4audit2 #11,
+// #13-#16, #18) - per engine difference, the games whose executables had it and where; each made that engine difference.
+export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+    skitch_keeps_to_ground: {
+        THPS4:
+            "the ground step 0x004C0594-0x004C05BB runs the ground check 0x004BBD40 skitching once settled (+0x2868 " +
+            "clear): Physics_Ground_Snap_Up_SKITCHING / _Down_Skitching (0x004BBDD5, 0x004BC35B), the skitched object's " +
+            "collision left out of the feeler (0x004BBE4C -> 0x0041D7AB)",
+    },
+    wallride_object_change_skate_off: {
+        THPS4: "the wall ride step 0x004C2670 pushes 4 (SKATE_OFF) then 5 (SKATE_ONTO) when the object under it changes (0x004C32EC, 0x004C3304)",
+    },
+    landing_step_up_no_ride_timer: {
+        THPS4: "the air step 0x004C0B70 lands after a step-up (0x004BDDF0) when vel.y <= 10 and normal.y >= 0.1 - no ride timer",
+    },
+    vert_wall_follow_while_riding: {
+        THPS4: "the air step 0x004C0B70 follows the vert wall on +0x340C / +0x3404 alone - no riding test",
+    },
+    recover_during_spine: {
+        THPS4: "the recover 0x004B8870 leaves early (0x004B8895-0x004B88C7) only while riding, rising or on a spine transfer",
+    },
+    anim_wait_unclamped: {
+        THPS4: "the skater's WaitAnim member (0x004CF1E0, case 0x74CF5C94) has no limit at the animation's end",
+    },
+    wall_bounce_corner_feeler_one_lift: {
+        THPS4: "the wall bounce 0x004BD370 starts its corner feeler one lift up (0x004BD82B-0x004BD88E)",
+    },
+    grind_start_no_coin_toss: {
+        THPS4: "the grind start 0x004C6750 goes forwards when 0 <= direction . velocity - no draw",
+    },
+    lip_start_no_gap_scan: {
+        THPS4: "the lip start in 0x004C6750 goes from the matrix to trigger 7 and LipTrick - no gap scan",
+    },
+    balance_frame_scale_last: {
+        THPS4:
+            "the balance 0x0049CBF0 rounds each term to a float, then scales it by the frame unrounded (0x004B3F10): the " +
+            "cheese rate, the lean's two parts (0x0049CCEE-0x0049CD3D), the push (0x0049CE07, 0x0049CE77)",
+    },
+};
+
 // The career's engine flags with its game's facts above added.
 export function withEngineFacts(game: string, engine: readonly string[] = []): string[] {
     const source = game.toUpperCase();
@@ -251,6 +301,9 @@ export function withEngineFacts(game: string, engine: readonly string[] = []): s
         ...(BALANCE_RAMPED_SAFE_PUSH[source] !== undefined ? [BALANCE_RAMP] : []),
         ...(BONK_BACKS_OFF_WALL[source] !== undefined ? [BONK_BACKS_OFF] : []),
         ...(STATS_BAIL_RESET_UNGATED[source] !== undefined ? [STATS_BAIL_RESET] : []),
+        ...Object.entries(ENGINE_FACTS)
+            .filter(([, games]) => games[source] !== undefined)
+            .map(([flag]) => flag),
     ];
     return [...engine, ...facts.filter((fact) => !engine.includes(fact))];
 }
