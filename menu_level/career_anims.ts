@@ -338,6 +338,8 @@ export const SKATER_RIGS: Readonly<
         particleTextureRenames: thps4ParticleTextures.ownTextureRenames,
     },
     // (round T1ANIMS) THUG1's skater on its own skeleton, THPS5_human, with its own clips (retarget/thug1_skater.ts)
+    // (round T1BAIL: THUG.exe's skater member switch 0x005173C0: SparksOff runs the script sparks_off - 0x00517748 -,
+    // SparksOn sparks_on - 0x00517B2E; its engine's own sparks-on 0x00516290 runs sparks_on too)
     THUG1: {
         install: "thug1",
         animSet: thug1Skater.ANIM_SET,
@@ -346,6 +348,7 @@ export const SKATER_RIGS: Readonly<
         // particle_test02, dt_barf02, dt_ironblast01, dt_generic_particle01; skutils.qb's dt_nj_flame02) - loaded by
         // THUG1's levels as thug1_<name> (thug2-thug1-level-converter thug1_particle_textures.ts)
         particleTextureRenames: thug1ParticleTextures.ownTextureRenames,
+        memberScripts: { SparksOn: "sparks_on", SparksOff: "sparks_off" },
     },
 };
 

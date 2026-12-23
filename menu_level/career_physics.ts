@@ -116,6 +116,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "object_exists_reads_id_zero",
     "object_sound_range_from_wave",
     "balance_ramped_safe_push",
+    "stats_bail_reset_ungated",
     "wait_frames_in_sixtieths",
     "wait_frame_sync",
     "turn_angle_sums_xyz",
@@ -238,6 +239,15 @@ export const BONK_BACKS_OFF_WALL: Readonly<Record<string, string>> = {
         "(0x00566EF5-0x00566F21)",
 };
 export const BONK_BACKS_OFF = "bonk_backs_off_wall";
+// (round T1BAIL) Which source games' stat tracker ran its bail reset (stats_message_bail, the goals not stood on
+// cleared) for every skater in every mode - THUG2's only when the tracker is operative (a career, a custom skater...) -
+// where; made the engine difference stats_bail_reset_ungated.
+export const STATS_BAIL_RESET_UNGATED: Readonly<Record<string, string>> = {
+    THUG1:
+        "the stat tracker's bail reset 0x0044FC80 (THUG2's 0x0051CA00 without its 0x0051C950 test): " +
+        "stats_message_bail run by name, then the goals and the air / jump counts reset",
+};
+export const STATS_BAIL_RESET = "stats_bail_reset_ungated";
 // (round T1BAIL) Which source games' engines are known (from their code - THPS4 states it in its converter) to have
 // counted a script's timed wait down in whole ms, each Update taking its frame time truncated - where; made the engine
 // difference wait_whole_ms.
@@ -330,6 +340,7 @@ export function withEngineFacts(game: string, engine: readonly string[] = []): s
         ...(OBJECT_SOUND_RANGE_FROM_WAVE[source] !== undefined ? [OBJECT_SOUND_RANGE] : []),
         ...(BALANCE_RAMPED_SAFE_PUSH[source] !== undefined ? [BALANCE_RAMP] : []),
         ...(BONK_BACKS_OFF_WALL[source] !== undefined ? [BONK_BACKS_OFF] : []),
+        ...(STATS_BAIL_RESET_UNGATED[source] !== undefined ? [STATS_BAIL_RESET] : []),
         ...(WAIT_WHOLE_MS[source] !== undefined ? [WAIT_WHOLE] : []),
         ...(WAIT_FRAMES_IN_SIXTIETHS[source] !== undefined ? [WAIT_FRAMES_SIXTIETHS] : []),
         ...Object.entries(ENGINE_FACTS_FROM_CODE)

@@ -11,6 +11,7 @@ import {
     loadScript,
     renameAnims,
     renameScriptAnims,
+    SKATER_RIGS,
     stateAnims,
     trickAnims,
 } from "./career_anims.ts";
@@ -183,4 +184,11 @@ test("stateAnims: the clips of THUG2's skater states a career's scripts send the
         ],
     );
     assert.deepEqual([...found.states], [checksum("FlailingFall")]);
+});
+
+// (round T1BAIL) THUG1's and THPS4's engines ran their own scripts for the skater's SparksOn / SparksOff members
+test("SKATER_RIGS: the scripts THUG1's and THPS4's sparks members ran", () => {
+    for (const game of ["THUG1", "THPS4"])
+        assert.deepEqual(SKATER_RIGS[game]?.memberScripts, { SparksOn: "sparks_on", SparksOff: "sparks_off" });
+    assert.equal(SKATER_RIGS.THPS3?.memberScripts, undefined);
 });
