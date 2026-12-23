@@ -89,6 +89,7 @@ import { contentsChangedKeyboard, partyModKeyboard, partyModScripts, qwertyKeybo
 import * as levelMap from "./level_map.ts"; // (maps of the levels with no place, in place of the globe)
 import * as levelSelect from "./level_select.ts"; // (the level select's sections, stars and signs)
 import { countOf, replaceFirst } from "./level_select.ts";
+import * as levelTrickClips from "./level_trick_clips.ts"; // (round T3TUT3: the ported levels' tricks' source clips)
 import * as loadingArtGames from "./loading_art_games.ts"; // (the ported levels' own loading pictures)
 import * as loadingSelect from "./loading_select.ts"; // (every level's loading screen = its level select picture)
 import { mainMenuScripts, PrxScripts } from "./main_menu.ts"; // (the standard main menu's scripts, made from the game's)
@@ -1069,6 +1070,21 @@ async function main(): Promise<number> {
             print(line);
         // (round CAREERANIMS) the careers' tricks' own animations, retargeted onto THUG2's skater (career_anims.ts)
         for (const line of portedCareers.writeCareerAnims(careers, out)) print(line);
+        // (round T3TUT3) the ported levels' brought tricks' clips - their game's skater clips retargeted onto THUG2's
+        // skater, loaded by the levels' load_level_anims (level_trick_clips.ts); the load scripts go into Levels.qb
+        let levelClipScripts = "";
+        if (ported) {
+            const made = levelTrickClips.buildLevelClips(
+                ported.levels,
+                loadingArtGames.findInstalls(loadingArtOverrides),
+                game,
+            );
+            for (const built of made.built) {
+                print(`ported levels' tricks: ${levelTrickClips.writeLevelClips(built, out)} animation files`);
+                levelClipScripts += built.script;
+            }
+            for (const line of made.report) print(line);
+        }
         // (round CAREERCAS) the careers' own Create-a-Skater: their game's parts, pros and options (career_cas.ts)
         for (const line of portedCareers.addCas(
             careers,
@@ -1262,6 +1278,7 @@ async function main(): Promise<number> {
             text = ported ? portedLevels.addToLevels(text, ported) : text;
             text = sourceNames.addSourceNames(text, renamed); // (round SHOPNAME; before the home front end copies it)
             text = portedCareers.addToLevels(text, careers);
+            if (levelClipScripts) text = levelTrickClips.withScripts(text, levelClipScripts); // (round T3TUT3)
             if (home) text = homeFrontEnd.addHomeFrontEnd(text).text;
             return loadingArt ? loadingArtGames.applyLoadingScreens(text, loadingArt.art) : text;
         };
