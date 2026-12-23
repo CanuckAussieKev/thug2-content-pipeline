@@ -28,6 +28,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { scopedGlobalName } from "thug2-level-converter-core/level_port/script_port.ts";
 import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
@@ -55,6 +56,18 @@ export const CHEAT_EFFECTS: Readonly<Record<string, Readonly<Record<string, stri
             "0x004A7930: the skater drawn 0.3 times its size - adjust_physics_component.cpp, model_component_init.cpp",
         CHEAT_FIRST_PERSON:
             "0x004A7CF0: the camera at the skater's head (up 72, forward 24) - skater_camera_update.cpp",
+    },
+    // (round T1FLAGS2) THUG1.exe asks each by its name's checksum (0x00519F10); its other cheats are its scripts' (the
+    // skater's model, the board, the specials - its layers read their flags: career_flags.ts owns them)
+    THUG1: {
+        CHEAT_ALWAYS_SPECIAL: "0x005780D0: the special meter full each frame - skater_score.cpp",
+        CHEAT_PERFECT_RAIL:
+            "0x0056B010 / 0x0056CE20: a grind's and a lip's balance held (lean and its speed 0) - core_rail.cpp, core_states.cpp",
+        CHEAT_PERFECT_SKITCH: "0x0056DF80: a skitch's balance held - core_ground.cpp perfect_cheat",
+        CHEAT_PERFECT_MANUAL: "0x0056DF80: a manual's balance held - core_ground.cpp perfect_cheat",
+        CHEAT_MOON:
+            "0x0055E670 / 0x00465200: gravity times Moon_gravity, walking's half - core_physics_moves.cpp, walk_physics.cpp",
+        CHEAT_STATS_13: "0x00516680: every stat 15 - rider.cpp",
     },
 };
 
@@ -140,12 +153,13 @@ export interface Sources {
     aliases: Map<number, number>; // a global whose value is another's name (CHEAT_SNOWBOARD = CHEAT_ON_1)
     globals: Map<number, qb.QbValue>;
 }
-export function readSources(folder: string): Sources {
+// (`weights`: the game's script format - THUG1's randoms carry weights: career_resolution sourceWeights)
+export function readSources(folder: string, weights = false): Sources {
     const s: Sources = { files: new Map(), names: new Map(), ints: new Map(), aliases: new Map(), globals: new Map() };
     for (const n of fs.readdirSync(folder).filter((f) => f.toLowerCase().endsWith(".qb"))) {
         let file: qb.QbFile;
         try {
-            file = new qb.QbFile(fs.readFileSync(path.join(folder, n)), n);
+            file = new qb.QbFile(fs.readFileSync(path.join(folder, n)), n, weights);
         } catch {
             continue;
         }
@@ -194,35 +208,80 @@ export interface Translation {
     // (round GLOBALSFX3) the name a sound is played by: its game's own under the name of its own where THUG2 loads a
     // sound of the name at start-up (career_sounds.ts)
     soundName: (sound: number) => string;
+    // (round T1FLAGS2) a game whose flags the career keeps by name (THUG1): a flag command's flag name, its same bit's
+    // other names with it for a write (career_flags.ts startFlags' rule); undefined: by the constant's bit (THPS3)
+    flagNames?: (name: number, write: boolean) => string[];
+    // the scripts left to their name: the career's source layer installs the source's own over it (one the translation
+    // here doesn't take - THUG1's unlock_all_chapters writes CHAPTER_STATUS)
+    byName?: ReadonlySet<number>;
 }
 
-// The scripts a set of roots runs, closed over the calls of scripts the file defines.
-function reach(file: qb.QbFile, roots: readonly number[]): number[] {
+// The scripts a set of roots runs, closed over the calls of scripts the files define (`def`: the file defining a script
+// - THPS3's cheats.qb alone; THUG1's every file: its cheats call cutscenemenu.qb's and chapter_info.qb's).
+type Def = (script: number) => qb.QbFile | undefined;
+const oneFile =
+    (file: qb.QbFile): Def =>
+    (s) =>
+        file.scripts.has(s) ? file : undefined;
+function reach(def: Def, roots: readonly number[], byName: ReadonlySet<number> = new Set()): number[] {
     const out: number[] = [];
     const todo = [...roots];
     while (todo.length) {
         const s = todo.pop()!;
-        if (out.includes(s) || !file.scripts.has(s)) continue;
+        const file = def(s);
+        if (out.includes(s) || file === undefined) continue;
         out.push(s);
+        if (byName.has(s)) continue;
         for (const line of file.scripts.get(s)!) {
             // (a spawned script is the panel's - panelScript)
             if (line[0]?.[0] === 0x16 && u32(line[0][1]) === qb.checksum("spawnscript")) continue;
             for (let i = 0; i < line.length; i++)
-                if (line[i]![0] === 0x16 && file.scripts.has(u32(line[i]![1]))) todo.push(u32(line[i]![1]));
+                if (line[i]![0] === 0x16 && def(u32(line[i]![1])) !== undefined) todo.push(u32(line[i]![1]));
         }
     }
     return out;
 }
 
+// (round T1FLAGS2) A loop setting each flag a list names - THUG1's unlock_all_cutscenes: `GetArraySize <list>`,
+// `<index> = 0`, `while { SetGlobalFlag flag=(((<list>)[<index>]).flag)  <index> = (<index> + 1) } repeat <array_size>` -
+// as the flags it sets, in the list's order (the list is the source's data: its entries' `flag`). The statements it
+// takes, and the flags; undefined: not such a loop.
+function flagListLoop(
+    lines: readonly (readonly Tok[])[],
+    at: number,
+    src: Sources,
+): { taken: number; flags: number[] } | undefined {
+    const name = (t: Tok | undefined, s: string): boolean => t?.[0] === 0x16 && u32(t[1]) === qb.checksum(s);
+    const [size, zero, open, set, step, close] = lines.slice(at, at + 6);
+    if (!size || !zero || !open || !set || !step || !close) return undefined;
+    if (!name(size[0], "GetArraySize") || size[1]?.[0] !== 0x16 || size.length !== 2) return undefined;
+    const list = u32(size[1][1]);
+    if (zero[0]?.[0] !== 0x2d || !name(zero[1], "index") || open[0]?.[0] !== 0x20 || open.length !== 1)
+        return undefined;
+    if (!name(set[0], "SetGlobalFlag") || !set.some((t) => t[0] === 0x16 && u32(t[1]) === list)) return undefined;
+    if (step[0]?.[0] !== 0x2d || !name(step[1], "index") || close[0]?.[0] !== 0x21) return undefined;
+    const value = src.globals.get(list);
+    if (!Array.isArray(value)) return undefined;
+    const flags: number[] = [];
+    for (const v of value) {
+        const f = v instanceof qb.Struct ? v.get("flag") : undefined;
+        if (!(f instanceof qb.Name)) return undefined;
+        flags.push(f.value);
+    }
+    return { taken: 6, flags };
+}
+
 // One translated script (NeverScript lines) - or the panel's.
 function translateScript(
-    file: qb.QbFile,
+    def: Def,
     script: number,
     src: Sources,
     tr: Translation,
     unported: string[],
     panels: Set<number>,
 ): string {
+    const file = def(script)!;
+    const defined = (v: number): boolean => def(v) !== undefined;
     const nameOf = (v: number): string => src.names.get(v) ?? `#"${v.toString(16).padStart(8, "0")}"`;
     const constant = (a: Arg | undefined, what: string): number => {
         if (a?.int !== undefined) return a.int;
@@ -230,7 +289,8 @@ function translateScript(
         if (v === undefined) throw new Error(`${nameOf(script)}: ${what} isn't a constant of the scripts`);
         return v;
     };
-    const own = (v: number): string => (file.scripts.has(v) ? `${tr.prefix}${nameOf(v)}` : nameOf(v));
+    const own = (v: number): string =>
+        defined(v) && !(tr.byName?.has(v) ?? false) ? `${tr.prefix}${nameOf(v)}` : nameOf(v);
     const lines: string[] = [];
     let depth = 1;
     const pad = (): string => "    ".repeat(depth);
@@ -242,6 +302,14 @@ function translateScript(
         const args = argsOf(toks, 1);
         const flagCmd =
             FLAG_COMMANDS.get(n) ?? [...FLAG_COMMANDS].find(([k]) => k.toLowerCase() === n.toLowerCase())?.[1];
+        if (flagCmd !== undefined && tr.flagNames !== undefined) {
+            const flag = argOf(args, "flag")?.name;
+            if (flag === undefined) throw new Error(`${nameOf(script)}: ${n} of no flag name`);
+            return tr
+                .flagNames(flag, !/^get/i.test(n))
+                .map((f) => `${flagCmd} flag=${f}`)
+                .join(`\n${pad()}`);
+        }
         if (flagCmd !== undefined) return `${flagCmd} flag=${tr.flagName(constant(argOf(args, "flag"), "flag"))}`;
         switch (n.toLowerCase()) {
             case "careerstartlevel":
@@ -275,7 +343,7 @@ function translateScript(
             }
             case "spawnscript": {
                 const target = args[0]?.name;
-                if (target === undefined || !file.scripts.has(target))
+                if (target === undefined || !defined(target))
                     throw new Error(`${nameOf(script)}: spawnscript of no script`);
                 panels.add(target);
                 return `SpawnScript ${tr.prefix}${nameOf(target)}`;
@@ -287,11 +355,20 @@ function translateScript(
         // opens: THPS3's refresh of it, open behind the cheat keyboard, has nothing to refresh here)
         if (MOVIES.has(n.toLowerCase()))
             return `printf ${q(`THPS3's ${n}: the movies screen reads its flags as it opens`)}`;
-        if (file.scripts.has(c) && args.length === 0) return own(c);
+        if (defined(c) && args.length === 0) return own(c);
         throw new Error(`${nameOf(script)}: the statement ${n} isn't one the cheats' translation knows`);
     };
-    for (const line of file.scripts.get(script) ?? []) {
+    const body = file.scripts.get(script) ?? [];
+    for (let k = 0; k < body.length; k++) {
+        const line = body[k]!;
         const t = line[0]![0];
+        const loop = tr.flagNames === undefined ? undefined : flagListLoop(body, k, src);
+        if (loop !== undefined) {
+            for (const f of loop.flags)
+                for (const own of tr.flagNames!(f, true)) lines.push(`${pad()}PortedCareer_SetFlag flag=${own}`);
+            k += loop.taken - 1;
+            continue;
+        }
         if (t === 0x25) {
             let i = 1;
             let not = false;
@@ -370,7 +447,9 @@ export function careerCheats(
     folder: string,
     globalFlags: readonly { bit: number; flag: string }[],
     renamed: ReadonlyMap<number, string> = new Map(), // (round GLOBALSFX3) CareerSounds.renamed
+    install?: string, // (round T1FLAGS2) the source game's install (THUG1's codes are in its Data\pre\mainmenu.pre)
 ): CareerCheats | undefined {
+    if (game.toUpperCase() === "THUG1") return thug1Cheats(id, folder, install);
     if (game.toUpperCase() !== "THPS3" || !fs.existsSync(folder)) return undefined;
     const cheatsFile = findCaseless(folder, CHEATS_QB);
     if (cheatsFile === null) return undefined;
@@ -424,7 +503,7 @@ export function careerCheats(
     }
     const panels = new Set<number>();
     let ns = "";
-    for (const s of reach(file, roots)) ns += translateScript(file, s, src, tr, unported, panels);
+    for (const s of reach(oneFile(file), roots)) ns += translateScript(oneFile(file), s, src, tr, unported, panels);
     for (const p of panels) ns += panelScript(file, p, src, tr);
     // (every global the source's scripts change, the career's own: declared with the source's value, as its file gave
     // it - for the scripts here and the Create-a-Skater name check's reads, career_cas_thps3_neversoft.ts)
@@ -457,6 +536,194 @@ export function careerCheats(
             (unported.length ? `; not in the port: ${unported.join("; ")}` : ""),
     );
     return { entry, ns, report, unported };
+}
+
+// (round T1FLAGS2) THUG1's cheats (the game's own scripts and THUG1.exe - facts of their data):
+//   - the codes: its main menu's Options "Cheat Codes" (mainmenu.pre's mainmenu_scripts.qb create_setup_options_menu:
+//     create_onscreen_keyboard keyboard_title= max_length= min_length=, done -> skateshop.qb check_cheat_from_keyboard ->
+//     TryCheatString) - THUG1.exe 0x00528B40: THPS3's two numbers, looked up in Cheat_Array_Xbox (the PC game's table, in
+//     mainmenu.pre - no file the converter stages: read from the install); a code under 6 characters plays
+//     cheat_playsound_bad (`shortest`, `short_bad`). The port: the row is the career's pause menu's CHEAT CODES
+//     (`pause_codes` - its career has no menu of its own; THUG1's main menu is THUG2's front end), the keyboard THUG2's
+//     on-screen one with THUG1's title and lengths;
+//   - the cheat scripts (cheats.qb's and those they call in the game's other files), translated statement by statement
+//     as THPS3's, the flags by their names (the career's flags are THUG1's names - career_flags.ts): a write sets its
+//     bit's every name (global_flags.qb's numbers); a loop over a list's flags (cutscenemenu.qb unlock_all_cutscenes) the
+//     flags it sets; a script the translation doesn't take (chapter_info.qb unlock_all_chapters - CHAPTER_STATUS) called
+//     by its name - the career's source layer installs THUG1's own over it;
+//   - the pause menu's Cheats: THUG1's own (gamemenu.qb create_real_cheats_menu, reached through its Options - the
+//     career's source layer), its flags the career's (career_flags.ts: CHEAT_KID is CHEAT_ON_8 there too) - no menu of
+//     the port's here;
+//   - the cheats' names (cheats.qb CHEAT_SUPER_BLOOD = CHEAT_ON_1...): the engine reads the career's flag for the ones
+//     whose effect is the engine's (CHEAT_EFFECTS.THUG1), off for THUG2's other cheats.
+const THUG1_CODES_PRE = ["Data", "pre", "mainmenu.pre"];
+const THUG1_CODES_QB = /(^|[\\/])mainmenu_scripts\.qb$/i;
+const THUG1_CODE_ARRAY = "Cheat_Array_Xbox";
+const THUG1_KEYBOARD_DONE = "check_cheat_from_keyboard";
+const THUG1_SHORTEST = 6; // (THUG1.exe 0x00528B40: `cmp eax, 6`)
+const GLOBAL_FLAGS_QB = "global_flags.qb";
+
+function thug1Cheats(id: string, folder: string, install: string | undefined): CareerCheats | undefined {
+    if (!fs.existsSync(folder) || findCaseless(folder, CHEATS_QB) === null) return undefined;
+    const pre = install === undefined ? null : findCaseless(install, ...THUG1_CODES_PRE);
+    if (pre === null) return undefined;
+    const src = readSources(folder, true);
+    let menuFile: qb.QbFile | undefined;
+    for (const [n, data] of prx.entries(pre)) if (THUG1_CODES_QB.test(n)) menuFile = new qb.QbFile(data, n, true);
+    if (menuFile === undefined) throw new Error(`${pre}: no mainmenu_scripts.qb`);
+    for (const [k, v] of menuFile.names) if (!src.names.has(k)) src.names.set(k, v);
+    const codes = menuFile.globals.find(([k]) => k.value === qb.checksum(THUG1_CODE_ARRAY))?.[1];
+    if (!Array.isArray(codes)) throw new Error(`${pre}: no ${THUG1_CODE_ARRAY}`);
+    const nameOf = (v: number): string => src.names.get(v) ?? `#"${v.toString(16).padStart(8, "0")}"`;
+    const report: string[] = [];
+    const unported: string[] = [];
+    const prefix = `${id}_cheat_`;
+    // the flags' numbers (global_flags.qb) - a write sets each name of its bit
+    const flagsFile = src.files.get(GLOBAL_FLAGS_QB);
+    const numberOf = new Map<number, number>();
+    const ofNumber = new Map<number, number[]>();
+    for (const [k, v] of flagsFile?.globals ?? []) {
+        if (typeof v !== "number") continue;
+        numberOf.set(k.value, v);
+        ofNumber.set(v, [...(ofNumber.get(v) ?? []), k.value]);
+    }
+    // (a sound: the source's own LoadSound path - THUG1's menu loads Shared\Menu\CheatGood / CheatBad, the same files
+    // THUG2 ships at the same paths)
+    const soundPaths = new Map<number, string>();
+    for (const f of [...src.files.values(), menuFile])
+        for (const statements of f.scripts.values())
+            for (const line of statements)
+                for (let i = 0; i + 1 < line.length; i++)
+                    if (
+                        line[i]![0] === 0x16 &&
+                        u32(line[i]![1]) === qb.checksum("LoadSound") &&
+                        line[i + 1]![0] === 0x1b
+                    ) {
+                        const p = str(line[i + 1]![1]);
+                        soundPaths.set(qb.checksum(p.split(/[\\/]/).pop()!), p);
+                    }
+    const def: Def = (script) => {
+        for (const f of src.files.values()) if (f.scripts.has(script)) return f;
+        return undefined;
+    };
+    const changed = changedGlobals(src);
+    const used = new Set<number>(); // (the changed globals the cheat scripts write: declared)
+    const base: Translation = {
+        prefix,
+        global: (name) => {
+            if (!changed.has(name)) return nameOf(name);
+            used.add(name);
+            return careerGlobal(id, nameOf(name));
+        },
+        flagName: (bit) => String(bit),
+        soundPath: (sound) => soundPaths.get(sound),
+        soundName: (sound) => nameOf(sound),
+        flagNames: (name, write) => {
+            const own = src.aliases.get(name) ?? name;
+            const n = numberOf.get(own);
+            const all = write && n !== undefined ? (ofNumber.get(n) ?? [own]) : [own];
+            return [own, ...all.filter((o) => o !== own)].map(nameOf);
+        },
+    };
+    const rows: string[] = [];
+    const roots: number[] = [qb.checksum(SOUND_GOOD), qb.checksum(SOUND_BAD)];
+    for (const v of codes) {
+        if (!(v instanceof qb.Struct)) continue;
+        const c1 = v.get("c1");
+        const c2 = v.get("c2");
+        const s = v.get("CheatScript");
+        if (typeof c1 !== "number" || typeof c2 !== "number" || !(s instanceof qb.Name)) continue;
+        rows.push(`{c1=${c1} c2=${c2} CheatScript=${prefix}${nameOf(s.value)}}`);
+        roots.push(s.value);
+    }
+    // (the scripts the translation doesn't take: left to their names - found by translating each; then again without
+    // following them)
+    const byName = new Set<number>();
+    for (let pass = 0; pass < 8; pass++) {
+        const before = byName.size;
+        for (const sc of reach(def, roots, byName)) {
+            if (byName.has(sc)) continue;
+            try {
+                translateScript(def, sc, src, { ...base, byName }, [], new Set());
+            } catch {
+                byName.add(sc);
+            }
+        }
+        if (byName.size === before) break;
+    }
+    for (const r of roots) if (byName.has(r)) throw new Error(`${id}: the cheat script ${nameOf(r)} isn't translated`);
+    const tr: Translation = { ...base, byName };
+    const panels = new Set<number>();
+    let ns = "";
+    for (const sc of reach(def, roots, byName))
+        if (!byName.has(sc)) ns += translateScript(def, sc, src, tr, unported, panels);
+    if (panels.size) throw new Error(`${id}: a cheat script spawns a panel - THUG1's have none`);
+    const declared: string[] = [];
+    for (const g of [...used].sort((a, b) => a - b)) {
+        const v = src.globals.get(g);
+        if (typeof v === "number") declared.push(`${careerGlobal(id, nameOf(g))} = ${v}\n`);
+    }
+    ns = declared.join("") + ns;
+    const keyboard = thug1Keyboard(menuFile);
+    const ported = CHEAT_EFFECTS.THUG1!;
+    const flags = [...src.aliases]
+        .filter(([k]) => /^CHEAT_/i.test(nameOf(k)) && /^CHEAT_ON_\d+$/i.test(nameOf(src.aliases.get(k)!)))
+        .map(([k, v]) => `{name=${nameOf(k)} flag=${nameOf(v)}${ported[nameOf(k)] !== undefined ? " ported" : ""}}`);
+    const entry =
+        ` cheats={codes=[${rows.join(" ")}] good=${prefix}${SOUND_GOOD} bad=${prefix}${SOUND_BAD} shortest=${THUG1_SHORTEST} short_bad pause_codes` +
+        ` keyboard={title=${q(keyboard.title)} max_length=${keyboard.max} min_length=${keyboard.min}}` +
+        ` flags=[${flags.join(" ")}]}`;
+    report.push(
+        `career ${id}: its cheats - ${rows.length} codes (${THUG1_CODE_ARRAY}, ${path.basename(pre)}), ${flags.length} cheat names (${Object.keys(ported).length} with the engine's effect: ${Object.keys(ported).join(", ")})` +
+            (byName.size
+                ? `; run by their names (the career's source layer's): ${[...byName].map(nameOf).join(", ")}`
+                : "") +
+            (unported.length ? `; not in the port: ${unported.join("; ")}` : ""),
+    );
+    return { entry, ns, report, unported };
+}
+
+// THUG1's code keyboard: the menu row whose keyboard is done with check_cheat_from_keyboard - its keyboard_title,
+// max_length, min_length.
+function thug1Keyboard(file: qb.QbFile): { title: string; max: number; min: number } {
+    // (the row's structure spans lines: the script's tokens as one run, the keyboard's structure the one holding the
+    // done script - from its opening brace to its closing one)
+    for (const statements of file.scripts.values()) {
+        const all = statements.flat();
+        const done = all.findIndex((t) => t[0] === 0x16 && u32(t[1]) === qb.checksum(THUG1_KEYBOARD_DONE));
+        if (done < 0) continue;
+        let open = done;
+        for (let depth = 0; open > 0; open--) {
+            const t = all[open]![0];
+            if (t === 0x04) depth++;
+            else if (t === 0x03 && depth-- === 0) break;
+        }
+        let close = done;
+        for (let depth = 0; close < all.length; close++) {
+            const t = all[close]![0];
+            if (t === 0x03) depth++;
+            else if (t === 0x04 && depth-- === 0) break;
+        }
+        const line = all.slice(open, close + 1);
+        {
+            const after = (key: string): Tok | undefined => {
+                const i = line.findIndex(
+                    (t, j) => t[0] === 0x16 && u32(t[1]) === qb.checksum(key) && line[j + 1]?.[0] === 0x07,
+                );
+                return i < 0 ? undefined : line[i + 2];
+            };
+            const title = after("keyboard_title");
+            const max = after("max_length");
+            const min = after("min_length");
+            if (title === undefined) continue;
+            return {
+                title: str(title[1]),
+                max: max === undefined ? 0 : max[1].readInt32LE(0),
+                min: min === undefined ? 0 : min[1].readInt32LE(0),
+            };
+        }
+    }
+    throw new Error(`mainmenu_scripts.qb: the cheat keyboard (${THUG1_KEYBOARD_DONE}) not found`);
 }
 
 // A row's text: its name as the source's texts gave it - the On text up to its colon ("Snowboard: On" - "Snowboard"),
@@ -560,25 +827,58 @@ export const CHEAT_SCRIPTS = `script ported_career_cheat_code_entry {
         return
     }
     keyboard = ((ported_careers [<index>]).cheats.keyboard)
+    min_length = 0
+    if StructureContains structure=<keyboard> min_length {
+        min_length = (<keyboard>.min_length)
+    }
     if ObjectExists id=current_menu_anchor {
         DestroyScreenElement id=current_menu_anchor
     }
     wait 1 frame
     if StructureContains structure=<keyboard> password {
-        create_onscreen_keyboard {text="" keyboard_title=(<keyboard>.title) min_length=0 max_length=(<keyboard>.max_length) password keyboard_done_script=ported_career_cheat_code_done keyboard_cancel_script=ported_career_cheat_code_back allow_cancel}
+        create_onscreen_keyboard {text="" keyboard_title=(<keyboard>.title) min_length=<min_length> max_length=(<keyboard>.max_length) password keyboard_done_script=ported_career_cheat_code_done keyboard_cancel_script=ported_career_cheat_code_back allow_cancel}
     } else {
-        create_onscreen_keyboard {text="" keyboard_title=(<keyboard>.title) min_length=0 max_length=(<keyboard>.max_length) keyboard_done_script=ported_career_cheat_code_done keyboard_cancel_script=ported_career_cheat_code_back allow_cancel}
+        create_onscreen_keyboard {text="" keyboard_title=(<keyboard>.title) min_length=<min_length> max_length=(<keyboard>.max_length) keyboard_done_script=ported_career_cheat_code_done keyboard_cancel_script=ported_career_cheat_code_back allow_cancel}
     }
 }
 script ported_career_cheat_code_back {
     destroy_onscreen_keyboard
-    ported_career_menu_reopen
+    ported_career_cheat_code_return
 }
 script ported_career_cheat_code_done {
     GetTextElementString id=keyboard_current_string
     destroy_onscreen_keyboard
     PortedCareer_TryCheatString string=<string>
+    ported_career_cheat_code_return
+}
+// (round T1FLAGS2) back where the code was typed: the career's menu, or - a career whose codes are typed in its pause
+// menu (cheats.pause_codes: THUG1's) - the pause menu
+script ported_career_cheat_code_return {
+    ported_career_active_index
+    if GotParam index {
+        if StructureContains structure=((ported_careers [<index>]).cheats) pause_codes {
+            create_pause_menu
+            return
+        }
+    }
     ported_career_menu_reopen
+}
+// (round T1FLAGS2) the pause menu's CHEAT CODES of a career whose codes are typed there (cheats.pause_codes): THUG1's
+// main menu's Options "Cheat Codes" - not in a network game
+script ported_career_cheat_codes_item {
+    if InNetGame {
+        return
+    }
+    ported_career_active_index
+    if ! GotParam index {
+        return
+    }
+    if ! StructureContains structure=(ported_careers [<index>]) cheats {
+        return
+    }
+    if StructureContains structure=((ported_careers [<index>]).cheats) pause_codes {
+        add_roundbar_menu_item text="CHEAT CODES" id=menu_ported_cheat_codes pad_choose_script=ported_career_cheat_code_entry
+    }
 }
 script ported_career_cheat_menu {
     ported_career_active_index

@@ -777,7 +777,7 @@ test("the pause menu's career items (C4GOALS): the career's ported_career_pause_
     assert.equal(
         addCareerPauseItems(pause),
         "script create_pause_menu {\n    if GameModeEquals is_ported_career {\n" +
-            "        if ScriptExists ported_career_pause_items {\n            ported_career_pause_items\n        }\n        ported_career_view_goals_item\n    }\n" +
+            "        if ScriptExists ported_career_pause_items {\n            ported_career_pause_items\n        }\n        ported_career_view_goals_item\n        if ScriptExists ported_career_cheat_codes_item {\n            ported_career_cheat_codes_item\n        }\n    }\n" +
             "    if GameModeEquals is_classic {\n        classic_mode_menu_add_pause_options \n    } \n}\n" +
             REPLAY_SCRIPTS,
     );

@@ -2,10 +2,19 @@
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { test } from "node:test";
 import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
 import { nameTok, Source, Tok } from "thug2-level-converter-core/level_port/script_port.ts";
-import { FLAG_COMMANDS, ownGlobalFlags, sharedFlags } from "./career_flags.ts";
+import {
+    careerOwnsCheats,
+    FLAG_COMMANDS,
+    ownGlobalFlags,
+    sharedFlags,
+    startFlags,
+    startFlagsText,
+} from "./career_flags.ts";
 
 const n = (s: string, i = 0): Tok => nameTok(checksum(s), i);
 const eq = new Tok(0x07, Buffer.alloc(0), 0);
@@ -76,4 +85,103 @@ test("the shared flags are listed with their reasons", () => {
     }[];
     assert.ok(rows.length > 0 && sharedFlags().size === rows.length);
     assert.ok(rows.every((r) => r.reason.length > 0));
+});
+
+// (round T1FLAGS2) .qb bytes: a file's statements, then its names table
+const qbFile = (lines: (string | number)[][], scripts: Record<string, (string | number)[][]> = {}): Buffer => {
+    const out: Buffer[] = [];
+    const seen = new Set<string>();
+    const name = (s: string): Buffer => {
+        seen.add(s);
+        return Buffer.concat([Buffer.from([0x16]), Buffer.from(Uint32Array.of(checksum(s)).buffer)]);
+    };
+    const tok = (t: string | number): Buffer =>
+        t === "="
+            ? Buffer.from([0x07])
+            : t === "if"
+              ? Buffer.from([0x25])
+              : t === "endif"
+                ? Buffer.from([0x28])
+                : typeof t === "number"
+                  ? Buffer.concat([Buffer.from([0x17]), Buffer.from(Int32Array.of(t).buffer)])
+                  : name(t);
+    const line = (l: (string | number)[]): Buffer => Buffer.concat([...l.map(tok), Buffer.from([0x01])]);
+    for (const l of lines) out.push(line(l));
+    for (const [s, body] of Object.entries(scripts)) {
+        out.push(Buffer.concat([Buffer.from([0x23]), name(s), Buffer.from([0x01])]));
+        for (const l of body) out.push(line(l));
+        out.push(Buffer.from([0x24, 0x01]));
+    }
+    for (const s of seen)
+        out.push(
+            Buffer.concat([
+                Buffer.from([0x2b]),
+                Buffer.from(Uint32Array.of(checksum(s)).buffer),
+                Buffer.from(`${s}\0`, "latin1"),
+            ]),
+        );
+    out.push(Buffer.from([0x00]));
+    return Buffer.concat(out);
+};
+
+test("startFlags: the start-up's flags outside any condition, each bit's other names with it, THUG2's options apart (T1FLAGS2)", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "startflags-"));
+    try {
+        fs.writeFileSync(
+            path.join(dir, "global_flags.qb"),
+            qbFile([
+                ["LEVEL_UNLOCKED_SCH", "=", 101],
+                ["LEVEL_UNLOCKED_NJ", "=", 101],
+                ["LEVEL_UNLOCKED_NY", "=", 102],
+                ["SOUNDS_SONGORDER_RANDOM", "=", 300],
+            ]),
+        );
+        fs.writeFileSync(
+            path.join(dir, "startup.qb"),
+            qbFile([], {
+                default_system_startup: [
+                    ["SetGlobalFlag", "flag", "=", "LEVEL_UNLOCKED_SCH"],
+                    ["if", "IsXbox"],
+                    ["SetGlobalFlag", "flag", "=", "LEVEL_UNLOCKED_NY"],
+                    ["endif"],
+                    ["SetGlobalFlag", "flag", "=", "SOUNDS_SONGORDER_RANDOM"],
+                ],
+            }),
+        );
+        const s = startFlags(dir, false, new Set([checksum("SOUNDS_SONGORDER_RANDOM")]));
+        assert.deepEqual(s.flags, ["LEVEL_UNLOCKED_SCH", "LEVEL_UNLOCKED_NJ"]);
+        assert.deepEqual(s.aliases, ["LEVEL_UNLOCKED_NJ"]);
+        assert.deepEqual(s.options, ["SOUNDS_SONGORDER_RANDOM"]);
+        assert.deepEqual(s.sources, ["startup.qb default_system_startup"]);
+        assert.equal(startFlagsText(s), " start_flags=[LEVEL_UNLOCKED_SCH LEVEL_UNLOCKED_NJ]");
+        assert.equal(startFlagsText({ ...s, flags: [] }), "");
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test("a career owning its cheats: CHEAT_* flags its own, a cheat's name the flag it stands for (T1FLAGS2)", () => {
+    const s = source([
+        ...call("GetGlobalFlag", "CHEAT_KID"),
+        ...call("SetGlobalFlag", "CHEAT_UNLOCKED_3"),
+        n("cheat_flag"),
+        eq,
+        n("CHEAT_KID"),
+        eol,
+    ]);
+    const names = new Map<number, string>();
+    const cheats = {
+        aliases: new Map([[checksum("CHEAT_KID"), checksum("CHEAT_ON_8")]]),
+        texts: new Map([[checksum("CHEAT_ON_8"), "CHEAT_ON_8"]]),
+    };
+    assert.equal(ownGlobalFlags(s, new Set(), names, cheats), 2);
+    assert.deepEqual(commandsOf(s, 0), ["PortedCareer_GetFlag", "PortedCareer_SetFlag"]);
+    const body = s.scripts.get(checksum("s0"))!;
+    assert.ok(!body.some((t) => t.t === 0x16 && t.name() === checksum("CHEAT_KID")));
+    assert.equal(body.filter((t) => t.t === 0x16 && t.name() === checksum("CHEAT_ON_8")).length, 2);
+    assert.equal(names.get(checksum("CHEAT_ON_8")), "CHEAT_ON_8");
+    // (without: THUG2's)
+    const t = source([...call("GetGlobalFlag", "CHEAT_KID")]);
+    assert.equal(ownGlobalFlags(t, new Set(), new Map([[checksum("CHEAT_KID"), "CHEAT_KID"]])), 0);
+    assert.ok(careerOwnsCheats("thug1") && careerOwnsCheats("THPS3") && !careerOwnsCheats("THPS4"));
 });

@@ -36,6 +36,7 @@ import { buildThps3CasSet } from "./career_cas_thps3.ts";
 import { type CareerCheats, CHEAT_SCRIPTS, careerCheats, unlockGlobalsText } from "./career_cheats.ts";
 import * as careerCutscenes from "./career_cutscenes.ts";
 import * as careerDefinitions from "./career_definitions.ts";
+import { type StartFlags, startFlags, startFlagsText } from "./career_flags.ts";
 import {
     addCasExitHook,
     addCasPlaceHook,
@@ -987,6 +988,8 @@ const careerMenu = new WeakMap<Career, MenuRow[]>();
 const careerCheatsOf = new WeakMap<Career, CareerCheats>();
 // (round T3CHEATS3) each career's movies screen (addCas; career_movies.ts)
 const careerMoviesOf = new WeakMap<Career, CareerMovies>();
+// (round T1FLAGS2) each career's start flags (addCas; career_flags.ts startFlags)
+const careerStartFlags = new WeakMap<Career, StartFlags>();
 // (round T3CAS8) each career's practice level - the load script of the converted level its menu's Practice skates
 // (career_menu.ts careerPracticeLevel: THPS4's front-end level, the skate shop; THPS4's own load script of a level is
 // Load_<its folder> - the thps4 converter's levels.json `folder`)
@@ -1126,6 +1129,18 @@ export function addCas(
         // (round T1CAS: a career without a trick set gets its game's Create-a-Skater from its staged scripts - THUG1's)
         const staged = career.trick_set ?? career.source_scripts;
         if (staged === undefined) continue;
+        // (round T1FLAGS2) the flags its game sets for every new game (startup.qb, the new career's script) - set as a new
+        // career begins (newfe_ported_career_begin)
+        const start = startFlags(path.join(careerFolder.get(career) ?? "", staged.scripts), sourceWeights(career.game));
+        careerStartFlags.set(career, start);
+        if (start.sources.length)
+            report.push(
+                `career ${career.id}: its start flags (${start.sources.join(", ")}) - ${start.flags.length} its own` +
+                    (start.aliases.length ? ` (${start.aliases.length} the same bit's other names)` : "") +
+                    (start.flags.length ? `: ${start.flags.join(" ")}` : "") +
+                    (start.options.length ? `; THUG2's options, left the player's: ${start.options.join(" ")}` : "") +
+                    (start.cheats.length ? `; cheats: ${start.cheats.join(" ")}` : ""),
+            );
         if (career.trick_set === undefined) {
             report.push(...addCasOf(career, staged.scripts, game, decompile, compileScripts, installs, menus));
             continue;
@@ -1143,6 +1158,7 @@ export function addCas(
             path.join(careerFolder.get(career) ?? "", career.trick_set.scripts),
             career.save_import?.global_flags ?? [],
             careerTricks.get(career)?.sounds?.renamed,
+            installs[career.game.toLowerCase()],
         );
         if (cheats !== undefined) {
             careerCheatsOf.set(career, cheats);
@@ -2044,6 +2060,9 @@ export function careersGlobal(careers: readonly Career[]): string {
         // (round T3CHEATS) its game's cheats and the globals its code read to lift its locks
         const cheats =
             (careerCheatsOf.get(career)?.entry ?? "") +
+            startFlagsText(
+                careerStartFlags.get(career) ?? { flags: [], options: [], cheats: [], aliases: [], sources: [] },
+            ) +
             unlockGlobalsText(career.game) +
             (careerMoviesOf.get(career)?.entry ?? ""); // (round T3CHEATS3: its movies screen)
         // (round THPS3PAUSE: the pause menu's lists - the source game's items, career_pause.ts)
@@ -4420,7 +4439,9 @@ export function addCareerPauseItems(text: string, required = true): string {
     const i = at[0]!.index;
     const hook =
         `    if GameModeEquals is_ported_career {\n        if ScriptExists ${PAUSE_ITEMS_SCRIPT} {\n` +
-        `            ${PAUSE_ITEMS_SCRIPT}\n        }\n        ported_career_view_goals_item\n    }\n`;
+        `            ${PAUSE_ITEMS_SCRIPT}\n        }\n        ported_career_view_goals_item\n` +
+        // (round T1FLAGS2: a career whose cheat codes are typed in its pause menu - career_cheats.ts)
+        `        if ScriptExists ported_career_cheat_codes_item {\n            ported_career_cheat_codes_item\n        }\n    }\n`;
     return beforeRegister(text.slice(0, i) + hook + text.slice(i), REPLAY_SCRIPTS);
 }
 
@@ -5329,6 +5350,22 @@ script newfe_ported_career_begin {
     PortedCareer_Begin career=<career>
     ported_career_shop_skaters
     ported_career_index career=<career>
+    // (round T1FLAGS2: a new career - nothing saved - starts with the flags its game set for every new game, its
+    // start_flags: career_flags.ts startFlags)
+    if GotParam index {
+        if (<saved> = 0) {
+            if StructureContains structure=(ported_careers [<index>]) start_flags {
+                start_flags = (ported_careers [<index>].start_flags)
+                GetArraySize <start_flags>
+                i = 0
+                while {
+                    PortedCareer_SetFlag flag=(<start_flags> [<i>])
+                    i = (<i> + 1)
+                } repeat <array_size>
+                printf "ported career: a new career - its game's start flags set (%d)" d=<array_size>
+            }
+        }
+    }
     if GotParam index {
         change_gamemode_portedcareer mode=(ported_careers [<index>].mode)
         // (round T1STORY: a story career - THUG1's: CONTINUE STORY loads the story's level; a new story asks its

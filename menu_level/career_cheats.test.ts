@@ -75,3 +75,21 @@ test("changedGlobals / careerGlobal: the globals a change statement names, under
     assert.deepEqual([...changedGlobals(src)], [qb.checksum("give_neversoft_skaters")]);
     assert.equal(careerGlobal("thps3", "give_neversoft_skaters"), "thps3_global_give_neversoft_skaters");
 });
+
+// (round T1FLAGS2) THUG1's: the six its exe asks by name with the effect in the engine; the codes typed in the pause menu
+test("THUG1's cheats: its engine effects, its codes typed in the pause menu and back there (T1FLAGS2)", () => {
+    assert.deepEqual(Object.keys(CHEAT_EFFECTS.THUG1!).sort(), [
+        "CHEAT_ALWAYS_SPECIAL",
+        "CHEAT_MOON",
+        "CHEAT_PERFECT_MANUAL",
+        "CHEAT_PERFECT_RAIL",
+        "CHEAT_PERFECT_SKITCH",
+        "CHEAT_STATS_13",
+    ]);
+    // (THUG1's script-made cheats - its model, board, specials - aren't the engine's: THPS3's CHEAT_KID effect would be
+    // drawn twice)
+    assert.equal(CHEAT_EFFECTS.THUG1!.CHEAT_KID, undefined);
+    assert.match(CHEAT_SCRIPTS, /script ported_career_cheat_codes_item \{/);
+    assert.match(CHEAT_SCRIPTS, /pause_codes \{\n {12}create_pause_menu/);
+    assert.match(CHEAT_SCRIPTS, /min_length=<min_length>/);
+});
