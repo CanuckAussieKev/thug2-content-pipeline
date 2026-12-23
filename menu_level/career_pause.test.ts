@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import * as levelPause from "thug2-level-converter-core/level_port/level_pause.ts";
+import * as thps3Pause from "thug2-thps3-level-converter/thps3_levels/thps3_pause.ts";
 import {
     addCareerPauseMenu,
     addCompetitionEnd,
     addEditTricksMidRun,
+    LEVEL_PAUSE_BUILDER,
     PAUSE_LISTS,
     PAUSE_MISSING,
     pauseArray,
@@ -122,4 +125,14 @@ test("the builder gives the HUD what the career's game's pause left of it (PHYS2
         pauseScripts(),
         /pause \{\n {8}if PortedCareer_HudScript name=ported_career_pause_hud \{\n {12}<hud_script>\n {8}\}\n {8}items = /,
     );
+});
+
+// (round T3TUT2) A ported level's own list in free skate: built outside a ported career and a network game when the
+// level's .qb has it; every shared item a converter names is one of ours.
+test("a ported level's own pause list", () => {
+    const text = addCareerPauseMenu("script create_pause_menu {\n    add_music_track_text pos=(575.0, 320.0) \n}\n");
+    assert.match(text, new RegExp(`if ScriptExists ${levelPause.LEVEL_PAUSE_LIST} \\{\\n +${LEVEL_PAUSE_BUILDER}\\n`));
+    assert.match(text, new RegExp(`script ${levelPause.LEVEL_PAUSE_ITEM} \\{`));
+    for (const item of thps3Pause.SHARED_ITEMS.values())
+        assert.equal(pauseArray([item]), levelPause.pauseItemScript(item));
 });

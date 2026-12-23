@@ -729,10 +729,68 @@ script newfe_back_to_career {
 }
 `;
 
-export function addNewFrontendMain(text: string): string {
+// (round T3TUT2) A ported level its source game's main menu started straight in free skate (its levels.json entry's
+// `main_menu`: {text, later - the texts of the source menu's items after it}): an item of our main menu that starts it
+// so - no skater or level select, as THPS3's Tutorials (TutorialLaunch: SetGameType FreeSkate, SetCurrentGameType,
+// LevelSelectStartGame level=Load_Tut) - put before the first of the `later` items our menu has (SOURCE_MAIN_ITEMS),
+// else before QUIT. The start is the front end's own free-skate start (the engine's start_level.cpp start_free_skate).
+export interface MainMenuLevel {
+    text: string;
+    load: string;
+    later: readonly string[];
+}
+// A source game's main menu item and ours of the same place (lower-case text -> our item's text).
+const SOURCE_MAIN_ITEMS: Readonly<Record<string, string>> = {
+    career: "CAREER",
+    "single session": "FREE SKATE",
+    "free skate": "FREE SKATE",
+    "network play": "ONLINE",
+    "create-a-skater": "CREATE",
+    "park editor": "CREATE",
+    options: "OPTIONS",
+    quit: "QUIT",
+};
+export const MAIN_MENU_START_LEVEL = "newfe_main_menu_start_level";
+const MAIN_MENU_START_LEVEL_SCRIPT = `script ${MAIN_MENU_START_LEVEL} {
+    EnableSun
+    SetGameType freeskate
+    SetCurrentGameType
+    level_select_change_level level=<level>
+}
+`;
+export function mainMenuLevels(levels: readonly portedLevels.LevelEntry[]): MainMenuLevel[] {
+    const out: MainMenuLevel[] = [];
+    for (const entry of levels) {
+        const menu = entry.main_menu as { text?: unknown; later?: unknown } | undefined;
+        if (menu === undefined || typeof menu.text !== "string") continue;
+        const later = Array.isArray(menu.later) ? menu.later.filter((t): t is string => typeof t === "string") : [];
+        out.push({ text: menu.text, load: `Load_${portedLevels.loadOf(entry)}`, later });
+    }
+    return out;
+}
+function withMainMenuLevels(scripts: string, levels: readonly MainMenuLevel[]): string {
+    if (!levels.length) return scripts;
+    let text = scripts;
+    for (const level of levels) {
+        const before =
+            level.later.map((t) => SOURCE_MAIN_ITEMS[t.toLowerCase()]).find((t) => t !== undefined) ?? "QUIT";
+        const anchor = `    main_menu_list_item {\n        text="${before}"\n`;
+        if (text.split(anchor).length !== 2) exitWith(`the new front end's main menu: item ${before} not found once`);
+        const item =
+            `    main_menu_list_item {\n        text="${level.text.toUpperCase().replaceAll('"', "")}"\n` +
+            `        id=menu_newfe_${level.load.toLowerCase()}\n` +
+            `        pad_choose_params={new_menu_script=${MAIN_MENU_START_LEVEL} level=${level.load} hold_camera do_loading_logo}\n` +
+            "        mark_first_input\n        icon=mainicon_score\n    }\n";
+        text = text.replace(anchor, () => item + anchor);
+    }
+    return text + MAIN_MENU_START_LEVEL_SCRIPT;
+}
+
+export function addNewFrontendMain(text: string, levels: readonly MainMenuLevel[] = []): string {
     // The front end's scripts (the standard main menu's): while NewFrontend_Item item=on, add_main_menu_list_items makes
     // our items (newfe_main_menu_items) instead of the game's; STORY / CLASSIC MODE OPTIONS go back to our Career
     // menu; CREATE-A-MODES gets LEVEL EDITOR (NewFrontend_Open screen=editlevels) while NewFrontend_Item item=editor.
+    // (round T3TUT2: and the ported levels their game's main menu started - mainMenuLevels)
     const items = "script add_main_menu_list_items {\n";
     if (countOf(text, items) !== 1) exitWith("mainmenu_scripts.qb: add_main_menu_list_items not found once");
     text = replaceFirst(
@@ -757,7 +815,7 @@ export function addNewFrontendMain(text: string): string {
     text = text.slice(0, at) + editor + text.slice(at);
     const register = text.indexOf("\n__register_checksums__");
     const end = register >= 0 ? register + 1 : text.length;
-    return text.slice(0, end) + NEW_FRONTEND_MAIN_SCRIPTS + text.slice(end);
+    return text.slice(0, end) + withMainMenuLevels(NEW_FRONTEND_MAIN_SCRIPTS, levels) + text.slice(end);
 }
 
 export function addNewFrontendSkateshop(text: string): string {
@@ -1578,7 +1636,10 @@ async function main(): Promise<number> {
         const archived = new PrxScripts([prxFiles(qbScripts), prxFiles(menuScripts)], tool, work);
         write(
             portedCareers.addToFrontEnd(
-                portedCareers.mainMenuQuitReturn(addNewFrontendMain(standardMainMenu(frontEnd, archived)), careers),
+                portedCareers.mainMenuQuitReturn(
+                    addNewFrontendMain(standardMainMenu(frontEnd, archived), mainMenuLevels(ported?.levels ?? [])),
+                    careers,
+                ),
                 careers,
             ),
             "front_end/levels/mainmenu/mainmenu_scripts.qb",
