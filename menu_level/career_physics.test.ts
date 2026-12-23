@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
 import {
+    BALANCE_RAMP,
     careerPhysics,
     GOAL_TIMERS_OWN,
     GOALS_LATE,
@@ -183,7 +184,7 @@ test("withEngineFacts: what a career's game's engine did added, once", () => {
         OBJECT_EXISTS_ZERO,
         OBJECT_SOUND_RANGE,
     ]);
-    assert.deepEqual(withEngineFacts("thug1"), [OBJECT_EXISTS_ZERO]);
+    assert.deepEqual(withEngineFacts("thug1"), [OBJECT_EXISTS_ZERO, BALANCE_RAMP]);
 });
 
 test("careerPhysics: a global's expression as the game's loader evaluates it (round T1PHYS)", () => {
