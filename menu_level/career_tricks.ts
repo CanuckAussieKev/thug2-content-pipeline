@@ -38,7 +38,7 @@ import {
     trickAnims,
 } from "./career_anims.ts";
 import { ownCheatsOf, ownGlobalFlags, sharedFlags } from "./career_flags.ts";
-import { platformOption } from "./career_platform.ts";
+import { platformOption, sourceTextOption } from "./career_platform.ts";
 import { globalShape, SKATER_FILES_OFF_BOARD, sourceWeights } from "./career_resolution.ts";
 import { type CareerSounds, loaderName, loaderNs, PERM_ENTRY, renameBuilt } from "./career_sounds.ts";
 import {
@@ -1355,6 +1355,7 @@ export function buildTrickSet(
             // the overlay too: a level replacing an overlay script takes it away at its unload)
             const tr = new scriptPort.Translator(sources, view, () => true, [], [], names, {
                 ...platformOption(game), // (round PLATFORMTESTS, D-157: the source game's PC platform answers)
+                ...sourceTextOption(game), // (round T3TUT3: its game's button glyphs as THUG2's tags)
                 keptIn,
                 // (round T1SKATER: and the blood commands' names - the layer rewrites every call of them to its blood
                 // scripts; THUG1's skutils.qb has a `script BloodOff {}` of its own, which brought under its name was a

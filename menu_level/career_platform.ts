@@ -5,6 +5,7 @@
 // test none, and it has no table.
 
 import type { PlatformAnswers } from "thug2-level-converter-core/level_port/platform_tests.ts";
+import { buttonText as thps3ButtonText } from "thug2-thps3-level-converter/thps3_levels/thps3_career_scripts.ts";
 import { THPS4_PLATFORM } from "thug2-thps4-level-converter/thps4_levels/thps4_platform.ts";
 import { THUG1_PLATFORM } from "thug2-thug1-level-converter/thug1_levels/thug1_platform.ts";
 
@@ -23,4 +24,13 @@ export function platformConstant(game: string, command: string): boolean | undef
     const lower = command.toLowerCase();
     const answer = Object.entries(answers).find(([n]) => n.toLowerCase() === lower)?.[1];
     return typeof answer === "boolean" ? answer : undefined;
+}
+
+// (round T3TUT3) The translator option writing a career's game's text as THUG2's (core TranslatorOptions.text), as its
+// converter writes its levels': THPS3's font's button glyphs as THUG2's button tags (the THPS3 converter's buttonText).
+// THPS4's and THUG1's texts write their buttons as THUG2's tags already (\m / \b): none.
+const SOURCE_TEXT: Readonly<Record<string, (text: string) => string>> = { thps3: thps3ButtonText };
+export function sourceTextOption(game: string): { text?: (text: string) => string } {
+    const text = SOURCE_TEXT[game.toLowerCase()];
+    return text === undefined ? {} : { text };
 }

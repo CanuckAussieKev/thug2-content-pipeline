@@ -46,7 +46,7 @@ import { checkHierarchy, Retarget, sameNameRules } from "../retarget/retarget.ts
 import type * as ska from "../thaw_bmx/ska.ts";
 import * as thps4Skater from "../thps4_skater/convert.ts";
 import type { OwnSkater } from "../thps4_skater/own_skeleton.ts";
-import { platformOption } from "./career_platform.ts";
+import { platformOption, sourceTextOption } from "./career_platform.ts";
 import { CAS_ROOTS } from "./career_resolution.ts";
 import { valueNs } from "./career_tricks.ts";
 import { nativeCashPanel } from "./ported_career_hud.ts";
@@ -983,6 +983,7 @@ export function buildCasSet(
         for (;;) {
             const tr = new scriptPort.Translator(sources, t2, () => true, [], [], names, {
                 ...platformOption(game), // (round PLATFORMTESTS, D-157: the source game's PC platform answers)
+                ...sourceTextOption(game), // (round T3TUT3: its game's button glyphs as THUG2's tags)
                 keptIn: [...(rig.keptIn ?? [])],
                 // (the screen's own name THUG2 has too - create_edit_skater_menu: its game's brought, renamed after)
                 provided: new Set(
