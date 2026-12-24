@@ -68,6 +68,11 @@
         "engine": "tools/pipeline/menu_level/career_pause.ts (addCareerPauseMenu's hook in THUG2's create_pause_menu); src/frontend/new_frontend.cpp (the pause design)"
     },
     {
+        "set": "host_screens",
+        "reason": "(round HIDEGOAL) a script that works on a host's screen (career_resolution.ts hostScreens): its element commands name an element the source game makes only in definitions the host list keeps THUG2's, and THUG2 makes nowhere - THUG1's / THPS4's GoalManager_HideGoalPoints / ShowGoalPoints morph cash_goal_sprite and cash_text, which their create_panel_stuff makes at start-up in every mode; THUG2's panelstuff.qb (the HUD host) has no cash. The HUD on screen is THUG2's (a career's HUD profile gives its own - ported_career_hud.ts - and takes those names), so THUG2's definition of the script runs: the same body less the elements THUG2's HUD hasn't. The source game never runs these without the element (THUG1 0x004921A0 DoScreenElementMorph calls through it untested)",
+        "engine": "src/engine/ui/screen_element_cfuncs.cpp (element_missing: a missing element logged and skipped); THUG2's panelstuff.qb create_panel_stuff (the HUD's elements)"
+    },
+    {
         "name": "build_pause_menu_parts",
         "reason": "(round FSPAUSE) the pause menu's frame its builder makes (THUG2's create_pause_menu - host set pause_menu - calls it; in THUG1 too only its pause menus do): THUG1's builds its theme's paused piece and grunge (DE_paused_piece, DE_grunge - textures no port loads) and morphs them in",
         "engine": "tools/pipeline/menu_level/career_pause.ts (addCareerPauseMenu's hook in THUG2's create_pause_menu); src/frontend/new_frontend.cpp (the pause design)"
