@@ -16,6 +16,8 @@ import {
     physicsStructure,
     renameNames,
     sourceName,
+    stepResetNs,
+    stepResets,
 } from "./career_definitions.ts";
 import { emptyDefinitions } from "./career_resolution.ts";
 
@@ -136,4 +138,48 @@ test("a physics.qb structure the source brings: THUG2's members with the source'
     assert.equal(physicsStructure(walk, own, source, thug2), own);
     source.files.set(walk, "physics.qb");
     assert.equal(physicsStructure(walk, 5, source, thug2), 5);
+});
+
+test("(round T3TUT4) a followed frame step's THUG2 state the source's step can't set: its top-level changes of globals the source never names", () => {
+    const n = (x: string) => nameTok(checksum(x), 0);
+    const int = (v: number) => {
+        const b = Buffer.alloc(4);
+        b.writeInt32LE(v);
+        return new Tok(0x17, b, 0);
+    };
+    const op = (t: number) => new Tok(t, Buffer.alloc(t === 0x47 ? 2 : 0), 0);
+    // GameFlow_PlayRun: `if IsTrue AlwaysDump { change AlwaysDump=0 }`, `change is_changing_levels=0`, `change known=1`
+    const body = [
+        op(0x47),
+        n("IsTrue"),
+        n("AlwaysDump"),
+        op(0x01),
+        n("change"),
+        n("AlwaysDump"),
+        op(0x07),
+        int(0),
+        op(0x01),
+        op(0x28),
+        op(0x01),
+        n("change"),
+        n("is_changing_levels"),
+        op(0x07),
+        int(0),
+        op(0x01),
+        n("change"),
+        n("known"),
+        op(0x07),
+        int(1),
+        op(0x01),
+    ];
+    const resets = stepResets(body, (k) => k === checksum("known"));
+    assert.deepEqual(
+        resets.map((r) => r.global),
+        [checksum("is_changing_levels")],
+    );
+    const names = new Map([[checksum("is_changing_levels"), "is_changing_levels"]]);
+    assert.equal(
+        stepResetNs("x_level_GameFlow_PlayRun", "x_src_GameFlow_PlayRun", resets, names),
+        "script x_level_GameFlow_PlayRun {\n    change is_changing_levels=0\n    x_src_GameFlow_PlayRun <...>\n}\n",
+    );
 });

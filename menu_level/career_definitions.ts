@@ -81,6 +81,54 @@ export const sourceName = (id: string, name: string): string => `${id}_src_${nam
 // (round TWIN7) the part of the source layer the game's levels reach in every mode but a career's (the engine's
 // career_moves.h place_level_layer)
 export const levelLayerGlobal = (id: string): string => `${id}_level_layer`;
+// (round T3TUT4) THUG2's own state a step of its followed game flow frames sets, which the source's step in its place
+// can't: a `change <global>=<value>` at the step's top level (run every time) of a global the source game never names -
+// THUG2's GameFlow_PlayRun's `change is_changing_levels=0`, the end of THUG2's level change (its change_level set it),
+// which its pause key handler (handle_start_pressed) waits for. THPS3's and THPS4's GameFlow_PlayRun know no such global
+// (THUG1's does, and sets it itself): installed in THUG2's step's place, the level change never ended and Start never
+// paused. The level layer installs such a step as a script of its own that sets THUG2's state first, then runs the
+// source's step (THUG2's sets it before its run: after its first frames).
+export interface StepReset {
+    global: number;
+    value: scriptPort.Tok;
+}
+export function stepResets(body: readonly scriptPort.Tok[], sourceNames: (n: number) => boolean): StepReset[] {
+    const out: StepReset[] = [];
+    const change = qb.checksum("change");
+    let depth = 0;
+    const lines: scriptPort.Tok[][] = [[]];
+    for (const t of body) {
+        if (t.t === 0x01 || t.t === 0x02) {
+            lines.push([]);
+            continue;
+        }
+        if (depth === 0) lines[lines.length - 1]!.push(t);
+        if (t.t === 0x47 || t.t === 0x20 || t.t === 0x25) depth += 1;
+        else if ((t.t === 0x28 || t.t === 0x21) && depth > 0) depth -= 1;
+    }
+    for (const line of lines) {
+        const [head, global, eq, value] = line;
+        if (line.length !== 4 || head?.t !== 0x16 || head.name() !== change || global?.t !== 0x16) continue;
+        if (eq?.t !== 0x07 || value === undefined || ![0x16, 0x17, 0x1a].includes(value.t)) continue;
+        if (!sourceNames(global.name()!)) out.push({ global: global.name()!, value });
+    }
+    return out;
+}
+// The NeverScript text of a step's reset value (an integer, a float or a name).
+function resetValueNs(t: scriptPort.Tok, names: ReadonlyMap<number, string>): string {
+    if (t.t === 0x17) return String(t.p.readInt32LE(0));
+    if (t.t === 0x1a) return String(t.p.readFloatLE(0));
+    return qb.nameText(t.name()!, names);
+}
+export function stepResetNs(
+    script: string,
+    step: string,
+    resets: readonly StepReset[],
+    names: ReadonlyMap<number, string>,
+): string {
+    const sets = resets.map((r) => `    change ${qb.nameText(r.global, names)}=${resetValueNs(r.value, names)}\n`);
+    return `script ${script} {\n${sets.join("")}    ${step} <...>\n}\n`;
+}
 export const levelGlobalsGlobal = (id: string): string => `${id}_level_globals`;
 
 export interface SourceDefinitions {
@@ -505,7 +553,24 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     // (round TWIN7) the level layer closed over the layer's own scripts, with the globals those read
     const levelGlobals = new Set<number>(levelWanted.filter((r) => r.kind === "global").map(key));
     const levelScripts = closure(levelWanted.map(key), levelGlobals);
-    const levelLayer = installs.filter(([k]) => levelScripts.has(k));
+    let levelLayer = installs.filter(([k]) => levelScripts.has(k));
+    // (round T3TUT4) the steps of THUG2's followed frames (the host entries THUG2's engine runs) whose THUG2 state the
+    // source's step can't set - stepResets: installed as a script of the layer's setting it first
+    const frameSteps = new Set<number>();
+    for (const h of hosts.entries)
+        if (h.follow === "thug2" && h.name !== undefined)
+            for (const t of thug2.bodies.get(qb.checksum(h.name)) ?? [])
+                if (t.t === 0x16 && thug2.scripts.has(t.name()!)) frameSteps.add(t.name()!);
+    const sourceNames = (n: number): boolean => source.globals.has(n) || source.names.has(n);
+    let stepNs = "";
+    levelLayer = levelLayer.map(([k, to]) => {
+        const resets = frameSteps.has(k) ? stepResets(thug2.bodies.get(k) ?? [], sourceNames) : [];
+        if (!resets.length) return [k, to];
+        const script = `${id}_level_${names.get(k) ?? String(k)}`;
+        names.set(qb.checksum(script), script);
+        stepNs += stepResetNs(script, qb.nameText(to, names), resets, names);
+        return [k, qb.checksum(script)];
+    });
     const levelValues = [...values].filter(([k]) => levelGlobals.has(k));
     const layer = layerGlobal(id);
     const globals = globalsGlobal(id);
@@ -532,7 +597,8 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     const levelLayerNs =
         `${levelLayerGlobal(id)} = ${valueNs(new Struct(levelLayer.map(([k, to]) => [new Name(k), new Name(to)])), names, 0)}\n` +
         `${levelGlobalsGlobal(id)} = {\n${levelValues.map(([k, v]) => `    ${qb.nameText(k, names)}=${textOf(k, v)}\n`).join("")}}\n`;
-    const ns = layerNs + globalsNs + levelLayerNs + (out.size ? compileEach(out) : "") + (specialItems?.ns ?? "");
+    const ns =
+        layerNs + globalsNs + levelLayerNs + (out.size ? compileEach(out) : "") + stepNs + (specialItems?.ns ?? "");
     return {
         layerGlobal: layer,
         globalsGlobal: globals,
