@@ -161,7 +161,7 @@
     {"name": "LOD1DistanceMultiplier", "sites": ["engine/objects/suspend_component.cpp"]},
     {"name": "main_menu_skate_now", "sites": ["devtools/demo.cpp", "devtools/twin.cpp"]},
     {"name": "master_editable_list", "sites": ["engine/file/thugpro_cas.cpp", "engine/gfx/model_builder.cpp"]},
-    {"name": "master_skater_list", "sites": ["game/commands/game_util_cfuncs.cpp", "game/skate/career_profile.cpp", "game/skate/skater_profile_cfuncs.cpp", "game/world/ped_logic.cpp"]},
+    {"name": "master_skater_list", "sites": ["editor/level_editor_play.cpp", "game/commands/game_util_cfuncs.cpp", "game/skate/career_profile.cpp", "game/skate/skater_profile_cfuncs.cpp", "game/world/ped_logic.cpp"]},
     {"name": "Matrix_speed", "sites": ["game/rider/career_physics.cpp"]},
     {"name": "max_number_of_special_trickslots", "sites": ["game/goals/goal_life.cpp"]},
     {"name": "max_wheel_speed", "sites": ["engine/sys/viewer_object.cpp"]},
