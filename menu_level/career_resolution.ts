@@ -45,6 +45,7 @@ import * as scriptPort from "thug2-level-converter-core/level_port/script_port.t
 import { exitWith, isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { installPath } from "../install_path.ts";
 import { ownCheatsOf, ownGlobalFlags, sharedFlags } from "./career_flags.ts";
+import { pauseScreens } from "./career_pause.ts";
 
 // A game's definitions as the audit compares them: a script by its shape, a global by its value's text - and the bodies
 // and values themselves (the closure follows them).
@@ -696,7 +697,12 @@ export function skaterLayer(source: Definitions): Set<number> {
         if (scriptPort.SKATER_FILES.test(file) || SKATER_FILES_OFF_BOARD.test(file)) out.add(k);
     return out;
 }
-export const HOST_SETS = { create_a_skater: casLayer, skater_layer: skaterLayer } as const;
+// (round FSPAUSE) The pause menu the new front end draws and the screens its items open (career_pause.ts pauseScreens):
+// THUG2's, whatever the source game defines under those names.
+export function pauseMenu(_source: Definitions): Set<number> {
+    return new Set([...pauseScreens()].map(qb.checksum));
+}
+export const HOST_SETS = { create_a_skater: casLayer, skater_layer: skaterLayer, pause_menu: pauseMenu } as const;
 
 export class HostList implements HostLookup {
     readonly entries: Host[];

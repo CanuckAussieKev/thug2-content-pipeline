@@ -63,6 +63,11 @@
         "engine": "src/frontend/new_frontend_widgets.cpp (stats_menu_names_<n>, build_stat_slider)"
     },
     {
+        "set": "pause_menu",
+        "reason": "(round FSPAUSE) the pause menu the new front end draws and the screens its items open (career_pause.ts pauseScreens: create_pause_menu, each item's pad_choose_script / callback): THUG2's create_pause_menu builds the career's list (career_pause.ts PAUSE_LISTS), a ported level's free-skate list (core level_pause.ts) or THUG2's own; the source's (THPS4's / THUG1's gamemenu.qb sprite menus - Save Game, Instant Replay, Debug Menu, their PA_* / theme pictures, morphs of HUD elements THUG2 hasn't) never stands in",
+        "engine": "tools/pipeline/menu_level/career_pause.ts (addCareerPauseMenu's hook in THUG2's create_pause_menu); src/frontend/new_frontend.cpp (the pause design)"
+    },
+    {
         "name": "exit_pause_menu",
         "reason": "the pause menu the new front end draws: closes THUG2's pause screen, which the new front end and the career's pause (career_pause.ts) are built on",
         "engine": "src/frontend/new_frontend.cpp (the pause design); tools/pipeline/menu_level/career_pause.ts; src/editor/level_editor_play.cpp"
