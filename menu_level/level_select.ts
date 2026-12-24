@@ -35,8 +35,8 @@
 // after the games' - Up from the first - while the game's LevelEditor_EditedLevels returns any (one entry for each level
 // with a saved layout: the level's own entry titled with the edited copy's name - else "<TEXT> (EDITED)" - flagged
 // edited_layout, its sign labelled with sign_label= - the name, else "EDITED" - map4). Never in the network level
-// select (in_server_options); in a network game only for a LAN game's host (round EDMAKE4 - LevelEditor_EditedLevels
-// answers false elsewhere: the host's pick is the session's copy, which its players load or refuse). The section count
+// select (in_server_options); in a network game only in a LAN session (round EDMAKE4 - LevelEditor_EditedLevels answers
+// false online: the host's pick is the session's copy, which its players load or refuse). The section count
 // is worked out each time (an edited copy can appear or go: Reset level deletes it). level_select_change_level's first
 // line is LevelEditor_PickLevel <...>: the game keeps which was chosen - the edited copy (edited_layout) or the level as
 // shipped - and puts the layout in place only for the edited copy.
@@ -1253,8 +1253,8 @@ export function editLevelSelect(text: string, sectionList: readonly Section[]): 
     const getList = [
         "script level_select_get_section_list {",
         `    section_count = ${count} `,
-        // (round EDMAKE4: in a network game too - LevelEditor_EditedLevels answers false there but for a LAN game's
-        // host, whose pick is the session's edited level, loaded by every player who has the same copy)
+        // (round EDMAKE4: in a network game too - LevelEditor_EditedLevels answers false online and lists the copies in a
+        // LAN session, where the host's pick is the session's edited level, loaded by every player with the same copy)
         "    if (in_server_options = 0) {",
         "        if LevelEditor_EditedLevels {",
         `            section_count = ${count + 1} `,
