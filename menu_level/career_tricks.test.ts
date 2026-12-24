@@ -7,7 +7,9 @@ import * as scriptPort from "thug2-level-converter-core/level_port/script_port.t
 import {
     careerOnlyScripts,
     directionScripts,
+    ENGINE_PAUSE,
     engineEntries,
+    enginePauseRewrite,
     inlineRepeatedTriggers,
     isMoveTable,
     isTrick,
@@ -18,6 +20,8 @@ import {
     levelOwnScripts,
     memberCalls,
     modelScripts,
+    PAUSE_ALLOWED,
+    PAUSE_DISALLOWED,
     PAUSE_KEY_HANDLER,
     padButtons,
     particleScripts,
@@ -512,6 +516,14 @@ test("the pause key's binding binds THUG2's pause key handler (round CAREERPLAY)
     // (another element's pad_start - a menu's - is its own)
     const menu = call.map((t, k) => (k === 4 ? n("current_menu") : t));
     assert.equal(pauseKeyRewrite(menu)[10]!.name(), checksum("skateshop_practice_start_pressed"));
+});
+
+test("THPS3's engine pause command as THUG2's pause key binding (round T3TUT4)", () => {
+    const n = (x: string) => scriptPort.nameTok(checksum(x), 0);
+    assert.deepEqual(Object.keys(ENGINE_PAUSE), ["THPS3"]);
+    const names = (toks: scriptPort.Tok[]) => toks.map((t) => t.name());
+    assert.deepEqual(names(enginePauseRewrite([n("AllowPause")])), [checksum(PAUSE_ALLOWED)]);
+    assert.deepEqual(names(enginePauseRewrite([n("AllowPause"), n("off")])), [checksum(PAUSE_DISALLOWED)]);
 });
 
 test("a skater file's script a converted level defines is the layer's, not left to the level (round PUSHPED2)", () => {

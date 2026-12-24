@@ -481,6 +481,19 @@ export function pauseKeyRewrite(toks: scriptPort.Tok[]): scriptPort.Tok[] {
         k > 0 && toks[k - 1]!.name() === padStart && t.name() !== null ? scriptPort.nameTok(to, t.i) : t,
     );
 }
+// (round T3TUT4) The pause key by its game's engine command: THPS3's AllowPause (THPS3.exe 0x00421740) set its front end's
+// no-pause flag (0x00440940, +0x19) - `AllowPause off` set it, `AllowPause` cleared it; its game flow allowed the pause so
+// (gameflow.qb's EnablePause in GameFlow_PlayRun, DisablePause in GameFlow_StartRun / GameFlow_WaitEnd). THUG2's pause
+// key is the root window's pad_start handler: allowed, THUG2's restore_start_key_binding; not, kill_start_key_binding.
+// THPS4's AllowPause (THPS4.exe 0x0050E020) and THUG1's (THUG.exe 0x00521040) were stubs - their game flows bind the key
+// themselves - so theirs stay the engine's stub (core thug2_cfuncs.ts ENGINE_CFUNC_NAMES).
+export const ENGINE_PAUSE: Readonly<Record<string, string>> = { THPS3: "AllowPause" };
+export const PAUSE_ALLOWED = "restore_start_key_binding";
+export const PAUSE_DISALLOWED = "kill_start_key_binding";
+export function enginePauseRewrite(toks: scriptPort.Tok[]): scriptPort.Tok[] {
+    const off = toks.slice(1).some((t) => t.name() === qb.checksum("off"));
+    return [scriptPort.nameTok(qb.checksum(off ? PAUSE_DISALLOWED : PAUSE_ALLOWED), toks[0]!.i)];
+}
 // The engine's skater kill (THUG2's member, as the source games': the skater put back at a restart).
 const KILL_COMMAND = qb.checksum("Killskater");
 const careerCommands = new Set(CAREER_ENGINE_COMMANDS.map(qb.checksum));
@@ -1339,6 +1352,14 @@ export function buildTrickSet(
             return out === null ? null : pauseKeyRewrite(out);
         });
         names.set(qb.checksum(PAUSE_KEY_HANDLER), PAUSE_KEY_HANDLER);
+    }
+    // (round T3TUT4: its engine's pause command, where it had a real one - ENGINE_PAUSE; soundGame is the source game)
+    {
+        const command = soundGame === undefined ? undefined : ENGINE_PAUSE[soundGame.toUpperCase()];
+        if (command !== undefined) {
+            rewrites.set(qb.checksum(command), enginePauseRewrite);
+            for (const n of [PAUSE_ALLOWED, PAUSE_DISALLOWED]) names.set(qb.checksum(n), n);
+        }
     }
     for (const n of blood.scripts) names.set(qb.checksum(n), n);
     const messageScripts = [...(written?.scripts ?? []), ...blood.scripts].map(qb.checksum);
