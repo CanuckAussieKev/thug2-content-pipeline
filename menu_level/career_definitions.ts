@@ -145,6 +145,7 @@ export interface SourceDefinitions {
     globals: string[]; // THUG2's names (and the source's own data) the globals install
     leftOut: [string, number][]; // the translation's
     notBrought: string[]; // names to bring the translator couldn't (a source script it has no way to take)
+    injectedOnly?: string[]; // (round FSPAUSE2) the rows only the injected scripts reach, each with how it resolves
     specialItems?: CareerSpecialItems;
 }
 
@@ -161,6 +162,11 @@ export interface SourceDefinitionsInput {
     taken: { scripts: Iterable<number>; globals: Iterable<number> };
     // the career's other layers' scripts (the trick set's translated ones - bodiesOf), the career's code too
     layerBodies?: ReadonlyMap<number, readonly scriptPort.Tok[]>;
+    // (round FSPAUSE2) the career's scripts the pipeline injects into the overlay's levels.qb (`<id>_*`: its cheats, its
+    // Create-a-Skater screens, its front-end layer, its trick set's NeverScript - ported_careers.ts careerInjected):
+    // the career's code as career_resolution's careerOwn reads them back, so roots too - every name they reach is
+    // resolved by the rule (THUG1's cheat_reallygivelevels sets LEVEL_UNLOCKED_AU: its source's global, not THUG2's)
+    injected?: ReadonlyMap<number, readonly scriptPort.Tok[]>;
     // the trick set's translation's rewrites and what it takes as there (TrickSet.rewrites / provided): translated so too
     rewrites?: ReadonlyMap<number, (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null>;
     // (round REACH-T4NODES2, D-151) and its renames of its game's own particle textures (TrickSet.renames)
@@ -247,9 +253,10 @@ export function stagedCareerCode(input: SourceDefinitionsInput): CareerCode {
     addLevelsCode(code, input.levels ?? path.join(input.staging, "levels"), input.staging, input.id);
     for (const n of input.taken.scripts) code.scripts.add(n);
     for (const n of input.taken.globals) code.globals.add(n);
-    if (input.layerBodies !== undefined) {
-        code.bodies.set("levels.qb", new Map(input.layerBodies));
-        for (const k of input.layerBodies.keys()) code.scripts.add(k);
+    if (input.layerBodies !== undefined || input.injected !== undefined) {
+        const own = new Map([...(input.layerBodies ?? []), ...(input.injected ?? [])]);
+        code.bodies.set("levels.qb", own);
+        for (const k of own.keys()) code.scripts.add(k);
     }
     return code;
 }
@@ -287,6 +294,15 @@ export function physicsStructure(name: number, value: QbValue, source: Definitio
     return new Struct([...theirs.entries.filter(([k]) => k !== null && !own.has(k.value)), ...value.entries]);
 }
 
+// (round FSPAUSE2) The rows only the injected scripts reach (`rows` with them, `without` the rows without): how each
+// resolves - brought (the source's, the source layer installs it), alike or the host entry's.
+export function injectedOnly(rows: readonly Row[], without: readonly Row[]): string[] {
+    const before = new Set(without.map((r) => `${r.kind} ${r.name.toLowerCase()}`));
+    return rows
+        .filter((r) => !before.has(`${r.kind} ${r.name.toLowerCase()}`))
+        .map((r) => `${r.kind} ${r.name} (${r.host !== null ? "host" : r.alike ? "alike" : "the source's"})`);
+}
+
 export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDefinitions {
     const { id, thug2, t2, hosts } = input;
     const weights = sourceWeights(input.game);
@@ -308,6 +324,19 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
         ),
     );
     const rows = thug2Resolved(code, source, thug2, hosts.forSource(source), engine);
+    const reachedByInjected =
+        input.injected === undefined || input.injected.size === 0
+            ? []
+            : injectedOnly(
+                  rows,
+                  thug2Resolved(
+                      stagedCareerCode({ ...input, injected: new Map() }),
+                      source,
+                      thug2,
+                      hosts.forSource(source),
+                      engine,
+                  ),
+              );
     const wanted = rows.filter((r) => !r.alike && r.host === null);
     const key = (r: Row): number => qb.checksum(r.name);
     const bringScripts = new Set(wanted.filter((r) => r.kind === "script").map(key));
@@ -612,6 +641,7 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
         globals: careerValues.map(([k]) => names.get(k) ?? String(k)).sort(),
         leftOut: [...tr.leftOut].sort((a, b) => b[1] - a[1]),
         notBrought,
+        injectedOnly: reachedByInjected,
         ...(specialItems === undefined ? {} : { specialItems }),
     };
 }
@@ -639,7 +669,8 @@ export function report(id: string, d: SourceDefinitions): string {
         `career ${id}: its source game's own definitions (career_definitions.ts) - scripts ${counts("script")}; globals ${counts("global")}; ` +
         `the source layer installs ${d.scripts.length} scripts, ${d.globals.length} globals; its levels' layer (every other mode) ${d.levelScripts.length} scripts, ${d.levelGlobals.length} globals${d.notBrought.length ? `; not brought: ${d.notBrought.join(" ")}` : ""}` +
         `${d.leftOut.length ? `; left out ${d.leftOut.map(([k, v]) => `${k} x${v}`).join(", ")}` : ""}` +
-        `${d.specialItems?.items.length ? `; special items ${d.specialItems.items.join(" ")}` : ""}`
+        `${d.specialItems?.items.length ? `; special items ${d.specialItems.items.join(" ")}` : ""}` +
+        `${d.injectedOnly?.length ? `; reached only by its injected scripts: ${d.injectedOnly.join(", ")}` : ""}`
     );
 }
 

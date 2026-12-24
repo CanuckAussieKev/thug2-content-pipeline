@@ -1369,14 +1369,48 @@ const careerSourceDefs = new WeakMap<Career, careerDefinitions.SourceDefinitions
 export const sourceDefinitionsOf = (career: Career): careerDefinitions.SourceDefinitions | undefined =>
     careerSourceDefs.get(career);
 
+// (round FSPAUSE2) The career's own NeverScript the pipeline injects into levels.qb (addToLevels) besides its source
+// layer: its trick set's, its Create-a-Skater set's, its cheats' and its front-end layer's - one list, which addToLevels
+// writes and addSourceDefinitions takes as the career's code (careerInjected).
+const injectedTricks = (c: Career): string | undefined => careerTricks.get(c)?.ns; // (round CAREERMOVES)
+const injectedCas = (c: Career): string | undefined => careerCas.get(c)?.ns; // (round CAREERCAS)
+const injectedCheats = (c: Career): string | undefined => careerCheatsOf.get(c)?.ns; // (round T3CHEATS)
+const injectedFrontEnd = (c: Career): string | undefined => careerFrontEnd.get(c)?.ns; // (round CAREERSHOP2)
+const INJECTED_PARTS = [injectedTricks, injectedCas, injectedCheats, injectedFrontEnd];
+export const careerInjectedNs = (career: Career): string => INJECTED_PARTS.map((f) => f(career) ?? "").join("");
+
+// (round FSPAUSE2) The career's injected scripts (careerInjectedNs, compiled: `compileNs` NeverScript -> .qb bytes) as
+// career_resolution's careerOwn reads them back from the overlay - the scripts of the career's prefix (`<id>_*`) -, their
+// bodies and names.
+export function careerInjected(
+    career: Career,
+    compileNs: (text: string) => Uint8Array,
+): { bodies: Map<number, readonly scriptPort.Tok[]>; names: Map<number, string> } {
+    const bodies = new Map<number, readonly scriptPort.Tok[]>();
+    const names = new Map<number, string>();
+    const text = careerInjectedNs(career);
+    if (text.trim() === "") return { bodies, names };
+    const source = new scriptPort.Source(Buffer.from(compileNs(text)), `${career.id}_injected.qb`, true);
+    const prefix = `${career.id}_`.toLowerCase();
+    for (const [k, body] of source.scripts) {
+        const name = source.names.get(k) ?? "";
+        if (!name.toLowerCase().startsWith(prefix)) continue;
+        bodies.set(k, body);
+        names.set(k, name);
+    }
+    return { bodies, names };
+}
+
 // (round SRCDEFS) Every career with its game's scripts staged gets its game's own definition of every script and global
 // its code reaches that THUG2 defines otherwise (career_definitions.ts) - after its trick set (addMoves) and its
-// Create-a-Skater set (addCas): what they install is theirs. Returns report lines.
+// Create-a-Skater set (addCas): what they install is theirs. (round FSPAUSE2) `compileNs`: NeverScript text as .qb
+// bytes - the career's injected scripts (careerInjected) are its code too. Returns report lines.
 export function addSourceDefinitions(
     careers: readonly Career[],
     game: string,
     decompile: Decompile,
     compileScripts: (scripts: ReadonlyMap<number, Uint8Array>, names: ReadonlyMap<number, string>) => string,
+    compileNs?: (text: string) => Uint8Array,
 ): string[] {
     const report: string[] = [];
     const todo = careers.filter((c) => (c.source_scripts ?? c.trick_set) !== undefined);
@@ -1428,8 +1462,10 @@ export function addSourceDefinitions(
         for (const m of layerText?.[1]?.matchAll(/^\s+([A-Za-z0-9_]+)=/gm) ?? []) takenScripts.add(qb.checksum(m[1]!));
         // (and its HUD profile's scripts, run in THUG2's names' place - ported_career_hud.ts)
         for (const s of careerHud.get(career)?.scripts.keys() ?? []) takenScripts.add(qb.checksum(s));
+        const injected = compileNs === undefined ? undefined : careerInjected(career, compileNs).bodies;
         const defs = careerDefinitions.buildSourceDefinitions({
             id: career.id,
+            ...(injected === undefined ? {} : { injected }),
             game: career.game,
             scripts,
             staging: path.dirname(folder),
@@ -4221,12 +4257,13 @@ export function addToLevels(text: string, careers: readonly Career[]): string {
     text = withFrontEndMenus(text, new Set(careers.flatMap(careerFrontEndLoads)));
     // (round CAREERMOVES: each career's trick set and its scripts)
     const sets =
-        careers.map((c) => careerTricks.get(c)?.ns ?? "").join("\n") +
+        // (round FSPAUSE2: the injected parts - INJECTED_PARTS, the career's code for its source definitions too)
+        careers.map((c) => injectedTricks(c) ?? "").join("\n") +
         careerAnimsScripts(careers) +
-        careers.map((c) => careerCas.get(c)?.ns ?? "").join("") + // (round CAREERCAS)
+        careers.map((c) => injectedCas(c) ?? "").join("") + // (round CAREERCAS)
         careers.map((c) => careerSourceDefs.get(c)?.ns ?? "").join("") + // (round SRCDEFS)
-        careers.map((c) => careerCheatsOf.get(c)?.ns ?? "").join("") + // (round T3CHEATS)
-        careers.map((c) => careerFrontEnd.get(c)?.ns ?? "").join("") + // (round CAREERSHOP2)
+        careers.map((c) => injectedCheats(c) ?? "").join("") + // (round T3CHEATS)
+        careers.map((c) => injectedFrontEnd(c) ?? "").join("") + // (round CAREERSHOP2)
         (careers.some((c) => careerCheatsOf.has(c)) ? CHEAT_SCRIPTS : "") +
         (careers.some((c) => careerMoviesOf.has(c)) ? MOVIES_SCRIPTS : ""); // (round T3CHEATS3)
     return beforeRegister(

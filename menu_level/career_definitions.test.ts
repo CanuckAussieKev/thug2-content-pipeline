@@ -11,15 +11,18 @@ import {
     _test,
     bodiesOf,
     globalsGlobal,
+    injectedOnly,
     layerGlobal,
     levelLoadRenames,
     physicsStructure,
     renameNames,
+    type SourceDefinitionsInput,
     sourceName,
+    stagedCareerCode,
     stepResetNs,
     stepResets,
 } from "./career_definitions.ts";
-import { emptyDefinitions } from "./career_resolution.ts";
+import { emptyDefinitions, HostList, thug2Resolved } from "./career_resolution.ts";
 
 test("the career's source layer names", () => {
     assert.equal(layerGlobal("thps4"), "thps4_source_layer");
@@ -182,4 +185,48 @@ test("(round T3TUT4) a followed frame step's THUG2 state the source's step can't
         stepResetNs("x_level_GameFlow_PlayRun", "x_src_GameFlow_PlayRun", resets, names),
         "script x_level_GameFlow_PlayRun {\n    change is_changing_levels=0\n    x_src_GameFlow_PlayRun <...>\n}\n",
     );
+});
+
+test("(round FSPAUSE2) a global an injected career script names is the career's code's: resolved by the rule, so the source definitions hold it", () => {
+    // THUG1's cheat_reallygivelevels as the pipeline injects it (`thug1_cheat_cheat_reallygivelevels`, career_cheats.ts):
+    // PortedCareer_SetFlag flag=LEVEL_UNLOCKED_AU - a global THUG1's and THUG2's scripts both define, differently
+    const n = (x: string): Tok => nameTok(checksum(x), 0);
+    const source = emptyDefinitions();
+    const thug2 = emptyDefinitions();
+    source.globals.set(checksum("LEVEL_UNLOCKED_AU"), "1");
+    source.names.set(checksum("LEVEL_UNLOCKED_AU"), "LEVEL_UNLOCKED_AU");
+    source.files.set(checksum("LEVEL_UNLOCKED_AU"), "levels.qb");
+    thug2.globals.set(checksum("LEVEL_UNLOCKED_AU"), "2");
+    const cheat = checksum("thug1_cheat_cheat_reallygivelevels");
+    const injected = new Map([
+        [cheat, [n("PortedCareer_SetFlag"), n("flag"), new Tok(0x07, Buffer.alloc(0), 0), n("LEVEL_UNLOCKED_AU")]],
+    ]);
+    const staging = fs.mkdtempSync(path.join(os.tmpdir(), "fspause2-"));
+    try {
+        const input = {
+            id: "thug1",
+            staging,
+            taken: { scripts: [], globals: [] },
+            injected,
+        } as unknown as SourceDefinitionsInput;
+        const code = stagedCareerCode(input);
+        assert.ok(code.scripts.has(cheat), "an injected script is the career's own definition");
+        const rows = thug2Resolved(code, source, thug2, new HostList([]));
+        // (wanted: differing, no host entry - buildSourceDefinitions brings the source's value into the source globals)
+        assert.deepEqual(
+            rows.filter((r) => !r.alike && r.host === null).map((r) => [r.kind, r.name]),
+            [["global", "LEVEL_UNLOCKED_AU"]],
+        );
+        // (without its injected scripts the career's code never named it: what --check found, the source globals lacked)
+        const without = thug2Resolved(
+            stagedCareerCode({ ...input, injected: new Map() }),
+            source,
+            thug2,
+            new HostList([]),
+        );
+        assert.deepEqual(without, []);
+        assert.deepEqual(injectedOnly(rows, without), ["global LEVEL_UNLOCKED_AU (the source's)"]);
+    } finally {
+        fs.rmSync(staging, { recursive: true, force: true });
+    }
 });
