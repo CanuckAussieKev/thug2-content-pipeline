@@ -12,6 +12,7 @@ import {
     type CareerCode,
     careerEntries,
     casLayer,
+    changedGlobals,
     checkEnums,
     emptyCode,
     emptyDefinitions,
@@ -30,6 +31,56 @@ import {
 } from "./career_resolution.ts";
 
 const n = (s: string): Tok => new Tok(0x16, Buffer.from(Uint32Array.of(checksum(s)).buffer), 0);
+const op = (t: number): Tok => new Tok(t, Buffer.alloc(0), 0);
+
+test("(TWIN11) a global the source's code changes is its game's state: never alike THUG2's of the same value", () => {
+    // Car_CheckForSkater01: `Change Car_CheckForSkater_Pause=(Car_CheckForSkater_Pause + 1)`, then
+    // `Change Other={a=1}` (a structure's key isn't changed) and a statement that isn't a Change
+    const body = [
+        op(0x01),
+        n("Change"),
+        n("Car_CheckForSkater_Pause"),
+        op(0x07),
+        op(0x0e),
+        n("Car_CheckForSkater_Pause"),
+        op(0x0f),
+        op(0x01),
+        n("Change"),
+        n("Other"),
+        op(0x07),
+        op(0x03),
+        n("a"),
+        op(0x07),
+        op(0x04),
+        op(0x01),
+        n("Wait"),
+        n("NotChanged"),
+        op(0x07),
+    ];
+    assert.deepEqual(
+        [...changedGlobals(body)].sort(),
+        [checksum("Car_CheckForSkater_Pause"), checksum("Other")].sort(),
+    );
+    const source = emptyDefinitions();
+    const thug2 = emptyDefinitions();
+    for (const g of ["Car_CheckForSkater_Pause", "Constant"]) {
+        source.globals.set(checksum(g), "1");
+        thug2.globals.set(checksum(g), "1");
+        source.names.set(checksum(g), g);
+    }
+    source.scripts.set(checksum("Car_CheckForSkater01"), "car");
+    source.bodies.set(checksum("Car_CheckForSkater01"), body);
+    const code: CareerCode = {
+        bodies: new Map([["nj.qb", new Map([[checksum("caller"), [n("Car_CheckForSkater01"), n("Constant")]]])]]),
+        scripts: new Set([checksum("caller")]),
+        globals: new Set(),
+        names: new Map(),
+    };
+    const rows = thug2Resolved(code, source, thug2, new Map());
+    const row = (name: string) => rows.find((r) => r.name === name);
+    assert.equal(row("Car_CheckForSkater_Pause")?.alike, false); // (reached through the script's body)
+    assert.equal(row("Constant")?.alike, true);
+});
 
 test("a name the career doesn't define resolves to THUG2's; its own, its layer's and the source-only ones don't count", () => {
     const source = emptyDefinitions();
