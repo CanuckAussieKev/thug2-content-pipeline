@@ -209,7 +209,7 @@
     {"name": "leave_front_end", "sites": ["game/skate/skate_net.cpp"]},
     {"name": "level_editor_enter", "sites": ["editor/level_editor_open.cpp", "editor/level_editor_play.cpp"]},
     {"name": "level_editor_exit", "sites": ["editor/level_editor.cpp"]},
-    {"name": "level_select_change_level", "sites": ["devtools/physrec.cpp", "frontend/new_frontend.cpp", "game/front_end/start_level.cpp"]},
+    {"name": "level_select_change_level", "sites": ["devtools/physrec.cpp", "frontend/new_frontend.cpp", "game/front_end/start_level.cpp", "game/online/lan_test.cpp"]},
     {"name": "level_select_change_level_quit", "sites": ["devtools/demo.cpp", "editor/level_editor_shell.cpp"]},
     {"name": "level_select_created_park_menu", "sites": ["frontend/new_frontend.cpp"]},
     {"name": "load_permanent_assets", "sites": ["game/skate/skate_module_state.cpp"]},
