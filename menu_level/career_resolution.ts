@@ -335,6 +335,7 @@ export function readThug2(game: string): Definitions {
 export const INSTALLED_SCRIPTS = ["skater_layer", "front_end_layer", "source_layer"];
 export const INSTALLED_GLOBALS = ["trick_set", "cas_set", "source_globals"];
 export const TAKEN_OUT = ["trick_set_lacks"];
+export const LEVEL_LAYER = "level_layer"; // (round T3TUT4: free skate's - not the career's)
 
 // What a career defines or installs itself, from the overlay's levels.qb (`<id>_*`).
 export function careerOwn(levelsQb: Uint8Array, id: string, into: CareerCode): void {
@@ -342,13 +343,23 @@ export function careerOwn(levelsQb: Uint8Array, id: string, into: CareerCode): v
     for (const [k, v] of shared.names) if (!into.names.has(k)) into.names.set(k, v);
     const own = new Map<number, readonly scriptPort.Tok[]>();
     const prefix = `${id}_`;
+    const q = new qb.QbFile(levelsQb, "levels.qb", true);
+    // (round T3TUT4) the scripts only its level layer installs (`<id>_level_layer`, free skate's - career_moves.h
+    // place_level_layer: never while the career runs) aren't the career's code: THPS3's game flow steps
+    const installedBy = (part: string): Set<number> => {
+        const v = q.globals.find(([k]) => (q.names.get(k.value) ?? "").toLowerCase() === prefix + part)?.[1];
+        const out = new Set<number>();
+        if (v instanceof Struct) for (const [, to] of v.entries) if (to instanceof Name) out.add(to.value);
+        return out;
+    };
+    const careerInstalled = new Set(INSTALLED_SCRIPTS.flatMap((part) => [...installedBy(part)]));
+    const levelOnly = new Set([...installedBy(LEVEL_LAYER)].filter((s) => !careerInstalled.has(s)));
     for (const [k, v] of shared.scripts) {
-        if (!(shared.names.get(k) ?? "").toLowerCase().startsWith(prefix)) continue;
+        if (!(shared.names.get(k) ?? "").toLowerCase().startsWith(prefix) || levelOnly.has(k)) continue;
         own.set(k, v);
         into.scripts.add(k);
     }
     into.bodies.set("levels.qb", own);
-    const q = new qb.QbFile(levelsQb, "levels.qb", true);
     for (const [k, v] of q.globals) {
         const name = (q.names.get(k.value) ?? "").toLowerCase();
         if (!name.startsWith(prefix)) continue;
