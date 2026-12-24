@@ -323,6 +323,100 @@ const STATS_REMINDER_ITEM = String.raw`script ported_career_stats_reminder_item 
 // (CalculateFinalScores, the level's once_on_exit - EndRunScript -, and its `SwitchToMenu menu=end_run_menu`: the
 // layer's LEVEL_SWITCH_TO_MENU end_run, the end-of-run list). Before, it only reopened the pause list, and the run
 // never ended.
+// (round T3CEND) THPS3's end of a run in its career (gameflow.qb GameFlow_End, the career's step - ported_careers.ts
+// LAYER_REWRITES THPS3), its screens and state as ours:
+//   LEVEL_SWITCH_TO_MENU `stats` - THPS3's `SwitchToMenu menu=stats_menu` (a stat point got this run:
+//     JustGotFlag GOAL_STAT_POINT<n>), then pause_game_flow: in the career the career's stats screen
+//     (create_classic_stats_menu), the game flow held until it is done (LEVEL_PAUSE_GAME_FLOW) and the points saved;
+//   LEVEL_SWITCH_TO_MENU `save` (with `end_run`) - THPS3's `SwitchToMenu menu=savegame_yesno_menu` (PROMPT_FOR_SAVE: a
+//     goal got this run - EndGame sets it): its Yes saved (InGameSave), its No went on; both to end_run_menu. The
+//     career saves itself (PAUSE_MISSING save_game: no memory card): saved, then the end-of-run list - port decision
+//     D-184;
+//   LEVEL_UPDATE_RECORDS - THPS3's UpdateRecords (0x00420860: the run's records into the level's): the career's level
+//     records (PortedCareer_RecordRun), not in a competition level (GameFlow_End's `if IsCompetition {} else`); THUG2's
+//     UpdateRecords outside a career (a THPS3 level in THUG2's single session);
+//   LEVEL_STATISTICS_SCREEN - THPS3's statistics_screen (records.qb: GetRecordText 0x004207B0 -> 0x0043AAA0; the
+//     run's "Statistics", then - NewRecord - the initials, then Records_screen's "Level Records", each until X): in the
+//     career the new front end's dialogs of the same lines (PortedCareer_RunStatistics), not in a competition level;
+//     the source's screen outside a career. The initials and the records' top-five tables have no equivalent (the
+//     career keeps each record's best, no initials): port decision D-185;
+//   LEVEL_PAUSE_GAME_FLOW / LEVEL_UNPAUSE_GAME_FLOW - THPS3's PauseGameFlow / UnpauseGameFlow (0x00421CC0 / 0x00421D30:
+//     the game flow script held until a screen lets it go): held while one of these screens is up (FLOW_HELD).
+export const LEVEL_UPDATE_RECORDS = "ported_level_update_records";
+export const LEVEL_STATISTICS_SCREEN = "ported_level_statistics_screen";
+export const LEVEL_PAUSE_GAME_FLOW = "ported_level_pause_game_flow";
+export const LEVEL_UNPAUSE_GAME_FLOW = "ported_level_unpause_game_flow";
+const FLOW_HELD = "ported_level_game_flow_held";
+const FLOW_DIALOG = "ported_level_flow_dialog";
+const IN_CAREER_COMPETITION = "(ported_career_level_competition = 1)";
+function flowEndScripts(): string {
+    return String.raw`${FLOW_HELD} = 0
+script ${LEVEL_PAUSE_GAME_FLOW} {
+    while {
+        if (${FLOW_HELD} = 0) {
+            break
+        }
+        wait 1 gameframe
+    } repeat
+}
+script ${LEVEL_UNPAUSE_GAME_FLOW} {
+    change ${FLOW_HELD}=0
+}
+script ${LEVEL_UPDATE_RECORDS} {
+    if GameModeEquals is_ported_career {
+        if ${IN_CAREER_COMPETITION} {
+            return
+        }
+        printf "ported level: the run's records (UpdateRecords)"
+        PortedCareer_RecordRun
+    } else {
+        UpdateRecords
+    }
+}
+script ${FLOW_DIALOG} {
+    PauseGame
+    change ${FLOW_HELD}=1
+    create_snazzy_dialog_box {title=<title> text=<text> text_dims=(400.0, 0.0) no_bg buttons=[{font=small text="CONTINUE" pad_choose_script=${FLOW_DIALOG}_done}]}
+    ${LEVEL_PAUSE_GAME_FLOW}
+    UnPauseGame
+}
+script ${FLOW_DIALOG}_done {
+    dialog_box_exit
+    ${LEVEL_UNPAUSE_GAME_FLOW}
+}
+script ${LEVEL_STATISTICS_SCREEN} {
+    if ! GameModeEquals is_ported_career {
+        statistics_screen
+        return
+    }
+    if ${IN_CAREER_COMPETITION} {
+        return
+    }
+    if ! PortedCareer_RunStatistics {
+        return
+    }
+    printf "ported level: the run's statistics (statistics_screen)"
+    best = 0
+    if StructureContains structure=<records> high_score {
+        best = (<records>.high_score)
+    }
+    FormatText TextName=text "Total Score: %a\\nHigh Score: %b\\nLongest Grind: %c\\nLongest Manual: %e\\nLongest Lip: %g\\nLongest Combo: %h\\nBest Combo: %k points" a=<high_score> b=<best> c=<longest_grind_text> e=<longest_manual_text> g=<longest_lip_text> h=<longest_combo_text> k=<best_combo>
+    ${FLOW_DIALOG} title="STATISTICS" text=<text>
+    if StructureContains structure=<records> high_score {
+        FormatText TextName=text "High Score: %a\\nBest Combo: %b points\\nLongest Grind: %c\\nLongest Manual: %e\\nLongest Lip: %g\\nLongest Combo: %h" a=(<records>.high_score) b=(<records>.best_combo) c=(<records>.longest_grind_text) e=(<records>.longest_manual_text) g=(<records>.longest_lip_text) h=(<records>.longest_combo_text)
+        ${FLOW_DIALOG} title="LEVEL RECORDS" text=<text>
+    }
+}
+script ported_level_stats_done {
+    if ScreenElementExists id=current_menu_anchor {
+        DestroyScreenElement id=current_menu_anchor
+    }
+    PortedCareer_Save
+    ${LEVEL_UNPAUSE_GAME_FLOW}
+}
+`;
+}
+
 export const LEVEL_PAUSE_BUILDER = "ported_level_pause_menu";
 const LEVEL_PAUSE_CHOOSE = "ported_level_pause_choose";
 export function levelPauseScripts(): string {
@@ -356,6 +450,19 @@ script ${LEVEL_END_RUN} {
     EndRun
 }
 script ${levelPause.LEVEL_SWITCH_TO_MENU} {
+    if GotParam stats {
+        if GameModeEquals is_ported_career {
+            printf "ported level: a stat point got this run - the career's stats (stats_menu)"
+            PauseGame
+            change ${FLOW_HELD}=1
+            create_classic_stats_menu done_button_pad_choose_script=ported_level_stats_done
+        }
+        return
+    }
+    if GotParam save {
+        printf "ported level: a goal got this run - the career saved (savegame_yesno_menu)"
+        PortedCareer_Save
+    }
     if ! InNetGame {
         PauseGame
         GoalManager_PauseAllGoals
@@ -443,6 +550,7 @@ export function pauseScripts(): string {
         items +
         STATS_REMINDER_ITEM +
         levelPauseScripts() +
+        flowEndScripts() +
         `script ${END_COMPETITION_SCRIPT} {
     if GoalManager_IsInCompetition {
         change ${COMP_ENDING_GLOBAL}=1

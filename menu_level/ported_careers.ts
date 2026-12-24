@@ -104,7 +104,14 @@ import {
     thug2ScriptFiles,
 } from "./career_moves.ts";
 import { type CareerMovies, careerMovies, MOVIES_SCRIPTS } from "./career_movies.ts";
-import { addCompetitionEnd, pauseEntryText } from "./career_pause.ts";
+import {
+    addCompetitionEnd,
+    LEVEL_PAUSE_GAME_FLOW,
+    LEVEL_STATISTICS_SCREEN,
+    LEVEL_UNPAUSE_GAME_FLOW,
+    LEVEL_UPDATE_RECORDS,
+    pauseEntryText,
+} from "./career_pause.ts";
 import {
     careerPhysics,
     ENGINE_DIFFERENCES,
@@ -821,18 +828,51 @@ const careerLevelRewrite = (): [number, Rewrite] => [
     qb.checksum("CareerLevelIs"),
     (toks) => [scriptPort.nameTok(qb.checksum(portedLevels.SOURCE_CAREER_LEVEL_IS), toks[0]!.i), ...toks.slice(1)],
 ];
+// (round T3CEND) A source command run as a script or command of ours of the same arguments.
+const renameRewrite = (from: string, to: string): [number, Rewrite] => [
+    qb.checksum(from),
+    (toks) => [scriptPort.nameTok(qb.checksum(to), toks[0]!.i), ...toks.slice(1)],
+];
+// (round T3CEND) THPS3's end of a run in its career (gameflow.qb GameFlow_End, now the THPS3 career's step - career_resolution.ts
+// careerFlowHosts) with THPS3's state:
+//   IsCareerMode (0x00421540: the game mode's is_career) - THPS3's career is the ported career mode
+//     (GameModeEquals is_ported_career; THUG2's IsCareerMode is its story mode's is_career, 0 in the ported modes);
+//   UpdateRecords (0x00420860 -> 0x0043A8A0: the run's records into the level's) - the career's level records
+//     (career_pause.ts LEVEL_UPDATE_RECORDS: PortedCareer_RecordRun; THUG2's elsewhere);
+//   statistics_screen (records.qb: the run's Statistics, the new-record initials, the Level Records - GetRecordText
+//     0x004207B0) - the new front end's screens of them in the career (LEVEL_STATISTICS_SCREEN);
+//   JustGotFlag flag=<bit> (0x00420DD0: the level's flag bit got) - the career flag of that bit
+//     (PortedCareer_JustGotLevelFlagBit: GameFlow_End's GOAL_STAT_POINT<n>, the level's stat points);
+//   PauseGameFlow / UnpauseGameFlow (0x00421CC0 / 0x00421D30 -> 0x00437BF0: the game flow script held until a screen
+//     lets it go - stats_menu's, the statistics screens' X) -
+//     LEVEL_PAUSE_GAME_FLOW / LEVEL_UNPAUSE_GAME_FLOW: held while a screen of ours that lets it go is up.
 const LAYER_REWRITES: Readonly<Record<string, () => ReadonlyMap<number, Rewrite>>> = {
     THPS3: () =>
         new Map([
             careerLevelRewrite(),
             [qb.checksum("SwitchToMenu"), levelPause.switchToMenuRewrite(thps3Pause.SWITCHED_MENUS)],
+            [
+                qb.checksum("IsCareerMode"),
+                (toks) => [
+                    scriptPort.nameTok(qb.checksum("GameModeEquals"), toks[0]!.i),
+                    scriptPort.nameTok(qb.checksum("is_ported_career"), toks[0]!.i),
+                    ...toks.slice(1),
+                ],
+            ],
+            renameRewrite("UpdateRecords", LEVEL_UPDATE_RECORDS),
+            renameRewrite("statistics_screen", LEVEL_STATISTICS_SCREEN),
+            renameRewrite("JustGotFlag", "PortedCareer_JustGotLevelFlagBit"),
+            renameRewrite("PauseGameFlow", LEVEL_PAUSE_GAME_FLOW),
+            renameRewrite("UnpauseGameFlow", LEVEL_UNPAUSE_GAME_FLOW),
         ]),
     THPS4: () => new Map([careerLevelRewrite()]),
     THUG1: () => new Map([careerLevelRewrite()]),
 };
 // (round T3INTRO3) The source commands THUG2 hasn't that a game's LAYER_REWRITES rewrite: taken as there, so the translator
 // runs the rewrite (a statement it returns null for is left out and reported, as before)
-const LAYER_PROVIDED: Readonly<Record<string, readonly string[]>> = { THPS3: ["SwitchToMenu"] };
+const LAYER_PROVIDED: Readonly<Record<string, readonly string[]>> = {
+    THPS3: ["SwitchToMenu", "PauseGameFlow", "UnpauseGameFlow"],
+};
 
 const LAYER_MESSAGES: Readonly<Record<string, LayerMessages>> = {
     THPS3: {
@@ -1502,6 +1542,7 @@ export function addSourceDefinitions(
             id: career.id,
             ...(injected === undefined ? {} : { injected }),
             game: career.game,
+            ...(career.flow === undefined ? {} : { flow: career.flow }),
             scripts,
             staging: path.dirname(folder),
             thug2,
@@ -2553,23 +2594,11 @@ script ported_career_own_run_start_spawned {
     classic_mode_done_with_intro
 }
 script ported_career_own_end_run {
-    change classic_mode_in_end_run_sequence=1
     if ScreenElementExists id=current_menu_anchor {
         exit_pause_menu dont_restore_start_key_binding
     }
-    end_run = (ported_career_level_end_run)
-    if ScriptExists <end_run> {
-        printf "ported career: the level's end-of-run script"
-        <end_run>
-    }
-    PortedCareer_RecordRun
-    PauseGame
-    kill_start_key_binding
-    set_pause_menu_allow_continue off
-    if ScreenElementExists id=current_menu_anchor {
-        DestroyScreenElement id=current_menu_anchor
-    }
-    classic_mode_do_high_scores
+    printf "ported career: the run ends through the game flow (EndRun)"
+    EndRun
 }
 script ported_career_retry {
     if (ported_career_level_start_goal = none) {
@@ -4769,11 +4798,15 @@ const PROCESS_INTRO_ANCHOR = "script classic_mode_process_intro_cameras ";
 // that changes level (0x00438BA0) and ReinsertSkaters (0x00422880), so StartRunScript (its goal intro, GameStart's
 // cameras, the score goals) runs once per level load - THPS3's career asked it in GameFlow_Startup, which a retry runs
 // again with the flag spent. Before, a global set at every load and after every run's end reran it each run. At the run's end
-// (classic_mode_end_run) ported_career_own_end_run - the pause menu closed first when the run was ended from it (as
-// classic's end cameras do, PlayClassicIntroCameras), its end_run_script, then the run recorded and the game paused for
-// the end-of-run menus (classic_mode_do_high_scores: stats, save, the pause menu). (round REACH-T3GOALS2: not classic's
-// goals screen too - THPS3's end of run lists the goals itself, EndGame's ListAllGoals, and waits for X: THPS3's
-// GameFlow_End goes from there to its statistics, stats and save screens)
+// (classic_mode_end_run: END RUN - classic_mode_choose_end_run expires the run's timed goal - and the clock running out
+// alike) ported_career_own_end_run - the pause menu closed first when the run was ended from it, then (round T3CEND) the
+// run ends through the game flow, as THPS3's End Run (do_backend_end_run: EndRun 0x004216F0) and its clock
+// (ShouldEndRun 0x00422040 -> 0x00433D40: the time limit reached) ended it: EndRun, so the career's GameFlow_PlayRun /
+// GameFlow_WaitEnd / GameFlow_End - THPS3's (career_resolution.ts careerFlowHosts) - run its end: the level's
+// once_on_exit (EndRunScript - EndGame's goals got), the credits, the run's records, its statistics, the stats screen for
+// a stat point got, the save for a goal got, then the end-of-run list (career_pause.ts flowEndScripts). Before, the
+// career ran its end_run_script itself, recorded the run and went to classic's high scores / stats / save path, and
+// THUG2's GameFlow_End (the career's step then) did none of THPS3's.
 const RUN_START_ANCHOR = /^( {4})change ParseNodeArrayIgnoreGaps=0 *\n/gm;
 const RUN_START_GATE = (indent: string): string =>
     `${indent}if GameModeEquals is_ported_career {\n${indent}    if ! (ported_career_level_run = none) {\n` +

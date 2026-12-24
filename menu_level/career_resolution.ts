@@ -159,6 +159,34 @@ export function valueMentions(v: QbValue, out: number[] = []): number[] {
 // THUG2's runs.
 // (round SRCDEFS2) `engine`: the scripts THUG2's engine starts by name in the career (engineRoots) - roots as the career's
 // code is, with the engine's call sites as their callers; one only the source defines is a row too (`none`).
+// (round T3CEND) A career resolves THUG2's game flow frames as its levels do outside a career (thug2Resolved's
+// thug2Frames): the run loop is THUG2's StandardGameFlowBody, each step the source game's where it defines it - THPS3's
+// GameFlow_PlayRun / GameFlow_WaitEnd / GameFlow_End, whose end of a run (ShouldEndRun, EndRunSelected, then its
+// statistics, stats, save and end-of-run screens) its career ran. Before, a source game without THUG2's
+// StandardGameFlowBody (THPS3's StandardGameFlow is one script) kept THUG2's steps in its career: the run never ended
+// through THPS3's flow. One step stays THUG2's in a career whose runs the classic mode's host starts (its flow
+// `classic` - D-146: ported_careers.ts ported_career_own_run_start runs the source's start-of-run scripts from
+// classic_mode_play_intro_cams): THUG2's step that starts the classic mode's run - its body runs CLASSIC_RUN_START
+// (THUG2's GameFlow_StartRun). The source's step of that name is what the host runs already (the THPS3 converter's
+// thps3_career_run_start is GameFlow_StartRun's career block).
+export const CLASSIC_RUN_START = "classic_mode_play_intro_cams";
+export function careerFlowHosts(hosts: HostLookup, thug2: Definitions, flow: string | undefined): HostLookup {
+    if (flow !== "classic") return hosts;
+    const start = qb.checksum(CLASSIC_RUN_START);
+    const reason = `the classic mode's run start - its host runs the career's start-of-run scripts (D-146: ${CLASSIC_RUN_START})`;
+    const startsRun = (name: string): boolean => mentions(thug2.bodies.get(qb.checksum(name)) ?? []).includes(start);
+    return {
+        get: (name, file) => hosts.get(name, file) ?? (startsRun(name) ? reason : undefined),
+        follows: (name, file) => hosts.follows?.(name, file) === true,
+    };
+}
+// (round T3CEND) A converted career's flow (careers/<id>.json `flow`: career, classic, story), if it names one.
+export function careerFlow(root: string, id: string): string | undefined {
+    const json = path.join(root, `thug2-decomp-${id}`, "careers", `${id}.json`);
+    if (!fs.existsSync(json)) return undefined;
+    return (JSON.parse(fs.readFileSync(json, "utf-8")) as { flow?: string }).flow;
+}
+
 export function thug2Resolved(
     code: CareerCode,
     source: Definitions,
@@ -1148,7 +1176,9 @@ export function auditCareer(
         code,
         careerPrefix(path.join(game, `thug2-decomp-${id}`), id),
     );
-    const rows = thug2Resolved(code, source, thug2, hosts.forSource(source, thug2), engine);
+    // (round T3CEND: the game flow's frames resolved as the career's source layer resolves them - careerFlowHosts)
+    const lookup = careerFlowHosts(hosts.forSource(source, thug2), thug2, careerFlow(game, id));
+    const rows = thug2Resolved(code, source, thug2, lookup, engine, true);
     return { levels, rows, problems: checkEnums(rows, code, source, thug2, hosts) };
 }
 
