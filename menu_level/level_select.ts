@@ -31,14 +31,15 @@
 //   column of its own whose pad_up / pad_down handlers would get the section switch first; nothing else was in it
 //   outside development builds). level_select_valid_choice's dot animation goes over the section's list.
 //
-// The level editor's edited copies (src/game/front/level_editor_layout.h): one more section, EDITED LEVELS (OFFLINE),
+// The level editor's edited copies (src/game/front/level_editor_layout.h): one more section, EDITED LEVELS,
 // after the games' - Up from the first - while the game's LevelEditor_EditedLevels returns any (one entry for each level
 // with a saved layout: the level's own entry titled with the edited copy's name - else "<TEXT> (EDITED)" - flagged
 // edited_layout, its sign labelled with sign_label= - the name, else "EDITED" - map4). Never in the network level
-// select (in_server_options) or a network game. The section count is worked out each time (an edited copy can appear
-// or go: Reset level deletes it). level_select_change_level's first line is LevelEditor_PickLevel <...>: the game keeps
-// which was chosen - the edited copy (edited_layout) or the level as shipped - and puts the layout in place only for
-// the edited copy.
+// select (in_server_options); in a network game only for a LAN game's host (round EDMAKE4 - LevelEditor_EditedLevels
+// answers false elsewhere: the host's pick is the session's copy, which its players load or refuse). The section count
+// is worked out each time (an edited copy can appear or go: Reset level deletes it). level_select_change_level's first
+// line is LevelEditor_PickLevel <...>: the game keeps which was chosen - the edited copy (edited_layout) or the level as
+// shipped - and puts the layout in place only for the edited copy.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -1154,7 +1155,7 @@ export const MAP_SCALE = 1.14;
 export const HEADER_SCALE = 1.0;
 export const HEADER_ARROW_DX = 125.0;
 // The edited copies' section (the level editor's layouts).
-export const EDITED_TITLE = "EDITED LEVELS (OFFLINE)";
+export const EDITED_TITLE = "EDITED LEVELS";
 // (map4) The label on an edited copy's sign (sign_label=): in the sign's own space (68 x 72, its middle at 34, 36 - as
 // the sign's shadow), near its foot, small.
 export const SIGN_LABEL_POS: readonly [number, number] = [34.0, 64.0];
@@ -1252,11 +1253,11 @@ export function editLevelSelect(text: string, sectionList: readonly Section[]): 
     const getList = [
         "script level_select_get_section_list {",
         `    section_count = ${count} `,
+        // (round EDMAKE4: in a network game too - LevelEditor_EditedLevels answers false there but for a LAN game's
+        // host, whose pick is the session's edited level, loaded by every player who has the same copy)
         "    if (in_server_options = 0) {",
-        "        if ! InNetGame {",
-        "            if LevelEditor_EditedLevels {",
-        `                section_count = ${count + 1} `,
-        "            } ",
+        "        if LevelEditor_EditedLevels {",
+        `            section_count = ${count + 1} `,
         "        } ",
         "    } ",
         "    last_section = (<section_count> - 1) ",
