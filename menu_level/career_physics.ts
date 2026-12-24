@@ -164,6 +164,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "rail_jump_triggers_once",
     "wait_anim_time_divides",
     "vert_wall_turned_face_lost",
+    "line_triangle_sums_in_axis_order",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -554,6 +555,13 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
             "the air step 0x0056BAD0 follows the vert wall onto the face its feeler finds only when the root of the dot " +
             "of its normal with the wall's (x, z) - stored as a float, the root 0x005F8400 with no fabs - is above 0.02 " +
             "(0x0056C2DC-0x0056C316): a face turned away gives no root and the wall is lost (0x0056C277)",
+    },
+    // (round TWIN14)
+    line_triangle_sums_in_axis_order: {
+        THUG1:
+            "the line-triangle test 0x00415C70 (the world's, objects' and instances' line tests 0x00419310, " +
+            "0x004195D0, 0x0043D360): p, the offset and q stored as floats, the determinant, u and v each summed x, y, " +
+            "z, the distance's dot 0x00402110 y, x, z, 1.00001 a double (0x0062E2F8)",
     },
     wait_anim_time_divides: {
         THUG1:
