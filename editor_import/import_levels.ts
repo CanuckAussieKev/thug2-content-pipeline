@@ -20,7 +20,7 @@
 //   overlay  menu_level/make_menu_level.ts --game <THUG2>: the data overlay <THUG2>\thug2-decomp-data made again with
 //            every converted level. What make_menu_level makes only on request and this can't - the new front end's
 //            fonts (frontend\fonts\, --frontend-fonts) - is kept from the
-//            overlay that was there; <THUG2>\thug2-decomp-art.txt (the level select's picture choices) is used when
+//            overlay that was there (make_menu_level --keep); stopped part way, the overlay is left as it was; <THUG2>\thug2-decomp-art.txt (the level select's picture choices) is used when
 //            it is there. --thps2 ... --thp8: the games' folders, for their loading pictures (make_menu_level's).
 //
 // The source game's folder is only read. <THUG2> is the folder the converted levels go to (the game folder: the
@@ -306,32 +306,16 @@ const runNode = (args: readonly string[]): number =>
 // What make_menu_level makes only on request (kept from the overlay that was there).
 export const KEPT = [path.join("frontend", "fonts")];
 
+// The overlay made again (make_menu_level: built beside the one in use and put in its place only when the run worked -
+// a run stopped part way, by the editor's Cancel or the game closing, leaves the overlay as it was), with KEPT carried
+// over from it.
 function overlay(thug2: string, games: Partial<Record<Game, string>>): number {
-    const out = path.join(thug2, "thug2-decomp-data");
-    const aside = path.join(thug2, "thug2-decomp-data.kept");
-    fs.rmSync(aside, { recursive: true, force: true });
-    const kept: string[] = [];
-    for (const part of KEPT) {
-        if (!isDir(path.join(out, part))) continue;
-        fs.mkdirSync(path.dirname(path.join(aside, part)), { recursive: true });
-        fs.renameSync(path.join(out, part), path.join(aside, part));
-        kept.push(part);
-    }
     const args = [path.join(PIPELINE, "menu_level", "make_menu_level.ts"), "--game", thug2];
+    for (const part of KEPT) args.push("--keep", part);
     const choices = path.join(thug2, "thug2-decomp-art.txt");
     if (fs.existsSync(choices)) args.push("--art-choices", choices);
     for (const game of LOADING_ART_GAMES) if (games[game]) args.push(`--${game}`, games[game]);
-    const status = runNode(args);
-    // (put back whatever happened: a failed run leaves the overlay as far as it got)
-    for (const part of kept) {
-        const target = path.join(out, part);
-        if (isDir(target)) continue;
-        fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.renameSync(path.join(aside, part), target);
-        print(`kept ${target}`);
-    }
-    fs.rmSync(aside, { recursive: true, force: true });
-    return status;
+    return runNode(args);
 }
 
 const USAGE =

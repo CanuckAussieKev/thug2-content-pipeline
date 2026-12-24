@@ -256,8 +256,11 @@ function qbRoot(game: string): string {
     return game;
 }
 
-/** Every converted level of a game (each thug2-decomp-<id>\levels and the overlay's), checked. */
-export function checkGame(game: string): LevelCycles[] {
+/**
+ * Every converted level of a game (each thug2-decomp-<id>\levels and the overlay's), checked. `staged`: an overlay being
+ * made beside the one in use (make_menu_level's staging folder) - read in place of the overlay folder of the same name.
+ */
+export function checkGame(game: string, staged?: { overlay: string; folder: string }): LevelCycles[] {
     const root = qbRoot(game);
     const out: LevelCycles[] = [];
     if (!fs.existsSync(root)) return out;
@@ -265,7 +268,11 @@ export function checkGame(game: string): LevelCycles[] {
         .readdirSync(root)
         .filter((f) => f.startsWith("thug2-decomp-"))
         .sort()) {
-        const levels = installPath(root, folder, "levels");
+        const here = path.join(root, folder);
+        const levels =
+            staged && path.resolve(here).toLowerCase() === path.resolve(staged.overlay).toLowerCase()
+                ? installPath(staged.folder, "levels")
+                : installPath(root, folder, "levels");
         if (!fs.existsSync(levels) || !fs.statSync(levels).isDirectory()) continue;
         for (const level of fs.readdirSync(levels).sort()) {
             const dir = path.join(levels, level);

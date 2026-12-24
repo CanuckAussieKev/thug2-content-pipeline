@@ -8,8 +8,12 @@
 //     main menu.
 //
 //   node tools/pipeline/menu_level/make_menu_level.ts [--game C:\Games\THUG2] [--out <folder>] [--ns <ns.exe>]
+//                                                     [--keep <part>]...
 //
-// The overlay (default: <game>\thug2-decomp-data; emptied and made again each run) gets:
+// The overlay (default: <game>\thug2-decomp-data) is made again from nothing each run - in a staging folder beside it
+// (.<name>.new, which the game never reads), put in its place by a rename only when the whole run worked, so a run
+// stopped part way leaves the overlay in use whole; --keep <part> (a folder of it: frontend/fonts) carries that part of
+// the overlay in use into the new one. It gets:
 //   scripts\game\Levels.qb     the game's + Load_SkateShopLevel / Level_SkateShopLevel (the shop's scene, collision and its own
 //                              node array; level number LevelNum_Default, as the game's test levels).
 //   levels\skateshop\skateshop.qb  the shop's node array (skateshop_NodeArray) without the front end's parts: the
@@ -946,6 +950,7 @@ async function main(): Promise<number> {
         options: {
             game: { type: "string", default: "C:\\Games\\THUG2\\Game" },
             out: { type: "string" }, // the overlay folder (default: <game>\thug2-decomp-data)
+            keep: { type: "string", multiple: true }, // parts of the overlay in use carried into the new one (frontend/fonts)
             ns: { type: "string" }, // NeverScript's ns (default: found - npx thug2-neverscript where / fetch)
             compat: { type: "string", default: "thugpro" }, // none: THUG2's own levels without THUGPRO's edits (TP-42)
             "art-choices": { type: "string" }, // the level select's picture choices (thug2-decomp-art.txt: Q / E), baked in as the art
@@ -968,7 +973,12 @@ async function main(): Promise<number> {
     const tool = requireNs(values.ns);
     // (the install root or the game folder itself: C:\Games\THUG2 -> C:\Games\THUG2\Game - thug2-level-converter-core/lib/install.ts)
     game = resolveInstall(game, "thug2");
-    const out = values.out || path.join(game, "thug2-decomp-data");
+    // (round EDSAFE) The overlay is made beside the one in use - in a staging folder the game never reads - and put in its
+    // place by one rename only when the whole run has worked (swapOverlay). A run stopped part way (the level editor's
+    // Import cancelled, the game closed, a check failing) leaves the overlay in use as it was.
+    const live = path.resolve(values.out || path.join(game, "thug2-decomp-data"));
+    recoverOverlay(live);
+    const out = stagingOf(live);
 
     const pre = installPath(game, "Data", "pre");
     const qbScripts = path.join(pre, "qb_scripts.prx");
@@ -979,9 +989,8 @@ async function main(): Promise<number> {
     const missing = [qbScripts, menuScripts].filter((file) => !archiveExists(file));
     if (missing.length > 0) exitWith(`${missing.join(", ")} not found - nothing was changed`);
 
-    // The folder is ours: emptied first (a file left from an earlier layout would still be read).
-    const marker = path.join(out, MARKER);
-    if (isDir(out)) {
+    // The folder is ours: made again from nothing (a file left from an earlier layout would still be read).
+    if (isDir(live)) {
         const ours = new Set([
             "scripts",
             "levels",
@@ -994,18 +1003,27 @@ async function main(): Promise<number> {
             "hd_ui", // (an earlier version's upscaled menu files: emptied with the rest)
             "frontend",
         ]);
-        if (!fs.existsSync(marker) && !fs.readdirSync(out).every((name) => ours.has(name))) {
-            exitWith(`${out} has files this tool didn't make: not emptying it`);
+        if (!fs.existsSync(path.join(live, MARKER)) && !fs.readdirSync(live).every((name) => ours.has(name))) {
+            exitWith(`${live} has files this tool didn't make: not replacing it`);
         }
-        fs.rmSync(out, { recursive: true, force: true });
     }
+    fs.rmSync(out, { recursive: true, force: true }); // (a staging folder an earlier run left when it was stopped)
     fs.mkdirSync(out, { recursive: true });
+    const marker = path.join(out, MARKER);
+    // (what this run doesn't make but the overlay in use has, carried over - the editor's Import: frontend/fonts)
+    for (const part of values.keep ?? []) {
+        const from = path.join(live, ...part.split(/[\\/]/));
+        if (!isDir(from)) continue;
+        fs.cpSync(from, path.join(out, ...part.split(/[\\/]/)), { recursive: true });
+        print(`kept ${part} from ${live}`);
+    }
     writeText(
         marker,
         "Made by tools/pipeline/menu_level/make_menu_level.ts from the game's files; emptied and made again on each run.\n",
     );
 
     const work = fs.mkdtempSync(path.join(os.tmpdir(), "tmp"));
+    let placed = false; // (the staging folder is the overlay now: nothing to clear away)
     // A few of the game's scripts hold single-byte (code page) characters that aren't UTF-8 - net.qb's keyboard has "¦"
     // (0xA6): those are read and written back byte for byte (latin1), so the game gets its own bytes again.
     const singleByte = new Set<string>();
@@ -1791,21 +1809,71 @@ async function main(): Promise<number> {
         // And the proximity nodes whose scripts switch each other off without end (proxim_cycles.ts - round
         // SCHCRASH): every converted level of the game and the overlay's - a cycle is a stack overflow as the level
         // loads; the run fails.
-        const cycles = proximCycles.checkGame(game);
+        const cycles = proximCycles.checkGame(game, { overlay: live, folder: out });
         for (const line of proximCycles.reportLines(cycles).filter((l) => !l.endsWith("no cycle"))) print(line);
         if (cycles.some((l) => l.cycles.length)) return 1;
+        // Every check passed: the new overlay in place of the one in use.
+        const swap = swapOverlay(live, out);
+        if (swap) {
+            print(`ERROR - ${swap}`);
+            return 1;
+        }
+        placed = true;
+        print(`overlay: ${live} made again`);
         // Last, on an unpacked game: the overlay's .qb / .ts pairs brought into step (core qbts/sync.ts syncWritten) -
         // the TypeScript of every script written now made from it, so both script engines run the same overlay.
-        // Nothing on a packed game.
-        const synced = syncWritten(out);
+        // Nothing on a packed game. (On the overlay in place: the sync knows the game's folders by name.)
+        const synced = syncWritten(live);
         if (synced) {
             for (const line of syncReportLines(synced)) print(`overlay scripts (unpacked game): ${line}`);
             if (synced.errors.length || synced.failed.length) return 1;
         }
     } finally {
         fs.rmSync(work, { recursive: true, force: true });
+        if (!placed) fs.rmSync(out, { recursive: true, force: true });
     }
     return 0;
+}
+
+// (round EDSAFE) The staging folder beside an overlay: a name the game never reads (no thug2-decomp- prefix).
+export function stagingOf(live: string): string {
+    return path.join(path.dirname(live), `.${path.basename(live)}.new`);
+}
+// The overlay a swap moved aside, until the new one is in place.
+export function asideOf(live: string): string {
+    return path.join(path.dirname(live), `.${path.basename(live)}.old`);
+}
+
+/** A swap stopped between its two renames (the process ended there): the overlay that was in use put back. */
+export function recoverOverlay(live: string): void {
+    const aside = asideOf(live);
+    if (!isDir(aside)) return;
+    if (isDir(live)) fs.rmSync(aside, { recursive: true, force: true });
+    else fs.renameSync(aside, live);
+}
+
+/**
+ * `staged` put in place of `live` (the old one moved aside, the new one renamed in, the old one removed). An error's
+ * text when it couldn't be (the overlay in use is then left as it was), else null.
+ */
+export function swapOverlay(live: string, staged: string): string | null {
+    const aside = asideOf(live);
+    fs.rmSync(aside, { recursive: true, force: true });
+    if (isDir(live)) {
+        try {
+            fs.renameSync(live, aside);
+        } catch (e) {
+            return `${live} couldn't be replaced (${(e as Error).message}) - left as it was`;
+        }
+    }
+    try {
+        fs.renameSync(staged, live);
+    } catch (e) {
+        if (isDir(aside)) fs.renameSync(aside, live);
+        return `the new overlay couldn't be put in place (${(e as Error).message}) - ${live} left as it was`;
+    }
+    fs.rmSync(aside, { recursive: true, force: true });
+    return null;
 }
 
 if (isMain(import.meta.url)) await runMain(() => main());
