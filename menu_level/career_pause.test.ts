@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as levelPause from "thug2-level-converter-core/level_port/level_pause.ts";
 import * as thps3Pause from "thug2-thps3-level-converter/thps3_levels/thps3_pause.ts";
+import * as thps4Pause from "thug2-thps4-level-converter/thps4_levels/thps4_pause.ts";
+import * as thug1Pause from "thug2-thug1-level-converter/thug1_levels/thug1_pause.ts";
 import {
     addCareerPauseMenu,
     addCompetitionEnd,
@@ -11,8 +13,10 @@ import {
     PAUSE_MISSING,
     pauseArray,
     pauseEntryText,
+    pauseScreens,
     pauseScripts,
 } from "./career_pause.ts";
+import { readHosts } from "./career_resolution.ts";
 import { type Career, careersGlobal } from "./ported_careers.ts";
 
 // (round THPS3PAUSE) a ported career's pause menu is its source game's list
@@ -171,4 +175,21 @@ test("the pause menu's tools as a script; a level's End Run list (round T3TUT3)"
         text,
         /^script ported_pause_level_end_run \{\n {4}if ! root_window:GetSingleTag no_exit_pause_menu \{/m,
     );
+});
+
+test("(round FSPAUSE) THPS4's and THUG1's free-skate lists name only the pause menu's items; the pause menu and its items' screens stay THUG2's", () => {
+    for (const shared of [thps4Pause.FREE_SKATE_SHARED, thug1Pause.FREE_SKATE_SHARED])
+        for (const item of shared.values()) assert.equal(pauseArray([item]), levelPause.pauseItemScript(item));
+    const screens = pauseScreens();
+    for (const name of ["create_pause_menu", "launch_level_select_menu", "launch_gap_menu", "handle_pause_continue"])
+        assert.ok(screens.has(name), name);
+    const hosts = readHosts().forSource({
+        names: new Map(),
+        scripts: new Map(),
+        globals: new Map(),
+        values: new Map(),
+        bodies: new Map(),
+        files: new Map(),
+    } as never);
+    for (const name of screens) assert.ok(hosts.get(name) !== undefined, `${name} is a host`);
 });

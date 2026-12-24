@@ -1169,7 +1169,16 @@ async function main(): Promise<number> {
         }
         // (round SRCDEFS) every career's own game's definitions of the names its code reaches (career_definitions.ts) -
         // after its other parts (trick set, Create-a-Skater, HUD): what they install is theirs
-        for (const line of portedCareers.addSourceDefinitions(careers, game, decompile, scriptsAsNs)) print(line);
+        // (round FSPAUSE2) and of the names the scripts the overlay injects into the career reach (its cheats, its
+        // Create-a-Skater screens, its front-end layer): compiled as levels.qb is, for their bodies
+        const compileNs = (text: string): Uint8Array => {
+            const file = path.join(work, "career_injected.ns");
+            writeText(file, text);
+            ns(tool, "-c", file, "-o", `${file}.qb`, "-targetGame", "thug2");
+            return fs.readFileSync(`${file}.qb`);
+        };
+        for (const line of portedCareers.addSourceDefinitions(careers, game, decompile, scriptsAsNs, compileNs))
+            print(line);
         for (const line of portedCareers.writeSourceDefinitions(careers, out)) print(line);
         // (round T3COMP) THPS3's fonts for its messages (ported_career_hud.ts writeMessageFonts): wherever THPS3's levels
         // are - career or free skate - their messages load them; without them a message would have no font.

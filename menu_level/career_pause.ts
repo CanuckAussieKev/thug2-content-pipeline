@@ -160,6 +160,22 @@ const ITEMS: Readonly<Record<string, string>> = {
 `,
 };
 
+// (round FSPAUSE) The pause menu the new front end draws and the screens its items open: THUG2's create_pause_menu (the
+// one the hook in addCareerPauseMenu builds a career's list, a ported level's list or THUG2's own in) and every script
+// an item chooses (pad_choose_script= / callback= of ITEMS and the stats reminder, the level item's choose, the end of a
+// run's). A source game
+// that defines one of these names too - THPS4's and THUG1's gamemenu.qb create_pause_menu (their sprite menus, with their
+// own Save Game / Instant Replay / Debug Menu and pictures the port doesn't bring), THPS4's launch_level_select_menu /
+// launch_gap_menu, THUG1's handle_pause_continue - never has its own installed over THUG2's: career_resolution.ts's host
+// set `pause_menu` (career_resolution_hosts.json) keeps THUG2's in a career's source layer and in a level layer alike.
+export const PAUSE_MENU = "create_pause_menu";
+export function pauseScreens(): Set<string> {
+    const out = new Set<string>([PAUSE_MENU, LEVEL_PAUSE_CHOOSE, LEVEL_END_RUN]);
+    for (const body of [...Object.values(ITEMS), STATS_REMINDER_ITEM])
+        for (const m of body.matchAll(/\b(?:pad_choose_script|callback)=([A-Za-z_][A-Za-z0-9_]*)/g)) out.add(m[1]!);
+    return out;
+}
+
 // Items a source game's menu has that THUG2 has no system for: not made (see the header).
 export const PAUSE_MISSING: Readonly<Record<string, string>> = {
     save_game: "the career saves itself at every change; there is no memory card",
