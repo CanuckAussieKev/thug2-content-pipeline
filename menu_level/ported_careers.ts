@@ -802,6 +802,17 @@ const careerMoveRecords = new WeakMap<Career, MoveRecord[]>();
 // the layer's are written the same way (career_tricks.ts LayerMessages) - THPS3's LaunchPanelMessage /
 // LaunchLocalMessage in THPS3's own styles (the thps3 converter's messageRewrite). THPS4's levels keep THUG2's
 // LaunchPanelMessage (thps4_scripts.ts KEPT_IN): its layer's are kept as they are too.
+// (round T3INTRO2) A source game's commands its source layer runs with the source's state, by game: THPS3's CareerLevelIs
+// (THPS3.exe 0x00420720 - the career module's level, which every load script sets, in every mode) as the engine's
+// PortedCareer_CareerLevelIs, answered by the level structure's source_career_level (the THPS3 converter's
+// freeSkateCareerStateRewrites: its free-skate level scripts are rewritten so too). The layer's GameFlow_Startup /
+// GameFlow_StartRun (`if CareerLevelIs LevelNum_Tutorials {PauseMusic 1}`, the competition levels' Comp_Wait_RunStart_Setup)
+// and placing_screen ran THUG2's, its story mode's level: never a THPS3 level.
+const LAYER_REWRITES: Readonly<Record<string, () => ReadonlyMap<number, Rewrite>>> = {
+    THPS3: () =>
+        new Map([...thps3Messages.freeSkateCareerStateRewrites()].filter(([k]) => k === qb.checksum("CareerLevelIs"))),
+};
+
 const LAYER_MESSAGES: Readonly<Record<string, LayerMessages>> = {
     THPS3: {
         commands: thps3Messages.MESSAGE_COMMANDS,
@@ -1419,9 +1430,11 @@ export function addSourceDefinitions(
     const sourceRewrites = (
         tricks: { rewrites: ReadonlyMap<number, Rewrite>; provided: readonly number[] } | undefined,
         cheats: CareerCheats | undefined,
+        game: string,
     ): { rewrites?: ReadonlyMap<number, Rewrite>; provided?: readonly number[] } => {
-        if (tricks === undefined && cheats?.rewrites === undefined) return {};
-        const rewrites = new Map<number, Rewrite>(tricks?.rewrites ?? []);
+        const own = LAYER_REWRITES[game.toUpperCase()]?.() ?? new Map<number, Rewrite>();
+        if (tricks === undefined && cheats?.rewrites === undefined && !own.size) return {};
+        const rewrites = new Map<number, Rewrite>([...own, ...(tricks?.rewrites ?? [])]);
         for (const [k, own] of cheats?.rewrites ?? []) {
             const before = rewrites.get(k);
             rewrites.set(
@@ -1482,7 +1495,7 @@ export function addSourceDefinitions(
                       renames: tricks.renames,
                   }),
             // (the trick set's statement rewrites, and - round T1FLAGS3 - its cheats': THUG1's pause Options' codes row)
-            ...sourceRewrites(tricks, careerCheatsOf.get(career)),
+            ...sourceRewrites(tricks, careerCheatsOf.get(career), career.game),
             compileScripts,
             decompile,
             ...(tricks?.specialItems === undefined

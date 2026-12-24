@@ -170,7 +170,7 @@ const ITEMS: Readonly<Record<string, string>> = {
 // set `pause_menu` (career_resolution_hosts.json) keeps THUG2's in a career's source layer and in a level layer alike.
 export const PAUSE_MENU = "create_pause_menu";
 export function pauseScreens(): Set<string> {
-    const out = new Set<string>([PAUSE_MENU, LEVEL_PAUSE_CHOOSE, LEVEL_END_RUN]);
+    const out = new Set<string>([PAUSE_MENU, LEVEL_PAUSE_CHOOSE, LEVEL_END_RUN, levelPause.LEVEL_SWITCH_TO_MENU]);
     for (const body of [...Object.values(ITEMS), STATS_REMINDER_ITEM])
         for (const m of body.matchAll(/\b(?:pad_choose_script|callback)=([A-Za-z_][A-Za-z0-9_]*)/g)) out.add(m[1]!);
     return out;
@@ -308,6 +308,10 @@ const STATS_REMINDER_ITEM = String.raw`script ported_career_stats_reminder_item 
 }
 `;
 
+// (round T3INTRO2) A source script's SwitchToMenu of a menu the level's lists are (core LEVEL_SWITCH_TO_MENU - THPS3's
+// game_menu / end_run_menu, which its SwitchToMenu 0x00421A40 showed with the game paused): paused as Start pauses
+// (gamemenu_helpers.qb handle_start_pressed: PauseGame, the goals paused - not in a network game), then the pause menu
+// with the level's list, or with `end_run` its end-of-run list (no way back into the run, as LEVEL_END_RUN).
 // (round T3TUT2) A ported level's own pause menu in free skate (core level_port/level_pause.ts): the list script its
 // .qb has, built item by item as a career's; its own items close the pause menu and run their level script, as the
 // source's kill_menu items ran their target. (round T3TUT3) Once its End Run has ended the run (LEVEL_END_RUN: the
@@ -343,6 +347,18 @@ script ${LEVEL_PAUSE_CHOOSE} {
 }
 script ${LEVEL_END_RUN} {
     set_pause_menu_allow_continue off
+    create_pause_menu
+}
+script ${levelPause.LEVEL_SWITCH_TO_MENU} {
+    if ! InNetGame {
+        PauseGame
+        GoalManager_PauseAllGoals
+    }
+    if GotParam end_run {
+        set_pause_menu_allow_continue off
+    } else {
+        set_pause_menu_allow_continue
+    }
     create_pause_menu
 }
 `;
