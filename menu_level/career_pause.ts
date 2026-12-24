@@ -109,9 +109,9 @@ const ITEMS: Readonly<Record<string, string>> = {
         add_roundbar_menu_item text="END RUN" id=menu_classic_endrun pad_choose_script=classic_mode_choose_end_run
     }
 `,
-    // (round T3TUT3) THPS3's End Run in free skate (a ported level's own list, core level_pause.ts): the run ended - the
-    // pause menu again with no way back into the run and the level's end-of-run list (LEVEL_END_RUN), as THPS3's End Run
-    // went to its end-of-run menu
+    // (round T3TUT3) THPS3's End Run in free skate (a ported level's own list, core level_pause.ts): (round T3INTRO3) the
+    // run ended through the game flow (LEVEL_END_RUN), whose end shows the level's end-of-run list - no way back into
+    // the run -, as THPS3's End Run went to its end-of-run menu
     level_end_run: `    if ! ${END_OF_RUN} {
         add_roundbar_menu_item text="END RUN" id=menu_level_endrun pad_choose_script=${LEVEL_END_RUN}
     }
@@ -314,9 +314,15 @@ const STATS_REMINDER_ITEM = String.raw`script ported_career_stats_reminder_item 
 // with the level's list, or with `end_run` its end-of-run list (no way back into the run, as LEVEL_END_RUN).
 // (round T3TUT2) A ported level's own pause menu in free skate (core level_port/level_pause.ts): the list script its
 // .qb has, built item by item as a career's; its own items close the pause menu and run their level script, as the
-// source's kill_menu items ran their target. (round T3TUT3) Once its End Run has ended the run (LEVEL_END_RUN: the
-// pause menu without CONTINUE - set_pause_menu_allow_continue off, as THUG2's classic end of run - until a pause is
-// opened again, whose handle_start_pressed takes the tag away) the level's end-of-run list instead, where it has one.
+// source's kill_menu items ran their target. (round T3TUT3) Once its End Run has ended the run (the pause menu without
+// CONTINUE - set_pause_menu_allow_continue off, as THUG2's classic end of run - until a pause is opened again, whose
+// handle_start_pressed takes the tag away) the level's end-of-run list instead, where it has one.
+// (round T3INTRO3) LEVEL_END_RUN is THPS3's End Run (game.qb do_backend_end_run, a kill_menu item: the menu closed, then
+// EndRun 0x004216F0 - the run's end flag, skater +0xF2): the run loop ends through the game flow as THPS3's -
+// GameFlow_PlayRun's ShouldEndRun (0x00422040), GameFlow_WaitEnd's EndRunSelected (0x00422470), then GameFlow_End
+// (CalculateFinalScores, the level's once_on_exit - EndRunScript -, and its `SwitchToMenu menu=end_run_menu`: the
+// layer's LEVEL_SWITCH_TO_MENU end_run, the end-of-run list). Before, it only reopened the pause list, and the run
+// never ended.
 export const LEVEL_PAUSE_BUILDER = "ported_level_pause_menu";
 const LEVEL_PAUSE_CHOOSE = "ported_level_pause_choose";
 export function levelPauseScripts(): string {
@@ -346,8 +352,8 @@ script ${LEVEL_PAUSE_CHOOSE} {
     SpawnScript <target>
 }
 script ${LEVEL_END_RUN} {
-    set_pause_menu_allow_continue off
-    create_pause_menu
+    exit_pause_menu
+    EndRun
 }
 script ${levelPause.LEVEL_SWITCH_TO_MENU} {
     if ! InNetGame {

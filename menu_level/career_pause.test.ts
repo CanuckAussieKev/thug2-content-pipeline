@@ -169,7 +169,8 @@ test("the pause menu's tools as a script; a level's End Run list (round T3TUT3)"
     );
     assert.match(
         text,
-        /^script ported_level_end_run \{\n {4}set_pause_menu_allow_continue off\n {4}create_pause_menu\n\}/m,
+        // (round T3INTRO3: THPS3's do_backend_end_run - the menu closed, EndRun: the game flow ends the run)
+        /^script ported_level_end_run \{\n {4}exit_pause_menu\n {4}EndRun\n\}/m,
     );
     assert.match(
         text,

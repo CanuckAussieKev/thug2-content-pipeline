@@ -417,6 +417,10 @@ test("a level with its own run runs it in place of classic's intro and end-of-ru
         /^script ported_career_own_end_run \{\n {4}change classic_mode_in_end_run_sequence=1\n {4}if ScreenElementExists id=current_menu_anchor \{\n {8}exit_pause_menu dont_restore_start_key_binding\n {4}\}\n[^}]*<end_run>\n {4}\}\n {4}PortedCareer_RecordRun\n {4}PauseGame\n[\s\S]*?\n {4}classic_mode_do_high_scores\n\}/,
     );
     assert.ok(!own.slice(0, own.indexOf("\n}\n")).includes("classic_mode_view_goals"));
+    // (round T3INTRO3: the start-of-run script when THPS3's ShouldRunIntroScript says - once per level-changing load -,
+    // not a global the load and every run's end set)
+    assert.match(levels, /^script ported_career_own_run_start_spawned \{\n {4}if ShouldRunIntroScript \{\n/m);
+    assert.ok(!levels.includes("ported_career_start_run_due"));
     // (the level entry names its three scripts)
     const entry = levelEntryText(CAREER, {
         ...CAREER.levels[0]!,
