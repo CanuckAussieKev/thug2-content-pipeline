@@ -242,6 +242,7 @@ test("withEngineFacts: what a career's game's engine did added, once", () => {
         "rail_jump_triggers_once",
         "vert_wall_turned_face_lost",
         "line_triangle_sums_in_axis_order",
+        "square_up_dots_sum_y_x_z",
         "wait_anim_time_divides",
     ]);
     // (round T1BAIL) THPS4 states wait_whole_ms in its converter: not added twice

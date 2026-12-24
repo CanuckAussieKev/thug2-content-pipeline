@@ -165,6 +165,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "wait_anim_time_divides",
     "vert_wall_turned_face_lost",
     "line_triangle_sums_in_axis_order",
+    "square_up_dots_sum_y_x_z",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -562,6 +563,12 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
             "the line-triangle test 0x00415C70 (the world's, objects' and instances' line tests 0x00419310, " +
             "0x004195D0, 0x0043D360): p, the offset and q stored as floats, the determinant, u and v each summed x, y, " +
             "z, the distance's dot 0x00402110 y, x, z, 1.00001 a double (0x0062E2F8)",
+    },
+    // (round TWIN14)
+    square_up_dots_sum_y_x_z: {
+        THUG1:
+            "the matrix square-up 0x00404C60 sums its two dot products y, x, z (0x00404C84-0x00404CDD), each stored " +
+            "as a float; they choose which row is rebuilt first",
     },
     wait_anim_time_divides: {
         THUG1:
