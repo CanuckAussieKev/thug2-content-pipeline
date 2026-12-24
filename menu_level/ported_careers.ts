@@ -830,6 +830,9 @@ const LAYER_REWRITES: Readonly<Record<string, () => ReadonlyMap<number, Rewrite>
     THPS4: () => new Map([careerLevelRewrite()]),
     THUG1: () => new Map([careerLevelRewrite()]),
 };
+// (round T3INTRO3) The source commands THUG2 hasn't that a game's LAYER_REWRITES rewrite: taken as there, so the translator
+// runs the rewrite (a statement it returns null for is left out and reported, as before)
+const LAYER_PROVIDED: Readonly<Record<string, readonly string[]>> = { THPS3: ["SwitchToMenu"] };
 
 const LAYER_MESSAGES: Readonly<Record<string, LayerMessages>> = {
     THPS3: {
@@ -1451,6 +1454,7 @@ export function addSourceDefinitions(
         game: string,
     ): { rewrites?: ReadonlyMap<number, Rewrite>; provided?: readonly number[] } => {
         const own = LAYER_REWRITES[game.toUpperCase()]?.() ?? new Map<number, Rewrite>();
+        const ownProvided = (LAYER_PROVIDED[game.toUpperCase()] ?? []).map((n) => qb.checksum(n));
         if (tricks === undefined && cheats?.rewrites === undefined && !own.size) return {};
         const rewrites = new Map<number, Rewrite>([...own, ...(tricks?.rewrites ?? [])]);
         for (const [k, own] of cheats?.rewrites ?? []) {
@@ -1465,7 +1469,7 @@ export function addSourceDefinitions(
                       },
             );
         }
-        return { rewrites, provided: [...(tricks?.provided ?? []), ...(cheats?.provided ?? [])] };
+        return { rewrites, provided: [...(tricks?.provided ?? []), ...(cheats?.provided ?? []), ...ownProvided] };
     };
     if (!todo.length) return report;
     const thug2 = readThug2(game);
