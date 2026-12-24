@@ -323,19 +323,14 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
             (k) => physics.has(k) || takenGlobal(input, k) || code.globals.has(k),
         ),
     );
-    const rows = thug2Resolved(code, source, thug2, hosts.forSource(source), engine);
+    const lookup = hosts.forSource(source, thug2);
+    const rows = thug2Resolved(code, source, thug2, lookup, engine);
     const reachedByInjected =
         input.injected === undefined || input.injected.size === 0
             ? []
             : injectedOnly(
                   rows,
-                  thug2Resolved(
-                      stagedCareerCode({ ...input, injected: new Map() }),
-                      source,
-                      thug2,
-                      hosts.forSource(source),
-                      engine,
-                  ),
+                  thug2Resolved(stagedCareerCode({ ...input, injected: new Map() }), source, thug2, lookup, engine),
               );
     const wanted = rows.filter((r) => !r.alike && r.host === null);
     const key = (r: Row): number => qb.checksum(r.name);
@@ -349,9 +344,9 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     const levelCode = emptyCode();
     addFreeSkateCode(levelCode, input.levels ?? path.join(input.staging, "levels"), input.staging);
     const unwanted = (r: Row): boolean => !r.alike && r.host === null;
-    const levelPlain = thug2Resolved(levelCode, source, thug2, hosts.forSource(source), engineScripts).filter(unwanted);
+    const levelPlain = thug2Resolved(levelCode, source, thug2, lookup, engineScripts).filter(unwanted);
     const plainKeys = new Set(levelPlain.map(key));
-    const frameRows = thug2Resolved(levelCode, source, thug2, hosts.forSource(source), engineScripts, true)
+    const frameRows = thug2Resolved(levelCode, source, thug2, lookup, engineScripts, true)
         .filter(unwanted)
         .filter((r) => !plainKeys.has(key(r)) && !(r.kind === "script" ? bringScripts : bringGlobals).has(key(r)));
     const levelWanted = [...levelPlain, ...frameRows];

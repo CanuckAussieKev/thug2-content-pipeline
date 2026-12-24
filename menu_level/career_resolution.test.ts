@@ -19,6 +19,7 @@ import {
     engineGlobalRoots,
     engineRoots,
     HostList,
+    hostScreens,
     isCompositeStructure,
     portedLevelNames,
     readEngineScripts,
@@ -264,6 +265,66 @@ test("(round T1BEGIN) the Create-a-Skater layer: the structured globals its root
     assert.equal(hosts.get("BOARDS_UNLOCKED_ZERO"), undefined);
     assert.equal(hosts.get("CHAPTER_GOALS"), undefined);
     assert.throws(() => new HostList([{ set: "nonesuch" as "create_a_skater", reason: "r", engine: "e" }]));
+});
+
+test("(round HIDEGOAL) a script that works on a host's screen: THUG2's runs - the elements only the host's source form makes", () => {
+    const source = emptyDefinitions();
+    const thug2 = emptyDefinitions();
+    const name = (d: typeof source, s: string): void => void d.names.set(checksum(s), s);
+    for (const s of ["id", "vmenu_id", "alpha", "cash_text", "goal_points_text", "own_menu", "made_menu"])
+        name(source, s);
+    const def = (d: typeof source, s: string, body: Tok[], file = "goal_utilities.qb"): void => {
+        d.scripts.set(checksum(s), `${s} ${body.length}`);
+        d.bodies.set(checksum(s), body);
+        d.files.set(checksum(s), file);
+        name(d, s);
+    };
+    // `DoScreenElementMorph {id=<e> alpha=0}` / `<command> id=<e>` / `if ScreenElementExists id=<e>`
+    const morph = (e: string): Tok[] => [
+        n("DoScreenElementMorph"),
+        op(0x03),
+        n("id"),
+        op(0x07),
+        n(e),
+        op(0x04),
+        op(0x01),
+    ];
+    const make = (e: string, key = "id"): Tok[] => [n("CreateScreenElement"), n(key), op(0x07), n(e), op(0x01)];
+    const guard = (e: string): Tok[] => [op(0x47), n("ScreenElementExists"), n("id"), op(0x07), n(e), op(0x01)];
+    // the source's HUD maker (a host's file: panelstuff.qb) makes cash_text and goal_points_text; THUG2's makes only the
+    // goal points
+    def(source, "create_panel_stuff", [...make("cash_text"), ...make("goal_points_text")], "panelstuff.qb");
+    def(thug2, "create_panel_stuff", make("goal_points_text"), "panelstuff.qb");
+    // a menu a non-host source script makes (handed on as vmenu_id=): on screen with that script
+    def(source, "make_own_menu", make("own_menu", "vmenu_id"), "menus.qb");
+    // a menu only a host makes in the source, which THUG2's script makes too
+    def(source, "create_pause_menu", make("made_menu"), "gamemenu.qb");
+    def(thug2, "made_menu_maker", make("made_menu"), "gamemenu.qb");
+    def(source, "GoalManager_HideGoalPoints", [...morph("cash_text"), ...morph("goal_points_text")]);
+    def(thug2, "GoalManager_HideGoalPoints", morph("goal_points_text"));
+    def(source, "guarded_hide", [...guard("cash_text"), ...morph("cash_text")]);
+    def(thug2, "guarded_hide", []);
+    def(source, "source_only_hide", morph("cash_text")); // (no THUG2 form to keep)
+    def(source, "own_menu_morph", morph("own_menu"));
+    def(thug2, "own_menu_morph", []);
+    def(source, "made_menu_morph", morph("made_menu"));
+    def(thug2, "made_menu_morph", []);
+    const list = new HostList([
+        { file: "panelstuff.qb", reason: "hud", engine: "e" },
+        { name: "create_pause_menu", reason: "pause", engine: "e" },
+        { set: "host_screens", reason: "screens", engine: "e" },
+    ]);
+    const isHost = (s: string, file?: string): boolean => list.get(s, file) !== undefined;
+    assert.deepEqual(
+        [...hostScreens(source, { thug2, isHost })].map((k) => source.names.get(k)),
+        ["GoalManager_HideGoalPoints"],
+    );
+    const hosts = list.forSource(source, thug2);
+    assert.equal(hosts.get("goalmanager_hidegoalpoints"), "screens");
+    assert.equal(hosts.get("guarded_hide"), undefined);
+    assert.equal(hosts.get("source_only_hide"), undefined);
+    // (without THUG2's definitions the set is empty)
+    assert.equal(list.forSource(source).get("GoalManager_HideGoalPoints"), undefined);
 });
 
 test("(round SRCDEFS2) the scripts the engine starts by name are roots: a differing one and a source-only one are rows", () => {

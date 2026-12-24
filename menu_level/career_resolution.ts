@@ -738,7 +738,113 @@ export function skaterLayer(source: Definitions): Set<number> {
 export function pauseMenu(_source: Definitions): Set<number> {
     return new Set([...pauseScreens()].map(qb.checksum));
 }
-export const HOST_SETS = { create_a_skater: casLayer, skater_layer: skaterLayer, pause_menu: pauseMenu } as const;
+// (round HIDEGOAL) The scripts that work on a host's screen: a source script whose screen-element commands (unguarded -
+// no ScreenElementExists / ObjectExists of that id in its body) name an element the source game makes only in the
+// definitions a host entry keeps THUG2's, and which THUG2 makes nowhere - THUG2's definition of that maker runs, so the
+// element isn't on screen: the source's HUD (THUG1's / THPS4's create_panel_stuff makes cash_goal_sprite and cash_text at
+// start-up in every mode - THUG1 startup.qb new_screen_element_test; THUG2's panelstuff.qb, the host, has no cash).
+// THUG2's definition of such a script works on the screen that is there: kept, as its maker is. (Only one THUG2
+// defines too - a source-only one has no THUG2 form to keep.) THUG1's DoScreenElementMorph (0x004921A0) and
+// SetScreenElementProps (0x004920E0) call through the element FUN_00491E30 resolves with no test of it - the source game
+// never runs these with its element missing; THUG2's engine (screen_element_cfuncs.cpp element_missing) logs and skips.
+export const ELEMENT_COMMANDS: readonly string[] = [
+    "DoScreenElementMorph",
+    "SetScreenElementProps",
+    "GetScreenElementProps",
+    "RunScriptOnScreenElement",
+    "SetScreenElementLock",
+    "GetScreenElementDims",
+    "GetScreenElementChildren",
+    "GetScreenElementPosition",
+    "TextElementConcatenate",
+    "TextElementBackspace",
+    "GetTextElementString",
+    "GetTextElementLength",
+];
+const elementCommands = new Set(ELEMENT_COMMANDS.map(qb.checksum));
+const ELEMENT_GUARDS = new Set(["ScreenElementExists", "ObjectExists"].map(qb.checksum));
+const NOT_MAKING = new Set([...elementCommands, ...ELEMENT_GUARDS, qb.checksum("DestroyScreenElement")]);
+const isElementKey = (name: string | undefined): boolean => name !== undefined && /(^|_)id$/i.test(name);
+// The elements a body makes or hands on to be made: every `<key>=<name>` of a key naming an element (id, menu_id,
+// vmenu_id...) outside the statements that only work on, test or destroy one.
+export function elementsMade(
+    body: readonly scriptPort.Tok[],
+    names: ReadonlyMap<number, string>,
+    out: Set<number> = new Set(),
+): Set<number> {
+    for (const st of scriptPort.statements(body)) {
+        const head = st.find((t) => t.t === 0x16)?.name();
+        if (head != null && NOT_MAKING.has(head)) continue;
+        for (let k = 0; k + 2 < st.length; k++) {
+            const key = st[k]!.name();
+            if (key !== null && st[k + 1]!.t === KEY && st[k + 2]!.t === 0x16 && isElementKey(names.get(key)))
+                out.add(st[k + 2]!.name()!);
+        }
+    }
+    return out;
+}
+function elementsInValue(v: QbValue, names: ReadonlyMap<number, string>, out: Set<number>): void {
+    if (v instanceof Struct)
+        for (const [k, x] of v.entries) {
+            if (k !== null && x instanceof Name && isElementKey(names.get(k.value))) out.add(x.value);
+            elementsInValue(x, names, out);
+        }
+    else if (Array.isArray(v)) for (const x of v) elementsInValue(x, names, out);
+}
+// The elements a body's element commands name (`id=<name>`), and those its guards test.
+export function elementsWorkedOn(body: readonly scriptPort.Tok[]): { used: Set<number>; guarded: Set<number> } {
+    const ID = qb.checksum("id");
+    const used = new Set<number>();
+    const guarded = new Set<number>();
+    for (const st of scriptPort.statements(body))
+        for (let k = 0; k < st.length; k++) {
+            const n = st[k]!.name();
+            if (n === null || !(elementCommands.has(n) || ELEMENT_GUARDS.has(n))) continue;
+            for (let j = k + 1; j + 2 < st.length; j++) {
+                const m = st[j]!.name();
+                if (m !== null && (elementCommands.has(m) || ELEMENT_GUARDS.has(m))) break;
+                if (m === ID && st[j + 1]!.t === KEY && st[j + 2]!.t === 0x16) {
+                    (ELEMENT_GUARDS.has(n) ? guarded : used).add(st[j + 2]!.name()!);
+                    break;
+                }
+            }
+        }
+    return { used, guarded };
+}
+export function hostScreens(source: Definitions, context?: HostSetContext): Set<number> {
+    const out = new Set<number>();
+    if (context === undefined) return out;
+    const { thug2, isHost } = context;
+    const names = new Map([...thug2.names, ...source.names]);
+    const thug2Made = new Set<number>();
+    for (const body of thug2.bodies.values()) elementsMade(body, names, thug2Made);
+    for (const v of thug2.values.values()) elementsInValue(v, names, thug2Made);
+    const hostMade = new Set<number>();
+    const otherMade = new Set<number>();
+    for (const [k, body] of source.bodies)
+        elementsMade(body, names, isHost(names.get(k) ?? "", source.files.get(k)) ? hostMade : otherMade);
+    for (const v of source.values.values()) elementsInValue(v, names, otherMade);
+    const offScreen = new Set([...hostMade].filter((e) => !otherMade.has(e) && !thug2Made.has(e)));
+    if (!offScreen.size) return out;
+    for (const [k, body] of source.bodies) {
+        if (!thug2.scripts.has(k)) continue;
+        const { used, guarded } = elementsWorkedOn(body);
+        if ([...used].some((e) => offScreen.has(e) && !guarded.has(e))) out.add(k);
+    }
+    return out;
+}
+// What a set entry's names may be derived from besides the source game's data (round HIDEGOAL: THUG2's definitions,
+// and whether the host list keeps a name THUG2's - the list's other entries).
+export interface HostSetContext {
+    thug2: Definitions;
+    isHost: (name: string, file?: string) => boolean;
+}
+export const HOST_SETS = {
+    create_a_skater: casLayer,
+    skater_layer: skaterLayer,
+    pause_menu: pauseMenu,
+    host_screens: hostScreens,
+} as const satisfies Record<string, (source: Definitions, context?: HostSetContext) => Set<number>>;
 
 export class HostList implements HostLookup {
     readonly entries: Host[];
@@ -757,10 +863,28 @@ export class HostList implements HostLookup {
         this.entries = entries;
     }
     // The list as it applies to a source game: its set entries' names (HOST_SETS, from the source's data) too.
-    forSource(source: Definitions): HostLookup {
-        const sets = this.entries
+    // (round HIDEGOAL) `thug2`: THUG2's definitions, for the sets derived from them too (host_screens)
+    forSource(source: Definitions, thug2?: Definitions): HostLookup {
+        const plain = this.entries.filter((h) => h.set !== "host_screens");
+        const others = new HostList(plain);
+        const firstSets = plain
             .filter((h) => h.set !== undefined)
             .map((h) => ({ host: h, names: HOST_SETS[h.set!](source) }));
+        // (a set derived from what the host list keeps THUG2's: the other entries - names, files, the plain sets)
+        const context: HostSetContext | undefined =
+            thug2 === undefined
+                ? undefined
+                : {
+                      thug2,
+                      isHost: (name, file) =>
+                          others.get(name, file) !== undefined || firstSets.some((s) => s.names.has(qb.checksum(name))),
+                  };
+        const sets = [
+            ...firstSets,
+            ...this.entries
+                .filter((h) => h.set === "host_screens")
+                .map((h) => ({ host: h, names: HOST_SETS[h.set!](source, context) })),
+        ];
         return {
             get: (name: string, file?: string): string | undefined =>
                 this.get(name, file) ?? sets.find((s) => s.names.has(qb.checksum(name)))?.host.reason,
@@ -1024,7 +1148,7 @@ export function auditCareer(
         code,
         careerPrefix(path.join(game, `thug2-decomp-${id}`), id),
     );
-    const rows = thug2Resolved(code, source, thug2, hosts.forSource(source), engine);
+    const rows = thug2Resolved(code, source, thug2, hosts.forSource(source, thug2), engine);
     return { levels, rows, problems: checkEnums(rows, code, source, thug2, hosts) };
 }
 
