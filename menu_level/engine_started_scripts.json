@@ -46,6 +46,8 @@
     {"name": "ammo_meter_change", "sites": ["game/rider/core_physics_feelers.cpp"]},
     {"name": "announce_elimination", "sites": ["game/skate/skate_net.cpp", "game/world/projectile_components.cpp"]},
     {"name": "beat_first_stat_goal", "sites": ["game/rider/stats_manager.cpp"]},
+    {"name": "BindControllerToSkater", "sites": ["game/front_end/start_level.cpp"]},
+    {"name": "BindFrontEndToController", "sites": ["game/front_end/start_level.cpp"]},
     {"name": "cancel_join_server", "sites": ["game/online/gamenet_game_handlers.cpp"]},
     {"name": "captured_flag_other", "sites": ["game/online/player_flags.cpp"]},
     {"name": "captured_flag_you", "sites": ["game/online/player_flags.cpp"]},
