@@ -68,6 +68,11 @@
         "engine": "tools/pipeline/menu_level/career_pause.ts (addCareerPauseMenu's hook in THUG2's create_pause_menu); src/frontend/new_frontend.cpp (the pause design)"
     },
     {
+        "name": "build_pause_menu_parts",
+        "reason": "(round FSPAUSE) the pause menu's frame its builder makes (THUG2's create_pause_menu - host set pause_menu - calls it; in THUG1 too only its pause menus do): THUG1's builds its theme's paused piece and grunge (DE_paused_piece, DE_grunge - textures no port loads) and morphs them in",
+        "engine": "tools/pipeline/menu_level/career_pause.ts (addCareerPauseMenu's hook in THUG2's create_pause_menu); src/frontend/new_frontend.cpp (the pause design)"
+    },
+    {
         "name": "exit_pause_menu",
         "reason": "the pause menu the new front end draws: closes THUG2's pause screen, which the new front end and the career's pause (career_pause.ts) are built on",
         "engine": "src/frontend/new_frontend.cpp (the pause design); tools/pipeline/menu_level/career_pause.ts; src/editor/level_editor_play.cpp"
