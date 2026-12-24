@@ -112,6 +112,38 @@ export function mentions(body: readonly scriptPort.Tok[]): number[] {
     return out;
 }
 
+// (round TWIN11) The globals a body changes: the names `Change <name>=<value> ...` sets (its statement's keys outside a
+// structure, an array or a parenthesised value). A global the source game's code changes is its game's state, not only a
+// definition: the counter THUG1's and THUG2's Car_CheckForSkater01 step (`Change Car_CheckForSkater_Pause=(... + 1)`,
+// each car's first wait - so its 10-frame skater check's phase) starts at 1 in both games, alike, so it stayed THUG2's,
+// and THUG2's cars stepped it before the career began (the new front end's level's cars): NJ's cars checked for the
+// skater on other frames than THUG1's - a skitched car speeding up 4 frames late. A changed global is the career's own,
+// as a differing one is (career_definitions.ts brings it with the source's value).
+const CHANGE = qb.checksum("Change");
+export function changedGlobals(body: readonly scriptPort.Tok[], out: Set<number> = new Set()): Set<number> {
+    let head = true;
+    let changing = false;
+    let depth = 0;
+    body.forEach((t, k) => {
+        if (scriptPort.EOL.includes(t.t)) {
+            head = true;
+            changing = false;
+            depth = 0;
+            return;
+        }
+        if (head) {
+            head = false;
+            changing = t.t === 0x16 && t.name() === CHANGE;
+            return;
+        }
+        if (!changing) return;
+        if (t.t === 0x03 || t.t === 0x05 || t.t === 0x0e) depth += 1;
+        else if (t.t === 0x04 || t.t === 0x06 || t.t === 0x0f) depth -= 1;
+        else if (depth === 0 && t.t === 0x16 && body[k + 1]?.t === KEY) out.add(t.name()!);
+    });
+    return out;
+}
+
 // Every name a value mentions (a structure's values, an array's entries).
 export function valueMentions(v: QbValue, out: number[] = []): number[] {
     if (v instanceof Name) out.push(v.value);
@@ -141,6 +173,10 @@ export function thug2Resolved(
         source.names.get(n) ?? code.names.get(n) ?? thug2.names.get(n) ?? `#${n.toString(16).padStart(8, "0")}`;
     const rows = new Map<number, Row>();
     const followed = new Set<number>();
+    // (round TWIN11) the globals the source game's code and the career's change: its state, never alike THUG2's
+    const changed = new Set<number>();
+    for (const body of source.bodies.values()) changedGlobals(body, changed);
+    for (const scripts of code.bodies.values()) for (const body of scripts.values()) changedGlobals(body, changed);
     const todo: [number, string][] = []; // (a name, its caller)
     for (const [file, scripts] of code.bodies)
         for (const [owner, body] of scripts) for (const n of mentions(body)) todo.push([n, `${file}:${text(owner)}`]);
@@ -162,7 +198,7 @@ export function thug2Resolved(
             none = true;
         } else if (source.globals.has(n) && thug2.globals.has(n) && !code.globals.has(n) && !code.scripts.has(n)) {
             kind = "global";
-            alike = source.globals.get(n) === thug2.globals.get(n);
+            alike = source.globals.get(n) === thug2.globals.get(n) && !changed.has(n);
         }
         if (kind === null) {
             // (round T3TUT4, thug2Frames) a host that follows THUG2's definition the source game hasn't - THUG2's
