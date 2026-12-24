@@ -579,7 +579,8 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
             "flatten onto a plane 0x00405AD0 (the ground step's gravity 0x0056E118, the floor align 0x00405B50), " +
             "the projection 0x00405CA0, the change of heading 0x00405C10, the angle between two vectors 0x00405F50 " +
             "(its degrees the double 57.29577791868205, 0x0062D630); set_length 0x00434480 its length and scale as " +
-            "floats",
+            "floats; the yaw 0x0042F6D0 (the ground turn 0x0055E8C8, 0x0055EDE3, the wall bounce 0x00561A79) its " +
+            "sine and cosine as floats",
     },
     // (round TWIN15)
     friction_rate_first: {
