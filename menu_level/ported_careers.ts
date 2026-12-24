@@ -15,6 +15,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import * as levelPause from "thug2-level-converter-core/level_port/level_pause.ts";
 import * as portedLevels from "thug2-level-converter-core/level_port/ported_levels.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { isScriptGlobals } from "thug2-level-converter-core/level_port/qbts/game_files.ts";
@@ -22,6 +23,7 @@ import * as scriptPort from "thug2-level-converter-core/level_port/script_port.t
 import { exitWith } from "thug2-level-converter-core/lib/cli.ts";
 import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
 import * as thps3Messages from "thug2-thps3-level-converter/thps3_levels/thps3_career_scripts.ts";
+import * as thps3Pause from "thug2-thps3-level-converter/thps3_levels/thps3_pause.ts";
 import type { Retarget } from "../retarget/retarget.ts";
 import {
     type BuiltAnims,
@@ -802,6 +804,36 @@ const careerMoveRecords = new WeakMap<Career, MoveRecord[]>();
 // the layer's are written the same way (career_tricks.ts LayerMessages) - THPS3's LaunchPanelMessage /
 // LaunchLocalMessage in THPS3's own styles (the thps3 converter's messageRewrite). THPS4's levels keep THUG2's
 // LaunchPanelMessage (thps4_scripts.ts KEPT_IN): its layer's are kept as they are too.
+// (round T3INTRO2) A source game's commands its source layer runs with the source's state, by game: THPS3's CareerLevelIs
+// (THPS3.exe 0x00420720 - the career module's level, which every load script sets, in every mode) as the engine's
+// PortedCareer_CareerLevelIs, answered by the level structure's source_career_level (the THPS3 converter's
+// freeSkateCareerStateRewrites: its free-skate level scripts are rewritten so too). The layer's GameFlow_Startup /
+// GameFlow_StartRun (`if CareerLevelIs LevelNum_Tutorials {PauseMusic 1}`, the competition levels' Comp_Wait_RunStart_Setup)
+// and placing_screen ran THUG2's, its story mode's level: never a THPS3 level.
+// (round T3INTRO3) THPS4's and THUG1's CareerLevelIs the same way (THPS4.exe 0x0051AB20 / THUG.exe 0x00534A80: the career
+// module's level, which their load_level's `CareerStartLevel level=<level_number>` sets in every mode - 0x0051AAF0 /
+// 0x00534A50): their converters write source_career_level too. Before, their layers' GameFlow_StartRun asked THUG2's
+// (LevelNum_Default, 11 - their LevelNum_Tutorials) and ran `PauseMusic 1` at every run's start, where the source ran
+// SkipMusicTrack. And THPS3's gameflow.qb GameFlow_End's `SwitchToMenu menu=end_run_menu` (the end of a run - after its
+// End Run, EndRun 0x004216F0) shows the level's end-of-run list, as the THPS3 converter's level scripts do (core
+// switchToMenuRewrite with thps3_pause.ts SWITCHED_MENUS): before, it was left out and the run's end showed nothing.
+const careerLevelRewrite = (): [number, Rewrite] => [
+    qb.checksum("CareerLevelIs"),
+    (toks) => [scriptPort.nameTok(qb.checksum(portedLevels.SOURCE_CAREER_LEVEL_IS), toks[0]!.i), ...toks.slice(1)],
+];
+const LAYER_REWRITES: Readonly<Record<string, () => ReadonlyMap<number, Rewrite>>> = {
+    THPS3: () =>
+        new Map([
+            careerLevelRewrite(),
+            [qb.checksum("SwitchToMenu"), levelPause.switchToMenuRewrite(thps3Pause.SWITCHED_MENUS)],
+        ]),
+    THPS4: () => new Map([careerLevelRewrite()]),
+    THUG1: () => new Map([careerLevelRewrite()]),
+};
+// (round T3INTRO3) The source commands THUG2 hasn't that a game's LAYER_REWRITES rewrite: taken as there, so the translator
+// runs the rewrite (a statement it returns null for is left out and reported, as before)
+const LAYER_PROVIDED: Readonly<Record<string, readonly string[]>> = { THPS3: ["SwitchToMenu"] };
+
 const LAYER_MESSAGES: Readonly<Record<string, LayerMessages>> = {
     THPS3: {
         commands: thps3Messages.MESSAGE_COMMANDS,
@@ -1419,9 +1451,12 @@ export function addSourceDefinitions(
     const sourceRewrites = (
         tricks: { rewrites: ReadonlyMap<number, Rewrite>; provided: readonly number[] } | undefined,
         cheats: CareerCheats | undefined,
+        game: string,
     ): { rewrites?: ReadonlyMap<number, Rewrite>; provided?: readonly number[] } => {
-        if (tricks === undefined && cheats?.rewrites === undefined) return {};
-        const rewrites = new Map<number, Rewrite>(tricks?.rewrites ?? []);
+        const own = LAYER_REWRITES[game.toUpperCase()]?.() ?? new Map<number, Rewrite>();
+        const ownProvided = (LAYER_PROVIDED[game.toUpperCase()] ?? []).map((n) => qb.checksum(n));
+        if (tricks === undefined && cheats?.rewrites === undefined && !own.size) return {};
+        const rewrites = new Map<number, Rewrite>([...own, ...(tricks?.rewrites ?? [])]);
         for (const [k, own] of cheats?.rewrites ?? []) {
             const before = rewrites.get(k);
             rewrites.set(
@@ -1434,7 +1469,7 @@ export function addSourceDefinitions(
                       },
             );
         }
-        return { rewrites, provided: [...(tricks?.provided ?? []), ...(cheats?.provided ?? [])] };
+        return { rewrites, provided: [...(tricks?.provided ?? []), ...(cheats?.provided ?? []), ...ownProvided] };
     };
     if (!todo.length) return report;
     const thug2 = readThug2(game);
@@ -1482,7 +1517,7 @@ export function addSourceDefinitions(
                       renames: tricks.renames,
                   }),
             // (the trick set's statement rewrites, and - round T1FLAGS3 - its cheats': THUG1's pause Options' codes row)
-            ...sourceRewrites(tricks, careerCheatsOf.get(career)),
+            ...sourceRewrites(tricks, careerCheatsOf.get(career), career.game),
             compileScripts,
             decompile,
             ...(tricks?.specialItems === undefined
@@ -2216,13 +2251,11 @@ export function careersGlobal(careers: readonly Career[]): string {
     lines.push("]");
     // (the level's start goal while its level is up: activated again by classic's retry - ported_career_retry)
     lines.push("ported_career_level_start_goal = none");
-    // (round REACH-T3GOALS: the level's own run scripts while its level is up - none: classic's intro and end - and
-    // whether its start_run_script is due: the level loaded or a run ended since it last ran, THPS3's
-    // ShouldRunIntroScript)
+    // (round REACH-T3GOALS: the level's own run scripts while its level is up - none: classic's intro and end. (round
+    // T3INTRO3) Whether its start_run_script is due is THPS3's ShouldRunIntroScript, the engine's - ported_career_own_run_start)
     lines.push("ported_career_level_start_run = none");
     lines.push("ported_career_level_run = none");
     lines.push("ported_career_level_end_run = none");
-    lines.push("ported_career_start_run_due = 0");
     // (round T1CUT2: the new story's cinematic of the level being loaded - ported_career_new_story_level)
     lines.push("ported_career_new_story_next = none");
     lines.push("ported_career_level_competition = 0");
@@ -2486,7 +2519,6 @@ script ported_career_level_goals {
     change ported_career_level_start_run=none
     change ported_career_level_run=none
     change ported_career_level_end_run=none
-    change ported_career_start_run_due=1
     if StructureContains structure=<level_info> run_script {
         change ported_career_level_start_run=(<level_info>.start_run_script)
         change ported_career_level_run=(<level_info>.run_script)
@@ -2506,8 +2538,7 @@ script ported_career_own_run_start {
     SpawnScript ported_career_own_run_start_spawned
 }
 script ported_career_own_run_start_spawned {
-    if (ported_career_start_run_due = 1) {
-        change ported_career_start_run_due=0
+    if ShouldRunIntroScript {
         start_run = (ported_career_level_start_run)
         if ScriptExists <start_run> {
             printf "ported career: the level's start-of-run script"
@@ -2526,7 +2557,6 @@ script ported_career_own_end_run {
     if ScreenElementExists id=current_menu_anchor {
         exit_pause_menu dont_restore_start_key_binding
     }
-    change ported_career_start_run_due=1
     end_run = (ported_career_level_end_run)
     if ScriptExists <end_run> {
         printf "ported career: the level's end-of-run script"
@@ -4734,7 +4764,11 @@ const PROCESS_INTRO_ANCHOR = "script classic_mode_process_intro_cameras ";
 // (round REACH-T3GOALS, port decision D-146) A ported career's level with its own run (its entry's run_script - THPS3's)
 // runs it in place of classic's intro and end-of-run goal cameras: at the run's start (classic_mode_play_intro_cams, after
 // the goals are activated) ported_career_own_run_start - the goals paused, its start_run_script when due, its
-// run_script, then classic's done-with-intro (the goals unpaused: the clock runs) -; at the run's end
+// run_script, then classic's done-with-intro (the goals unpaused: the clock runs) -; (round T3INTRO3) "due" is THPS3's
+// ShouldRunIntroScript (THPS3.exe 0x00422AD0, the engine's - level_intro_script.h): its flag is set only by a level load
+// that changes level (0x00438BA0) and ReinsertSkaters (0x00422880), so StartRunScript (its goal intro, GameStart's
+// cameras, the score goals) runs once per level load - THPS3's career asked it in GameFlow_Startup, which a retry runs
+// again with the flag spent. Before, a global set at every load and after every run's end reran it each run. At the run's end
 // (classic_mode_end_run) ported_career_own_end_run - the pause menu closed first when the run was ended from it (as
 // classic's end cameras do, PlayClassicIntroCameras), its end_run_script, then the run recorded and the game paused for
 // the end-of-run menus (classic_mode_do_high_scores: stats, save, the pause menu). (round REACH-T3GOALS2: not classic's
