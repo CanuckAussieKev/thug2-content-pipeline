@@ -166,6 +166,8 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "vert_wall_turned_face_lost",
     "line_triangle_sums_in_axis_order",
     "square_up_dots_sum_y_x_z",
+    "vector_sums_x_y_z",
+    "friction_rate_first",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -569,6 +571,22 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
         THUG1:
             "the matrix square-up 0x00404C60 sums its two dot products y, x, z (0x00404C84-0x00404CDD), each stored " +
             "as a float; they choose which row is rebuilt first",
+    },
+    // (round TWIN15)
+    vector_sums_x_y_z: {
+        THUG1:
+            "the vector library sums its dot products and squared lengths x, y, z, each stored as a float: the " +
+            "flatten onto a plane 0x00405AD0 (the ground step's gravity 0x0056E118, the floor align 0x00405B50), " +
+            "the projection 0x00405CA0, the change of heading 0x00405C10, the angle between two vectors 0x00405F50 " +
+            "(its degrees the double 57.29577791868205, 0x0062D630); set_length 0x00434480 its length and scale as " +
+            "floats",
+    },
+    // (round TWIN15)
+    friction_rate_first: {
+        THUG1:
+            "the friction 0x0055D100 takes the slowing as (rate x 60.0 x frame) x the squared length " +
+            "(0x0055D16F-0x0055D187), the rolling friction 0x0055D860 its scale as (rate x 60.0 x frame) / the length " +
+            "(0x0055D8DC-0x0055D8F0), their squared lengths summed x, y, z and stored as floats",
     },
     wait_anim_time_divides: {
         THUG1:
