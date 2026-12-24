@@ -163,6 +163,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "walk_camera_swing_rounded",
     "rail_jump_triggers_once",
     "wait_anim_time_divides",
+    "vert_wall_turned_face_lost",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -546,6 +547,13 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
             "0x00567140 at 0x0056CFD9, the lip 0x0056B010 pushes 9 (TRIGGER_LIP_JUMP) at 0x0056B20A",
         THPS3: "the rail 0x004A4A60 pushes 2 to 0x004A5FF0 at 0x004A4C0F, the lip 0x004A5B70 pushes 9 at 0x004A5BCC",
         THPS4: "the rail 0x004C4030 pushes 2 to 0x004C60A0 at 0x004C4878, the lip 0x004C56E0 pushes 9 at 0x004C590F",
+    },
+    // (round TWIN13)
+    vert_wall_turned_face_lost: {
+        THUG1:
+            "the air step 0x0056BAD0 follows the vert wall onto the face its feeler finds only when the root of the dot " +
+            "of its normal with the wall's (x, z) - stored as a float, the root 0x005F8400 with no fabs - is above 0.02 " +
+            "(0x0056C2DC-0x0056C316): a face turned away gives no root and the wall is lost (0x0056C277)",
     },
     wait_anim_time_divides: {
         THUG1:
