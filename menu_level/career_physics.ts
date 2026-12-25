@@ -168,6 +168,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "square_up_dots_sum_y_x_z",
     "vector_sums_x_y_z",
     "friction_rate_first",
+    "acos_in_double",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -580,7 +581,10 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
             "the projection 0x00405CA0, the change of heading 0x00405C10, the angle between two vectors 0x00405F50 " +
             "(its degrees the double 57.29577791868205, 0x0062D630); set_length 0x00434480 its length and scale as " +
             "floats; the yaw 0x0042F6D0 (the ground turn 0x0055E8C8, 0x0055EDE3, the wall bounce 0x00561A79) its " +
-            "sine and cosine as floats",
+            "sine and cosine as floats; (round TWIN17) the path follower 0x0050FAB0-0x00510C33 its inline squared " +
+            "lengths and its distance along the heading (0x005107C4) x, y, z, its arc's radius (half chord x " +
+            "short-of) / bisector, its arc's length from the angle stored as a float; the wall deflection's dot " +
+            "0x0055ED25 x, y, z",
     },
     // (round TWIN15)
     friction_rate_first: {
@@ -588,6 +592,14 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
             "the friction 0x0055D100 takes the slowing as (rate x 60.0 x frame) x the squared length " +
             "(0x0055D16F-0x0055D187), the rolling friction 0x0055D860 its scale as (rate x 60.0 x frame) / the length " +
             "(0x0055D8DC-0x0055D8F0), their squared lengths summed x, y, z and stored as floats",
+    },
+    // (round TWIN17)
+    acos_in_double: {
+        THUG1:
+            "the C runtime's acos 0x005F88D0 (every acos of its engine: the wall deflection 0x0055ED10, the path " +
+            "follower's arc 0x0050FAB0, the ground check 0x00568C80, the turn about an axis 0x00406150) takes its " +
+            "SSE2 path 0x00602A70 whenever the exceptions are masked, the x87's precision bits not tested " +
+            "(0x005F88F8): a double's acos at the 24-bit precision its game ran at",
     },
     wait_anim_time_divides: {
         THUG1:
