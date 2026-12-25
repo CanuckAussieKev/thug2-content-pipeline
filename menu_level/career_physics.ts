@@ -182,6 +182,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "normal_blend_frames_first",
     "turn_last_step_through_rate",
     "turn_angle_dot_x_y_z",
+    "side_collision_any_state",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -407,6 +408,14 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
         THPS4:
             "the turn about an axis 0x00405730 sums the acos's dot product of its unit directions x, y, z " +
             "(0x004058B7-0x004058C9) - THPS3's 0x0040FFB0 (0x004100E5-0x004100F7) and THUG2's x, z, y",
+    },
+    // (round TWINTH14)
+    side_collision_any_state: {
+        THPS3:
+            "the side collision 0x004A15E0 (from the lateral hits 0x004A1520) tests no state: no return in a wall " +
+            "ride, no extra air reach, no wall ride tried or push out of the wall in the air - the ground's way " +
+            "whatever the state, as the ground step runs on after the skater goes into the air - THUG2's 0x0050A2C0 " +
+            "has those tests",
     },
     // THPS4's converter states wait_whole_ms but not this, which round PHYS6 keyed on wait_whole_ms
     wait_frame_sync: {

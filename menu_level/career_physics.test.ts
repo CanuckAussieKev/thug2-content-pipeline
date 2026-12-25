@@ -378,3 +378,10 @@ test("withEngineFacts: turn_last_step_through_rate for THPS3 and THPS4, turn_ang
     assert.ok(!withEngineFacts("thps3").includes("turn_angle_dot_x_y_z"));
     assert.ok(!withEngineFacts("thug1").includes("turn_angle_dot_x_y_z"));
 });
+
+// (round TWINTH14) THPS3's side collision tests no state
+test("withEngineFacts: side_collision_any_state for THPS3", () => {
+    assert.ok(withEngineFacts("thps3").includes("side_collision_any_state"));
+    assert.ok(!withEngineFacts("thps4").includes("side_collision_any_state"));
+    assert.ok(!withEngineFacts("thug1").includes("side_collision_any_state"));
+});
