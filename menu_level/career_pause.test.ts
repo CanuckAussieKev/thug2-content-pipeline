@@ -31,7 +31,7 @@ test("THPS3's lists are its menu scripts' items in their order", () => {
             "ported_pause_reset_level_goals ported_pause_sound_options ported_pause_cheats ported_pause_your_options " +
             "ported_pause_end_run ported_pause_end_competition] end_run_pause=[ported_pause_retry " +
             "ported_pause_view_goal_movies ported_pause_change_level ported_pause_edit_stats ported_pause_edit_tricks " +
-            "ported_pause_cheats ported_pause_your_options ported_pause_leave_game] tricks_mid_run=1 pause_skater=0",
+            "ported_pause_cheats ported_pause_your_options ported_pause_leave_game] end_run_focus_flag=JUST_UNLOCKED_LEVEL tricks_mid_run=1 pause_skater=0",
     );
     // (round CAREERSHOP4, D-93; round CASSETTE2, its note) THPS3's Quit leaves for its main menu (chosen_leave_server) -
     // its front end, the shop - as THPS4's goes to its skate shop: the career's quit to its front end
@@ -73,7 +73,7 @@ test("create_pause_menu hands a ported career with a list to the builder", () =>
         out,
         /add_music_track_text pos=\(575\.0, 320\.0\) \n {4}if GameModeEquals is_ported_career \{\n {8}ported_career_pause_menu\n/,
     );
-    assert.match(out, /roundbar_menu_finish show_deck=show_deck\n {12}return/);
+    assert.match(out, /roundbar_menu_finish show_deck=show_deck data=<focus_data>\n {12}return/);
     assert.ok(out.indexOf("script ported_career_pause_menu {") < out.indexOf("__register_checksums__"));
     assert.equal(addCareerPauseMenu("script x {\n}\n", false), "script x {\n}\n");
 });
@@ -111,7 +111,7 @@ test("a career's entry carries its game's lists; a competition level says so", (
     const text = careersGlobal([career]);
     assert.match(
         text,
-        /\]\s* pause=\[ported_pause_continue .*\] end_run_pause=\[ported_pause_retry .*\] tricks_mid_run=1 pause_skater=0 movies="thps3" skin="thps3"\}/,
+        /\]\s* pause=\[ported_pause_continue .*\] end_run_pause=\[ported_pause_retry .*\] end_run_focus_flag=JUST_UNLOCKED_LEVEL tricks_mid_run=1 pause_skater=0 movies="thps3" skin="thps3"\}/,
     );
     assert.match(text, / competition=1\}/);
     assert.match(text, /^ported_career_level_competition = 0$/m);

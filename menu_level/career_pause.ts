@@ -187,6 +187,11 @@ export interface PauseLists {
     pause: readonly string[];
     // the menu at the end of a run, where the game has one (classic flow: THPS3's Refresh_EndofRunMenu)
     end_run?: readonly string[];
+    // (round T3CEND2, D-187) the career flag that, set, has the end-of-run list focus CHANGE LEVEL rather than its first
+    // item, where the game's had that rule (THPS3's Refresh_EndofRunMenu: `if IsCareerMode` / `GetGlobalFlag
+    // flag=JUST_UNLOCKED_LEVEL` -> SelectElement backend_change_level, else backend_retry2; the flag set by its
+    // goal_scripts.qb UnlockNormalLvl, cleared by EndRun_CheckForLevelsOpen first)
+    end_run_focus_flag?: string;
     // (round CAREERFIX) the menu while the career's practice level is skated (its entry's `practice`), where the game had
     // one of its own (THPS4's skateshop.qb skateshop_practice_pause_menu)
     practice?: readonly string[];
@@ -240,6 +245,7 @@ export const PAUSE_LISTS: Readonly<Record<string, PauseLists>> = {
             "your_options",
             "leave_game",
         ],
+        end_run_focus_flag: "JUST_UNLOCKED_LEVEL",
     },
     THPS4: {
         skater: false,
@@ -283,10 +289,11 @@ export function pauseEntryText(game: string): string {
     const lists = pauseListsOf(game);
     if (lists === undefined) return "";
     const end = lists.end_run !== undefined ? ` end_run_pause=[${pauseArray(lists.end_run)}]` : "";
+    const focus = lists.end_run_focus_flag !== undefined ? ` end_run_focus_flag=${lists.end_run_focus_flag}` : "";
     const edits = lists.edit_tricks_mid_run ? " tricks_mid_run=1" : "";
     const practice = lists.practice !== undefined ? ` practice_pause=[${pauseArray(lists.practice)}]` : "";
     const skater = lists.skater ? "" : " pause_skater=0";
-    return ` pause=[${pauseArray(lists.pause)}]${end}${practice}${edits}${skater}`;
+    return ` pause=[${pauseArray(lists.pause)}]${end}${focus}${practice}${edits}${skater}`;
 }
 
 // (round CAREERRULES) EDIT STATS marked at the top of the menu while stat points the career's THUG2 Physics rule gave
@@ -329,17 +336,20 @@ const STATS_REMINDER_ITEM = String.raw`script ported_career_stats_reminder_item 
 //     JustGotFlag GOAL_STAT_POINT<n>), then pause_game_flow: in the career the career's stats screen
 //     (create_classic_stats_menu), the game flow held until it is done (LEVEL_PAUSE_GAME_FLOW) and the points saved;
 //   LEVEL_SWITCH_TO_MENU `save` (with `end_run`) - THPS3's `SwitchToMenu menu=savegame_yesno_menu` (PROMPT_FOR_SAVE: a
-//     goal got this run - EndGame sets it): its Yes saved (InGameSave), its No went on; both to end_run_menu. The
-//     career saves itself (PAUSE_MISSING save_game: no memory card): saved, then the end-of-run list - port decision
-//     D-184;
-//   LEVEL_UPDATE_RECORDS - THPS3's UpdateRecords (0x00420860: the run's records into the level's): the career's level
-//     records (PortedCareer_RecordRun), not in a competition level (GameFlow_End's `if IsCompetition {} else`); THUG2's
-//     UpdateRecords outside a career (a THPS3 level in THUG2's single session);
-//   LEVEL_STATISTICS_SCREEN - THPS3's statistics_screen (records.qb: GetRecordText 0x004207B0 -> 0x0043AAA0; the
-//     run's "Statistics", then - NewRecord - the initials, then Records_screen's "Level Records", each until X): in the
-//     career the new front end's dialogs of the same lines (PortedCareer_RunStatistics), not in a competition level;
-//     the source's screen outside a career. The initials and the records' top-five tables have no equivalent (the
-//     career keeps each record's best, no initials): port decision D-185;
+//     goal got this run - EndGame sets it): "Save Game", Yes (InGameSave, then end_run_menu) / No (Continue_to_endofrun).
+//     (round T3CEND2, D-184) In the career the new front end's SAVE GAME dialog: YES saves the career (PortedCareer_Save
+//     - no memory card), NO doesn't; both on to the end-of-run list. Outside a career straight to the list;
+//   LEVEL_UPDATE_RECORDS - THPS3's UpdateRecords (0x00420860 -> 0x0043A8A0: the run's records into the level's): (round
+//     T3CEND2) the career's THPS3 records (PortedCareer_UpdateRecords - its tables of five with initials, the longest),
+//     not in a competition level (GameFlow_End's `if IsCompetition {} else`); THUG2's UpdateRecords outside a career (a
+//     THPS3 level in THUG2's single session);
+//   LEVEL_STATISTICS_SCREEN - THPS3's statistics_screen (records.qb), in its order: the run's "Statistics" until X
+//     (stats_screen_task), then for a new record (NewRecord) new_record_screen's initials keyboard ("New Record.  Enter
+//     Initials", one to three letters or digits, GetInitialsString's to start with, SetInitialsString when done) and
+//     UpdateInitials, then Records_screen's "Level Records" until X. (round T3CEND2, D-185) In the career the new front
+//     end draws the two screens (Kind::Records - ported_statistics_anchor / ported_records_anchor up with a CONTINUE
+//     dialog; their words the career's records, PortedCareer_* in the engine, GetRecordText's texts) and the keyboard
+//     (create_onscreen_keyboard); not in a competition level. The source's screen outside a career;
 //   LEVEL_PAUSE_GAME_FLOW / LEVEL_UNPAUSE_GAME_FLOW - THPS3's PauseGameFlow / UnpauseGameFlow (0x00421CC0 / 0x00421D30:
 //     the game flow script held until a screen lets it go): held while one of these screens is up (FLOW_HELD).
 export const LEVEL_UPDATE_RECORDS = "ported_level_update_records";
@@ -347,7 +357,9 @@ export const LEVEL_STATISTICS_SCREEN = "ported_level_statistics_screen";
 export const LEVEL_PAUSE_GAME_FLOW = "ported_level_pause_game_flow";
 export const LEVEL_UNPAUSE_GAME_FLOW = "ported_level_unpause_game_flow";
 const FLOW_HELD = "ported_level_game_flow_held";
-const FLOW_DIALOG = "ported_level_flow_dialog";
+const FLOW_SCREEN = "ported_level_records_screen";
+const STATISTICS_ANCHOR = "ported_statistics_anchor";
+const RECORDS_ANCHOR = "ported_records_anchor";
 const IN_CAREER_COMPETITION = "(ported_career_level_competition = 1)";
 function flowEndScripts(): string {
     return String.raw`${FLOW_HELD} = 0
@@ -367,21 +379,41 @@ script ${LEVEL_UPDATE_RECORDS} {
         if ${IN_CAREER_COMPETITION} {
             return
         }
-        printf "ported level: the run's records (UpdateRecords)"
-        PortedCareer_RecordRun
+        PortedCareer_UpdateRecords
     } else {
         UpdateRecords
     }
 }
-script ${FLOW_DIALOG} {
+script ${FLOW_SCREEN} {
     PauseGame
     change ${FLOW_HELD}=1
-    create_snazzy_dialog_box {title=<title> text=<text> text_dims=(400.0, 0.0) no_bg buttons=[{font=small text="CONTINUE" pad_choose_script=${FLOW_DIALOG}_done}]}
+    if ObjectExists id=<anchor> {
+        DestroyScreenElement id=<anchor>
+    }
+    CreateScreenElement type=ContainerElement parent=root_window id=<anchor> pos=(0.0, 0.0) not_focusable
+    create_snazzy_dialog_box {title=<title> text="" no_bg buttons=[{font=small text="CONTINUE" pad_choose_script=${FLOW_SCREEN}_done pad_choose_params={anchor=<anchor>}}]}
     ${LEVEL_PAUSE_GAME_FLOW}
     UnPauseGame
 }
-script ${FLOW_DIALOG}_done {
+script ${FLOW_SCREEN}_done {
     dialog_box_exit
+    if ObjectExists id=<anchor> {
+        DestroyScreenElement id=<anchor>
+    }
+    ${LEVEL_UNPAUSE_GAME_FLOW}
+}
+script ported_level_new_record_screen {
+    PauseGame
+    change ${FLOW_HELD}=1
+    PortedCareer_GetInitials
+    create_onscreen_keyboard {text=<string> no_back disable_special_character_tabs keyboard_done_script=ported_level_new_record_done keyboard_title="NEW RECORD - ENTER INITIALS" min_length=1 max_length=3}
+    ${LEVEL_PAUSE_GAME_FLOW}
+    UnPauseGame
+}
+script ported_level_new_record_done {
+    GetTextElementString id=keyboard_current_string
+    PortedCareer_SetInitials string=<string>
+    destroy_onscreen_keyboard
     ${LEVEL_UNPAUSE_GAME_FLOW}
 }
 script ${LEVEL_STATISTICS_SCREEN} {
@@ -392,20 +424,14 @@ script ${LEVEL_STATISTICS_SCREEN} {
     if ${IN_CAREER_COMPETITION} {
         return
     }
-    if ! PortedCareer_RunStatistics {
-        return
-    }
     printf "ported level: the run's statistics (statistics_screen)"
-    best = 0
-    if StructureContains structure=<records> high_score {
-        best = (<records>.high_score)
+    ${FLOW_SCREEN} anchor=${STATISTICS_ANCHOR} title="STATISTICS"
+    if PortedCareer_NewRecord {
+        printf "ported level: a new record - the initials (new_record_screen)"
+        ported_level_new_record_screen
+        PortedCareer_UpdateInitials
     }
-    FormatText TextName=text "Total Score: %a\\nHigh Score: %b\\nLongest Grind: %c\\nLongest Manual: %e\\nLongest Lip: %g\\nLongest Combo: %h\\nBest Combo: %k points" a=<high_score> b=<best> c=<longest_grind_text> e=<longest_manual_text> g=<longest_lip_text> h=<longest_combo_text> k=<best_combo>
-    ${FLOW_DIALOG} title="STATISTICS" text=<text>
-    if StructureContains structure=<records> high_score {
-        FormatText TextName=text "High Score: %a\\nBest Combo: %b points\\nLongest Grind: %c\\nLongest Manual: %e\\nLongest Lip: %g\\nLongest Combo: %h" a=(<records>.high_score) b=(<records>.best_combo) c=(<records>.longest_grind_text) e=(<records>.longest_manual_text) g=(<records>.longest_lip_text) h=(<records>.longest_combo_text)
-        ${FLOW_DIALOG} title="LEVEL RECORDS" text=<text>
-    }
+    ${FLOW_SCREEN} anchor=${RECORDS_ANCHOR} title="LEVEL RECORDS"
 }
 script ported_level_stats_done {
     if ScreenElementExists id=current_menu_anchor {
@@ -413,6 +439,16 @@ script ported_level_stats_done {
     }
     PortedCareer_Save
     ${LEVEL_UNPAUSE_GAME_FLOW}
+}
+script ported_level_save_choose {
+    dialog_box_exit
+    if GotParam yes {
+        printf "ported level: SAVE GAME - yes, the career saved (savegame_yesno_menu)"
+        PortedCareer_Save
+    } else {
+        printf "ported level: SAVE GAME - no (savegame_yesno_menu)"
+    }
+    ${levelPause.LEVEL_SWITCH_TO_MENU} end_run
 }
 `;
 }
@@ -460,8 +496,15 @@ script ${levelPause.LEVEL_SWITCH_TO_MENU} {
         return
     }
     if GotParam save {
-        printf "ported level: a goal got this run - the career saved (savegame_yesno_menu)"
-        PortedCareer_Save
+        if GameModeEquals is_ported_career {
+            printf "ported level: a goal got this run - SAVE GAME? (savegame_yesno_menu)"
+            if ! InNetGame {
+                PauseGame
+                GoalManager_PauseAllGoals
+            }
+            create_snazzy_dialog_box {title="SAVE GAME" text="" no_bg buttons=[{font=small text="YES" pad_choose_script=ported_level_save_choose pad_choose_params={yes}} {font=small text="NO" pad_choose_script=ported_level_save_choose}]}
+            return
+        }
     }
     if ! InNetGame {
         PauseGame
@@ -543,6 +586,13 @@ export function pauseScripts(): string {
                 i = (<i> + 1)
             } repeat <array_size>
         }
+        if ${END_OF_RUN} {
+            if StructureContains structure=(ported_careers [<index>]) end_run_focus_flag {
+                if PortedCareer_GetFlag flag=((ported_careers [<index>]).end_run_focus_flag) {
+                    return made=1 focus_data={grid_index=1}
+                }
+            }
+        }
         return made=1
     }
 }
@@ -565,7 +615,9 @@ export function pauseScripts(): string {
 
 // create_pause_menu: after its frame is made, a ported career whose game has a list builds that and finishes the menu
 // (THUG2's own items - goals, restart, level select, options... - are for THUG2's modes). The one focus THUG2's
-// CHANGE LEVEL asks for on coming back (highlight_change_level) is dropped: the list's first item is focused.
+// CHANGE LEVEL asks for on coming back (highlight_change_level) is dropped: the list's first item is focused - (round
+// T3CEND2, D-187) or, at the end of a run, CHANGE LEVEL while the career's end_run_focus_flag is set (the builder's
+// focus_data: the item's tag_grid_x).
 // (round T3TUT2) Outside a ported career and a network game, a level with its own list (LEVEL_PAUSE_BUILDER) builds it
 // the same way.
 const FRAME_END = /^( {4})add_music_track_text pos=\(575\.0, 320\.0\) *\n/gm;
@@ -578,7 +630,7 @@ export function addCareerPauseMenu(text: string, required = true): string {
     const finish =
         `            kill_blur start=0\n            if root_window:GetSingleTag highlight_change_level {\n` +
         `                root_window:RemoveTags tags=[highlight_change_level]\n            }\n` +
-        `            roundbar_menu_finish show_deck=show_deck\n            return\n`;
+        `            roundbar_menu_finish show_deck=show_deck data=<focus_data>\n            return\n`;
     const hook =
         `    if GameModeEquals is_ported_career {\n        ${PAUSE_BUILDER}\n        if GotParam made {\n` +
         finish +

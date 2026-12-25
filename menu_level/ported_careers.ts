@@ -838,11 +838,13 @@ const renameRewrite = (from: string, to: string): [number, Rewrite] => [
 //   IsCareerMode (0x00421540: the game mode's is_career) - THPS3's career is the ported career mode
 //     (GameModeEquals is_ported_career; THUG2's IsCareerMode is its story mode's is_career, 0 in the ported modes);
 //   UpdateRecords (0x00420860 -> 0x0043A8A0: the run's records into the level's) - the career's level records
-//     (career_pause.ts LEVEL_UPDATE_RECORDS: PortedCareer_RecordRun; THUG2's elsewhere);
+//     (career_pause.ts LEVEL_UPDATE_RECORDS: PortedCareer_UpdateRecords - round T3CEND2: THPS3's tables of five with
+//     initials and its longest; THUG2's elsewhere);
 //   statistics_screen (records.qb: the run's Statistics, the new-record initials, the Level Records - GetRecordText
 //     0x004207B0) - the new front end's screens of them in the career (LEVEL_STATISTICS_SCREEN);
 //   JustGotFlag flag=<bit> (0x00420DD0: the level's flag bit got) - the career flag of that bit
-//     (PortedCareer_JustGotLevelFlagBit: GameFlow_End's GOAL_STAT_POINT<n>, the level's stat points);
+//     (PortedCareer_JustGotLevelFlagBit: GameFlow_End's GOAL_STAT_POINT<n>, the level's stat points; got since THPS3's
+//     one note of the flags - CareerStartLevel and RestartLevel, 0x004BAEF0 - round T3CEND2);
 //   PauseGameFlow / UnpauseGameFlow (0x00421CC0 / 0x00421D30 -> 0x00437BF0: the game flow script held until a screen
 //     lets it go - stats_menu's, the statistics screens' X) -
 //     LEVEL_PAUSE_GAME_FLOW / LEVEL_UNPAUSE_GAME_FLOW: held while a screen of ours that lets it go is up.
