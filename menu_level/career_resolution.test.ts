@@ -23,6 +23,7 @@ import {
     HostList,
     hostScreens,
     isCompositeStructure,
+    isEventTable,
     portedLevelNames,
     readEngineScripts,
     readHosts,
@@ -592,4 +593,73 @@ test("(round T3CEND) careerFlowHosts: a classic career keeps THUG2's step that s
             .map((r) => r.name);
     assert.deepEqual(brought("classic"), ["GameFlow_End"]);
     assert.deepEqual(brought("career"), ["GameFlow_End", "GameFlow_StartRun"]);
+});
+
+test("(round TWINTH11) an event table THUG2's object builder puts on the career's objects that the source hasn't is a row: none", () => {
+    const source = emptyDefinitions();
+    const thug2 = emptyDefinitions();
+    const key = (s: string): Name => new Name(checksum(s));
+    const handlers: QbValue = [
+        new Struct([
+            [null, key("event")],
+            [key("ex"), key("FootstepWalkSoundEffect")],
+            [key("scr"), key("HandlePedFootstep")],
+        ]),
+    ];
+    const clips: QbValue = new Struct([
+        [
+            key("Ped_M_Walk1"),
+            [
+                new Struct([
+                    [key("time"), 0.1],
+                    [key("event"), key("FootstepWalkSoundEffect")],
+                ]),
+            ],
+        ],
+    ]);
+    assert.equal(isEventTable(handlers), true);
+    assert.equal(isEventTable(clips), true);
+    assert.equal(isEventTable(new Struct([[key("x"), 1]])), false);
+    assert.equal(isEventTable([]), false);
+    const script = (name: string, body: Tok[]): void => {
+        thug2.scripts.set(checksum(name), name);
+        thug2.names.set(checksum(name), name);
+        thug2.bodies.set(checksum(name), body);
+    };
+    const global = (name: string, v: QbValue): void => {
+        thug2.globals.set(checksum(name), name);
+        thug2.names.set(checksum(name), name);
+        thug2.values.set(checksum(name), v);
+    };
+    // ped_init_model (the engine's, followed) builds the model and runs set_ped_anim_handlers, which installs THUG2's
+    // handler table; a level select it names (`LevelIs load_x`) and a component (`component=skitch`) run nothing
+    script("ped_init_model", [n("Obj_InitModel"), n("set_ped_anim_handlers"), n("LevelIs"), n("load_x")]);
+    script("set_ped_anim_handlers", [n("ResetEventHandlersFromTable"), n("PedHandlers")]);
+    script("ped_add_components", [n("CreateComponentFromStructure"), n("component"), op(0x07), n("skitch")]);
+    script("load_x", [n("LevelTable")]);
+    script("skitch", [n("SkitchTable")]);
+    global("PedHandlers", handlers);
+    global("LevelTable", clips);
+    global("SkitchTable", handlers);
+    global("NotATable", new Struct([[key("x"), 1]]));
+    const hosts = new HostList([
+        { name: "ped_init_model", follow: "thug2", reason: "r", engine: "e" },
+        { name: "ped_add_components", follow: "thug2", reason: "r", engine: "e" },
+    ]);
+    const engine = ["ped_init_model", "ped_add_components"].map((s) => ({
+        key: checksum(s),
+        name: s,
+        sites: ["x.cpp"],
+    }));
+    const rows = thug2Resolved(emptyCode(), source, thug2, hosts, engine, true);
+    assert.deepEqual(
+        rows.map((r) => [r.name, r.noSource, r.callers]),
+        [["PedHandlers", true, ["thug2:set_ped_anim_handlers"]]],
+    );
+    // (the source's own handlers script: its definition is the career's - a row of its own, no table of THUG2's)
+    source.scripts.set(checksum("set_ped_anim_handlers"), "theirs");
+    assert.deepEqual(
+        thug2Resolved(emptyCode(), source, thug2, hosts, engine, true).map((r) => [r.name, r.noSource]),
+        [["set_ped_anim_handlers", undefined]],
+    );
 });
