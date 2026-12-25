@@ -175,6 +175,10 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "acid_drop_ease_scale_first",
     "new_objects_update_same_frame",
     "collision_two_updates_late",
+    "friction_along_direction",
+    "align_dot_sums_y_z_x",
+    "align_velocity_at_any_speed",
+    "wall_deflect_float_sine",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -350,6 +354,34 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
             "0x00472EBB-0x00472F51): the skater's checks in frame k meet a car where it was at the start of frame k - 2 " +
             "(the twin's sch run: K 1738's wall-ahead hit on TRG_Car_Random_South05) - THUG2 places it after each update " +
             "(0x0041C980)",
+    },
+    // (round TWINTH13)
+    friction_along_direction: {
+        THPS3:
+            "the friction 0x0049E150 (the speed cap's heavy air friction 0x0049E35B, the stance friction 0x0049E3BC) " +
+            "takes the velocity x (its squared length, summed x, y, z, / its length, summed z, x, y) x (friction x frame) " +
+            "x 60.0 off, never to rest; the rolling friction 0x0049E410 (from 0x0049E550, the frame x 60.0) the velocity " +
+            "made unit x rolling friction x that, left as it is when a component of the change is larger or the speed " +
+            "is at or below 0.0001 (0x0049E43E, 0x0049E4C1-0x0049E506) - THUG2's 0x004FE1F0 / 0x004FE730 work it by " +
+            "set_length / (frame / length) and stop the skater when the change is longer",
+    },
+    // (round TWINTH13)
+    align_dot_sums_y_z_x: {
+        THPS4:
+            "the vector align onto a plane 0x004050D0 (the ground step's velocity 0x004BFE87, the ground check's " +
+            "0x004BC229 / 0x004BC239 and 17 more) works its flatten inline: the dot (n.y v.y + n.z v.z) + n.x v.x, " +
+            "stored (0x00405103-0x00405117), times the normal 0x00402AC0, taken off 0x00405910 - THUG2's 0x004060F0 " +
+            "calls its flatten 0x00406080 (x, z, y)",
+    },
+    // (round TWINTH13)
+    align_velocity_at_any_speed: {
+        THPS3: "the ground step calls its align 0x0040FA90 at 0x004A21AE with no speed test before (THUG2: above 0.001)",
+        THPS4: "the ground step calls its align 0x004050D0 at 0x004BFE87 with no speed test before (THUG2: above 0.001)",
+    },
+    // (round TWINTH13)
+    wall_deflect_float_sine: {
+        THPS3: "the wall deflection turns the velocity with its sine stored as a float (0x0049FD83-0x0049FDBD)",
+        THPS4: "the wall deflection 0x004BD120 turns the velocity with its sine stored as a float (0x004BD1F0-0x004BD21B)",
     },
     // THPS4's converter states wait_whole_ms but not this, which round PHYS6 keyed on wait_whole_ms
     wait_frame_sync: {

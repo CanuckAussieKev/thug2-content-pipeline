@@ -331,3 +331,33 @@ test("withEngineFacts: collision_two_updates_late for THPS4 only", () => {
     assert.ok(!withEngineFacts("thps3").includes("collision_two_updates_late"));
     assert.ok(!withEngineFacts("thug1").includes("collision_two_updates_late"));
 });
+
+// (round TWINTH13) THPS3's friction and rolling friction slow the velocity along its direction, never to rest - THPS3's
+// career only (THPS4's are PartyMod's doubles, THUG1's rate first)
+test("withEngineFacts: friction_along_direction for THPS3 only", () => {
+    assert.ok(withEngineFacts("thps3").includes("friction_along_direction"));
+    assert.ok(!withEngineFacts("thps4").includes("friction_along_direction"));
+    assert.ok(!withEngineFacts("thug1").includes("friction_along_direction"));
+});
+
+// (round TWINTH13) THPS4's vector align sums its dot y, z, x - THPS4's career only (THPS3's 0x0040FA90 calls its flatten,
+// x, z, y as THUG2's)
+test("withEngineFacts: align_dot_sums_y_z_x for THPS4 only", () => {
+    assert.ok(withEngineFacts("thps4").includes("align_dot_sums_y_z_x"));
+    assert.ok(!withEngineFacts("thps3").includes("align_dot_sums_y_z_x"));
+    assert.ok(!withEngineFacts("thug1").includes("align_dot_sums_y_z_x"));
+});
+
+// (round TWINTH13) THPS3 / THPS4 align the ground step's velocity at any speed
+test("withEngineFacts: align_velocity_at_any_speed for THPS3 and THPS4", () => {
+    assert.ok(withEngineFacts("thps3").includes("align_velocity_at_any_speed"));
+    assert.ok(withEngineFacts("thps4").includes("align_velocity_at_any_speed"));
+    assert.ok(!withEngineFacts("thug1").includes("align_velocity_at_any_speed"));
+});
+
+// (round TWINTH13) THPS3 / THPS4 turn a wall's deflection with a float sine
+test("withEngineFacts: wall_deflect_float_sine for THPS3 and THPS4", () => {
+    assert.ok(withEngineFacts("thps3").includes("wall_deflect_float_sine"));
+    assert.ok(withEngineFacts("thps4").includes("wall_deflect_float_sine"));
+    assert.ok(!withEngineFacts("thug1").includes("wall_deflect_float_sine"));
+});
