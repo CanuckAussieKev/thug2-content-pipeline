@@ -20,11 +20,15 @@
 //            THUG2 install - "ok", "big" or "-" not checked: the budget checker's place).
 //   convert  the game's converter's `convert` with those levels, from <folder> into <THUG2>\thug2-decomp-<game> (the
 //            converter's own staging folder; the other levels there stay), its output as it writes it.
-//   overlay  menu_level/make_menu_level.ts --game <THUG2>: the data overlay <THUG2>\thug2-decomp-data made again with
-//            every converted level. What make_menu_level makes only on request and this can't - the new front end's
+//   overlay  menu_level/make_menu_level.ts --game <THUG2> --add: the data overlay <THUG2>\thug2-decomp-data made again
+//            with every converted level. What make_menu_level makes only on request and this can't - the new front end's
 //            fonts (frontend\fonts\, --frontend-fonts) - is kept from the
 //            overlay that was there (make_menu_level --keep); stopped part way, the overlay is left as it was; <THUG2>\thug2-decomp-art.txt (the level select's picture choices) is used when
 //            it is there. --thps2 ... --thp8: the games' folders, for their loading pictures (make_menu_level's).
+//            (round OVERLAYADD) As an add: what earlier runs made is kept by what it was made from and the level files
+//            are linked from the overlay in use (the same overlay as a run from nothing, in the time the new level
+//            takes), and its checks fail only on the problems the run brings in - a level the editor didn't touch, whose
+//            problem the overlay in use has already, doesn't stop it.
 //   new      File > New Level: an empty lot made into <THUG2>\thug2-decomp-new (new_level.ts - its line
 //            "made <load> <level> <title>"); `overlay` then puts it in the level list.
 //   park     File > Import Park: a Create-A-Park park (a premade custom<n>.prk or a saved <name>.PRK) made into a
@@ -322,9 +326,9 @@ export const KEPT = [path.join("frontend", "fonts")];
 
 // The overlay made again (make_menu_level: built beside the one in use and put in its place only when the run worked -
 // a run stopped part way, by the editor's Cancel or the game closing, leaves the overlay as it was), with KEPT carried
-// over from it.
+// over from it; as the level editor's add (--add: failing only on the problems it brings in - round OVERLAYADD).
 function overlay(thug2: string, games: Partial<Record<Game, string>>): number {
-    const args = [path.join(PIPELINE, "menu_level", "make_menu_level.ts"), "--game", thug2];
+    const args = [path.join(PIPELINE, "menu_level", "make_menu_level.ts"), "--game", thug2, "--add"];
     for (const part of KEPT) args.push("--keep", part);
     const choices = path.join(thug2, "thug2-decomp-art.txt");
     if (fs.existsSync(choices)) args.push("--art-choices", choices);

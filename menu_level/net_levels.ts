@@ -25,6 +25,7 @@ import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
 import { LEVELS } from "../thug2_levels/sources.ts";
 import { arrayEntries, field, structureBlocks } from "./frontend_levels.ts";
 import type { Section } from "./level_select.ts";
+import { fileStamp } from "./overlay_build.ts";
 
 export const NET_LEVELS = "net_levels.txt";
 
@@ -83,6 +84,8 @@ export function netLevels(
     levelsText: string,
     overlay: string,
     thugproLoads: ReadonlySet<number>,
+    // (round OVERLAYADD: a level's fingerprint kept by its structure and its files' stamps - make_menu_level's memo)
+    keep: (parts: readonly unknown[], make: () => number) => number = (_parts, make) => make(),
 ): NetLevel[] {
     const structures = new Map<number, string>();
     for (const { body } of structureBlocks(levelsText)) {
@@ -110,7 +113,17 @@ export function netLevels(
                 const folders = [field(structure, "level"), field(structure, "sky")].filter(
                     (f): f is string => f !== null && f !== "",
                 );
-                out.push({ load, kind: "ours", print: levelPrint(overlay, structure, folders) });
+                const stamps = folders.map((f) => {
+                    const root = path.join(overlay, "levels", f);
+                    return filesUnder(root).map((rel) => [rel, fileStamp(path.join(root, ...rel.split("/")))]);
+                });
+                out.push({
+                    load,
+                    kind: "ours",
+                    print: keep(["level print", structure, folders, stamps], () =>
+                        levelPrint(overlay, structure, folders),
+                    ),
+                });
             }
         }
     }

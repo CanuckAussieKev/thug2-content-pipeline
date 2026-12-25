@@ -21,7 +21,6 @@
 // runs once as the career's skater layer is installed (round T3CAS7: src/game/skate/career_moves.cpp load_trick_anims -
 // permanent, so the layer's scripts find them in the skate shop too; was: with each of the career's levels).
 
-import * as fs from "node:fs";
 import * as path from "node:path";
 import { ownParticleTexture } from "thug2-level-converter-core/level_port/particle_textures.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
@@ -40,6 +39,7 @@ import * as thps4Skater from "../thps4_skater/convert.ts";
 import type { OwnSkater } from "../thps4_skater/own_skeleton.ts";
 import type { SpecialItemPort } from "./career_special_items.ts";
 import { nativeImg } from "./loading_art.ts";
+import { type Place, writePlace } from "./overlay_build.ts";
 
 // The key a script hands an animation by (PlayAnim Anim=..., the trick scripts' Anim=<OutAnim>).
 export const ANIMATION_KEY = "Anim";
@@ -441,12 +441,9 @@ export function buildAnims(id: string, rows: readonly AnimRow[], rig: SkaterRig)
     };
 }
 
-export function writeAnims(built: BuiltAnims, overlay: string): number {
-    for (const [rel, bytes] of built.files) {
-        const to = path.join(overlay, ...rel.split("/"));
-        fs.mkdirSync(path.dirname(to), { recursive: true });
-        fs.writeFileSync(to, bytes);
-    }
+// (`place`: how each file is put there - overlay_build.ts, round OVERLAYADD)
+export function writeAnims(built: BuiltAnims, overlay: string, place: Place = writePlace): number {
+    for (const [rel, bytes] of built.files) place(path.join(overlay, ...rel.split("/")), bytes);
     return built.files.size;
 }
 

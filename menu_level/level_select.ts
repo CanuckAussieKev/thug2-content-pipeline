@@ -58,6 +58,7 @@ import { compareStr, splitLines } from "thug2-level-converter-core/lib/text.ts";
 import * as compat from "thug2-thugpro-compat/profile.ts";
 import { reEscape } from "./career_complete.ts";
 import * as levelSelectIcons from "./level_select_icons.ts";
+import { type Keep, noKeep } from "./overlay_build.ts";
 
 export { levelSelectIcons };
 
@@ -1637,13 +1638,22 @@ export function editSprites(text: string, sectionList: readonly Section[]): stri
     return replaceFirst(text, last, last + names);
 }
 
-export function writeSigns(frameData: Buffer, sectionList: readonly Section[], overlay: string): string[] {
+export function writeSigns(
+    frameData: Buffer,
+    sectionList: readonly Section[],
+    overlay: string,
+    keep: Keep = noKeep, // (round OVERLAYADD: each sign kept by its frame and pictogram - make_menu_level's memo)
+): string[] {
     const folder = path.join(overlay, "images", "LevelSelectSprites");
     fs.mkdirSync(folder, { recursive: true });
     const signs = newSigns(sectionList);
     const names = [...signs.keys()].sort(compareStr);
     for (const name of names) {
-        fs.writeFileSync(path.join(folder, `${name}.img.xbx`), levelSelectIcons.makeSign(frameData, signs.get(name)!));
+        const pictogram = signs.get(name)!;
+        fs.writeFileSync(
+            path.join(folder, `${name}.img.xbx`),
+            keep(["level select sign", frameData, pictogram], () => levelSelectIcons.makeSign(frameData, pictogram)),
+        );
     }
     return names;
 }

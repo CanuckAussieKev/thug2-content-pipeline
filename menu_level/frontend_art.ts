@@ -17,6 +17,7 @@ import * as path from "node:path";
 import { isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { cropFraction, nativeImg, type Picture, readImg, resize, SCREEN_H, SCREEN_W, toPng } from "./loading_art.ts";
 import { ART, type ArtSource, findInstalls, GAMES, type Game, GameArt } from "./loading_art_games.ts";
+import { fileStamp, type Keep, noKeep } from "./overlay_build.ts";
 
 // What a level's text-free picture is: `crop` of `source` (a picture key of GameArt.read; the loading picture the level
 // has in ART when there is none here) and why.
@@ -257,16 +258,19 @@ export const frontArtName = (game: Game, load: string): string =>
 export interface BuiltFrontArt {
     images: Map<string, Buffer>; // art name -> its images\<name>.img.xbx
     art: Map<string, string>; // load script (lower case) -> art name
-    pictures: Map<string, Picture>; // art name -> the picture (for looking at)
     lines: string[];
 }
 
 // The text-free pictures of `loads` (the load scripts, lower case, of the levels in the overlay) from the installs
 // that are there (`installs`: resolved folders; a game without one is left out, its levels keep their loading picture).
-export function buildFrontArt(installs: Partial<Record<Game, string>>, loads: ReadonlySet<string>): BuiltFrontArt {
+// `keep` (round OVERLAYADD - make_menu_level's memo): each picture kept by its source, crop and the source's stamps.
+export function buildFrontArt(
+    installs: Partial<Record<Game, string>>,
+    loads: ReadonlySet<string>,
+    keep: Keep = noKeep,
+): BuiltFrontArt {
     const images = new Map<string, Buffer>();
     const art = new Map<string, string>();
-    const pictures = new Map<string, Picture>();
     const lines: string[] = [];
     for (const game of GAMES) {
         const wanted = Object.entries(FRONT[game])
@@ -279,16 +283,20 @@ export function buildFrontArt(installs: Partial<Record<Game, string>>, loads: Re
         try {
             for (const [load, variant] of wanted) {
                 const source = variant.source ?? (ART[game][load] as ArtSource).source;
-                let whole = cache.get(source);
-                if (whole === undefined) {
-                    whole = resize(reader.read(source), SCREEN_W, SCREEN_H);
-                    cache.set(source, whole);
-                }
                 const [x, y, s] = variant.crop;
-                const picture = s >= 1 ? whole : cropFraction(whole, x, y, s, SCREEN_W, SCREEN_H);
                 const name = frontArtName(game, load);
-                images.set(name, nativeImg(picture));
-                pictures.set(name, picture);
+                const stamps = reader.sourceFiles(source).map(fileStamp);
+                images.set(
+                    name,
+                    keep(["front art", game, source, [x, y, s], stamps], () => {
+                        let whole = cache.get(source);
+                        if (whole === undefined) {
+                            whole = resize(reader.read(source), SCREEN_W, SCREEN_H);
+                            cache.set(source, whole);
+                        }
+                        return nativeImg(s >= 1 ? whole : cropFraction(whole, x, y, s, SCREEN_W, SCREEN_H));
+                    }),
+                );
                 art.set(load, name);
             }
         } finally {
@@ -296,7 +304,7 @@ export function buildFrontArt(installs: Partial<Record<Game, string>>, loads: Re
         }
         lines.push(`${game}: ${wanted.length} text-free pictures`);
     }
-    return { images, art, pictures, lines };
+    return { images, art, lines };
 }
 
 // Writes the pictures into the overlay (images\<name>.img.xbx).

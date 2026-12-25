@@ -28,6 +28,7 @@ import * as path from "node:path";
 import { isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import type { ArtPick } from "./art_picks.ts";
 import { nativeImg, type Picture, readPng, resize, toPng } from "./loading_art.ts";
+import { type Keep, noKeep } from "./overlay_build.ts";
 import { capturePath } from "./scenic_capture.ts";
 import { type Candidate, type LevelSpots, readSpots, type SpotsFile } from "./scenic_spots.ts";
 
@@ -621,6 +622,7 @@ export function buildScenicArt(
     artName: (load: string) => string,
     choices: ReadonlyMap<string, number> = new Map(), // the user's picks (parseArtChoices): baked in as the level's art
     picks: ReadonlyMap<string, ArtPick> = new Map(), // the decided pictures (art_picks.ts); `choices` override them
+    keep: Keep = noKeep, // (round OVERLAYADD: each picture kept by its capture's bytes and the filter - make_menu_level's memo)
 ): BuiltScenicArt {
     const built: BuiltScenicArt = {
         images: new Map(),
@@ -652,15 +654,21 @@ export function buildScenicArt(
             built.placeholder.push(load);
             continue;
         }
-        const capture = (id: number): Picture => readPng(fs.readFileSync(capturePath(game, level, id)));
         // The level's pictures: its captures in turn, or - the strength trial - one view at several strengths.
         const strengths = decided?.strengths;
         const view = decided && !decided.placeholder ? Math.min(decided.variant, ids.length - 1) : 0;
         const count = strengths ? strengths.length : ids.length;
-        const make = (n: number): ReturnType<typeof levelArt> =>
-            strengths
-                ? levelArt(capture(ids[view]!), STYLES[style], colour, strengths[n]! / 100)
-                : levelArt(capture(ids[n]!), STYLES[style], colour);
+        const make = (n: number): { nativeFile: Buffer } => {
+            const file = fs.readFileSync(capturePath(game, level, ids[strengths ? view : n]!));
+            const strength = strengths ? strengths[n]! / 100 : 1;
+            return {
+                nativeFile: keep(["scenic art", file, STYLES[style], colour, strength], () =>
+                    strengths
+                        ? levelArt(readPng(file), STYLES[style], colour, strength).nativeFile
+                        : levelArt(readPng(file), STYLES[style], colour).nativeFile,
+                ),
+            };
+        };
         // the one picture to keep: the user's (Q / E) over the decided one; a trial keeps all its pictures unless chosen
         const pick = choice ?? (strengths || !decided || decided.placeholder ? undefined : decided.variant);
         if (pick !== undefined && pick < count) {

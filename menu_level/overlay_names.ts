@@ -169,19 +169,30 @@ export function readTs(ts: string, json: string | null, rel: string): OverlayScr
 
 // --- the overlay ----------------------------------------------------------------------------------------------------
 
+// A file's reading, kept: (its path, its relative name, the reading) -> the reading (round OVERLAYADD: make_menu_level's
+// memo, by the file's stamp - the reading is the one `read` makes).
+export type FileReading<T> = (full: string, rel: string, read: () => T) => T;
+
 // Every script file of the overlay (.qb, or .ts with its .json), in name order.
-export function readOverlay(root: string): OverlayScriptFile[] {
+export function readOverlay(
+    root: string,
+    kept: FileReading<OverlayScriptFile> = (_full, _rel, read) => read(),
+): OverlayScriptFile[] {
     const out: OverlayScriptFile[] = [];
     const walk = (dir: string, prefix: string): void => {
         for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
             const full = path.join(dir, entry.name);
             const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
             if (entry.isDirectory()) walk(full, rel);
-            else if (/\.qb$/i.test(entry.name)) out.push(readQb(fs.readFileSync(full), rel));
+            else if (/\.qb$/i.test(entry.name)) out.push(kept(full, rel, () => readQb(fs.readFileSync(full), rel)));
             else if (/\.ts$/i.test(entry.name)) {
                 const jsonPath = full.replace(/\.ts$/i, ".json");
-                const json = fs.existsSync(jsonPath) ? fs.readFileSync(jsonPath, "utf8") : null;
-                out.push(readTs(fs.readFileSync(full, "utf8"), json, rel));
+                out.push(
+                    kept(full, rel, () => {
+                        const json = fs.existsSync(jsonPath) ? fs.readFileSync(jsonPath, "utf8") : null;
+                        return readTs(fs.readFileSync(full, "utf8"), json, rel);
+                    }),
+                );
             }
         }
     };

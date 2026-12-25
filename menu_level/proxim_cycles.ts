@@ -260,7 +260,12 @@ function qbRoot(game: string): string {
  * Every converted level of a game (each thug2-decomp-<id>\levels and the overlay's), checked. `staged`: an overlay being
  * made beside the one in use (make_menu_level's staging folder) - read in place of the overlay folder of the same name.
  */
-export function checkGame(game: string, staged?: { overlay: string; folder: string }): LevelCycles[] {
+// (kept: a level's finding as levelCycles makes it, by its files - round OVERLAYADD: make_menu_level's memo)
+export function checkGame(
+    game: string,
+    staged?: { overlay: string; folder: string },
+    kept: (label: string, files: readonly string[], find: () => LevelCycles) => LevelCycles = (_l, _f, find) => find(),
+): LevelCycles[] {
     const root = qbRoot(game);
     const out: LevelCycles[] = [];
     if (!fs.existsSync(root)) return out;
@@ -285,19 +290,28 @@ export function checkGame(game: string, staged?: { overlay: string; folder: stri
                     Number(!a.toLowerCase().includes("_career")) - Number(!b.toLowerCase().includes("_career")) ||
                     a.localeCompare(b),
             );
-            const files = qbs.map((f) => ({ label: f, data: fs.readFileSync(path.join(dir, f)) }));
-            try {
-                out.push(levelCycles(`${folder}/levels/${level}`, files));
-            } catch (e) {
-                out.push({
-                    level: `${folder}/levels/${level}`,
-                    proximNodes: 0,
-                    alwaysLive: 0,
-                    edges: 0,
-                    cycles: [],
-                    unreadable: (e as Error).message,
-                });
-            }
+            const label = `${folder}/levels/${level}`;
+            out.push(
+                kept(
+                    label,
+                    qbs.map((f) => path.join(dir, f)),
+                    () => {
+                        const files = qbs.map((f) => ({ label: f, data: fs.readFileSync(path.join(dir, f)) }));
+                        try {
+                            return levelCycles(label, files);
+                        } catch (e) {
+                            return {
+                                level: label,
+                                proximNodes: 0,
+                                alwaysLive: 0,
+                                edges: 0,
+                                cycles: [],
+                                unreadable: (e as Error).message,
+                            };
+                        }
+                    },
+                ),
+            );
         }
     }
     return out;

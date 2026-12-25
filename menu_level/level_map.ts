@@ -37,6 +37,7 @@ import {
 } from "./globe/plan.ts";
 import type { Level, Section } from "./level_select.ts";
 import { type Colour, writeImg } from "./level_select_icons.ts";
+import { fileStamp, type Keep, noKeep } from "./overlay_build.ts";
 
 // Faces left out of a footprint: no collision, decals, triggers, invisible walls and kill planes.
 const SKIPPED_FACES = FACE_NON_COLLIDABLE | FACE_DECAL | FACE_TRIGGER | FACE_INVISIBLE;
@@ -113,8 +114,19 @@ export function footprint(col: ColFile): Footprint {
     };
 }
 
-export function readFootprint(colFile: string): Footprint {
-    return footprint(readCol(fs.readFileSync(colFile), path.basename(colFile)));
+export function readFootprint(colFile: string, keep: Keep = noKeep): Footprint {
+    // (round OVERLAYADD: kept by the collision file's stamp - its floor's middle, then the triangles)
+    const bytes = keep(["level map footprint", path.basename(colFile), fileStamp(colFile)], () => {
+        const fp = footprint(readCol(fs.readFileSync(colFile), path.basename(colFile)));
+        const out = Buffer.alloc(16 + fp.tris.byteLength);
+        out.writeDoubleLE(fp.floor[0], 0);
+        out.writeDoubleLE(fp.floor[1], 8);
+        Buffer.from(fp.tris.buffer, fp.tris.byteOffset, fp.tris.byteLength).copy(out, 16);
+        return out;
+    });
+    const tris = new Float32Array((bytes.length - 16) / 4);
+    Buffer.from(tris.buffer).set(bytes.subarray(16));
+    return { tris, floor: [bytes.readDoubleLE(0), bytes.readDoubleLE(8)] };
 }
 
 // --- the maps ------------------------------------------------------------------------------------------------------
@@ -169,11 +181,12 @@ export function attachMaps(
     game: string,
     sectionList: readonly Section[],
     log: (line: string) => void = () => {},
+    keep: Keep = noKeep, // (round OVERLAYADD: the footprints kept - make_menu_level's memo)
 ): Map<string, LevelMap> {
     const maps = new Map<string, LevelMap>();
     let seed = 0;
     const own = (texture: string, file: string): { map: LevelMap; floor: [number, number] } => {
-        const fp = readFootprint(file);
+        const fp = readFootprint(file, keep);
         const map = { texture, tris: fp.tris, fit: fitPlan(fp.tris), seed: ++seed };
         maps.set(texture, map);
         return { map, floor: fp.floor };
@@ -206,7 +219,7 @@ export function attachMaps(
                     log(`level map: ${lv.text}: shares too few objects with the town - the globe`);
                     continue;
                 }
-                const floor = readFootprint(file).floor;
+                const floor = readFootprint(file, keep).floor;
                 const [x, y] = planPoint(base.fit, floor[0] + shift[0], floor[1] + shift[1]);
                 lv.map = { texture: TOWN_TEXTURE, x: round1(x), y: round1(y) };
             } else {
@@ -273,10 +286,21 @@ export function nativeImage(bgra: Buffer, size: number): Buffer {
 }
 
 // Writes the native images into the overlay; returns the names.
-export function writeMaps(overlay: string, maps: ReadonlyMap<string, LevelMap>, used: readonly string[]): string[] {
+export function writeMaps(
+    overlay: string,
+    maps: ReadonlyMap<string, LevelMap>,
+    used: readonly string[],
+    keep: Keep = noKeep, // (round OVERLAYADD: each drawing kept by its triangles, fit and seed)
+): string[] {
     const folder = path.join(overlay, "images", "LevelSelectSprites");
     fs.mkdirSync(folder, { recursive: true });
-    for (const name of used)
-        fs.writeFileSync(path.join(folder, `${name}.img.xbx`), nativeImage(drawMap(maps.get(name)!, 1), PLAN_SIZE));
+    for (const name of used) {
+        const map = maps.get(name)!;
+        const tris = new Uint8Array(map.tris.buffer, map.tris.byteOffset, map.tris.byteLength);
+        fs.writeFileSync(
+            path.join(folder, `${name}.img.xbx`),
+            keep(["level map", tris, map.fit, map.seed], () => nativeImage(drawMap(map, 1), PLAN_SIZE)),
+        );
+    }
     return [...used];
 }

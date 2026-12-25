@@ -128,11 +128,59 @@ export function netValuesText(values: { names: readonly number[]; parts: readonl
 // The table for `overlay`, the game's own .qb files read from `prxQbs` (each archive's .qb files) and the loose
 // `dataScripts` folder (if there is one).
 export function writeNetValues(overlay: string, prxQbs: Iterable<Uint8Array>, dataScripts: string): string {
-    const base: Uint8Array[] = [...prxQbs];
-    for (const file of qbFilesUnder(dataScripts)) base.push(fs.readFileSync(file));
-    const overlayQbs = qbFilesUnder(overlay).map((file) => fs.readFileSync(file));
-    const values = oursOnly(overlayQbs, base);
+    return writeNetValuesOver(overlay, gameValues(prxQbs, dataScripts));
+}
+
+/** The values the game's own .qb files have (writeNetValues' base), with how many files they came from. */
+export interface GameValues {
+    names: number[];
+    parts: number[];
+    files: number;
+}
+
+export function gameValues(prxQbs: Iterable<Uint8Array>, dataScripts: string): GameValues {
+    const theirs: QbValues = { names: new Set(), parts: new Set() };
+    let files = 0;
+    for (const qb of prxQbs) {
+        qbValues(qb, theirs);
+        files += 1;
+    }
+    for (const file of qbFilesUnder(dataScripts)) {
+        qbValues(fs.readFileSync(file), theirs);
+        files += 1;
+    }
+    return { names: [...theirs.names], parts: [...theirs.parts], files };
+}
+
+/**
+ * writeNetValues with the game's values given (gameValues - round OVERLAYADD: kept by make_menu_level), each overlay
+ * file's values through `kept` (by its path: the values qbValues finds in it).
+ */
+export function writeNetValuesOver(
+    overlay: string,
+    game: GameValues,
+    kept: (file: string, read: () => { names: number[]; parts: number[] }) => { names: number[]; parts: number[] } = (
+        _file,
+        read,
+    ) => read(),
+): string {
+    const theirs = { names: new Set(game.names), parts: new Set(game.parts) };
+    const ours = { names: new Set<number>(), parts: new Set<number>() };
+    const overlayQbs = qbFilesUnder(overlay);
+    for (const file of overlayQbs) {
+        const v = kept(file, () => {
+            const one = qbValues(fs.readFileSync(file));
+            return { names: [...one.names], parts: [...one.parts] };
+        });
+        for (const n of v.names) ours.names.add(n);
+        for (const n of v.parts) ours.parts.add(n);
+    }
+    const order = (a: number, b: number): number => a - b;
+    const values = {
+        names: [...ours.names].filter((n) => !theirs.names.has(n)).sort(order),
+        parts: [...ours.parts].filter((n) => !theirs.parts.has(n)).sort(order),
+    };
     const file = path.join(overlay, NET_VALUES);
     fs.writeFileSync(file, netValuesText(values));
-    return `online value table: ${file} (${values.names.length} names, ${values.parts.length} parts only ours; ${overlayQbs.length} overlay .qb, ${base.length} of the game's)`;
+    return `online value table: ${file} (${values.names.length} names, ${values.parts.length} parts only ours; ${overlayQbs.length} overlay .qb, ${game.files} of the game's)`;
 }

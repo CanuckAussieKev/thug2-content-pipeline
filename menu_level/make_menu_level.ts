@@ -8,12 +8,18 @@
 //     main menu.
 //
 //   node tools/pipeline/menu_level/make_menu_level.ts [--game C:\Games\THUG2] [--out <folder>] [--ns <ns.exe>]
-//                                                     [--keep <part>]...
+//                                                     [--keep <part>]... [--add] [--no-cache]
 //
 // The overlay (default: <game>\thug2-decomp-data) is made again from nothing each run - in a staging folder beside it
 // (.<name>.new, which the game never reads), put in its place by a rename only when the whole run worked, so a run
 // stopped part way leaves the overlay in use whole; --keep <part> (a folder of it: frontend/fonts) carries that part of
-// the overlay in use into the new one. It gets:
+// the overlay in use into the new one.
+// (round OVERLAYADD) What earlier runs made is kept by what it was made from (overlay_build.ts: .<name>.cache beside
+// the overlay - ns's scripts, the pictures, the maps, the checks' findings, Anteara Mod's install...) and the files the
+// overlay in use has the same copy of are linked from it (read-only while the run goes on), so a run makes only what
+// its inputs changed - the same overlay, byte for byte, as a run from nothing (--no-cache: nothing kept or linked).
+// --add, the level editor's (after New Level / Import - editor_import/import_levels.ts overlay): the checks fail only
+// on the problems this run brings in, not on those the overlay in use has already (overlay_checks.ts). It gets:
 //   scripts\game\Levels.qb     the game's + Load_SkateShopLevel / Level_SkateShopLevel (the shop's scene, collision and its own
 //                              node array; level number LevelNum_Default, as the game's test levels).
 //   levels\skateshop\skateshop.qb  the shop's node array (skateshop_NodeArray) without the front end's parts: the
@@ -86,7 +92,6 @@ import * as careerMenus from "./career_menus.ts"; // (YOUR OPTIONS scoped to the
 import { addCareerPauseMenu, addEditTricksMidRun, EDIT_TRICKS_QB } from "./career_pause.ts";
 import * as careerSkin from "./career_skin.ts";
 import { addDemoMenu } from "./demo_menu.ts"; // (the pause menu's DEMOS: the game's src/devtools/demo.h)
-import * as endlessWaits from "./endless_waits.ts"; // (round T3TUT4: the waits the port made endless)
 import * as frontendArt from "./frontend_art.ts"; // (the new front end's text-free versions of them)
 import * as frontendLevels from "./frontend_levels.ts"; // (the game's new front end: frontend\levels.json)
 import * as homeFrontEnd from "./home_front_end.ts"; // (round FEHOME: THUG2's front end in THPS4's skate shop)
@@ -102,12 +107,13 @@ import { mainMenuScripts, PrxScripts } from "./main_menu.ts"; // (the standard m
 import { countNegations } from "./negation_audit.ts"; // (no script calls a name NOT: NeverScript negates with !)
 import * as netLevels from "./net_levels.ts"; // (the online level table: net_levels.txt)
 import * as netValues from "./net_values.ts"; // (the script values only the overlay has: net_values.txt)
-import * as overlayNames from "./overlay_names.ts"; // (the level files' names against the start files')
+import * as overlayBuild from "./overlay_build.ts"; // (round OVERLAYADD: kept results, linked level files, the add's checks)
+import * as overlayChecks from "./overlay_checks.ts"; // (the checks on the overlay made - the add's: what it brings in)
+import * as overlayKept from "./overlay_kept.ts"; // (round OVERLAYADD: Anteara Mod's install and THUG2's no-hiding pass kept)
 import * as particlePictures from "./particle_pictures.ts"; // (round SPLATGUARD: the scripts' particle pictures against the converts)
 import { addPhotoMenu } from "./photo_menu.ts"; // (the pause menu's PHOTO MODE: the game's src/devtools/photo_mode.h)
 import * as portedCareerHud from "./ported_career_hud.ts";
 import * as portedCareers from "./ported_careers.ts"; // (the ported careers: <staging>/careers/*.json)
-import * as proximCycles from "./proxim_cycles.ts"; // (round SCHCRASH: ProximNodes killing each other)
 import * as scenicArt from "./scenic_art.ts"; // (pictures of the levels themselves, filtered, in place of the crops)
 import * as sourceNames from "./source_names.ts";
 import * as thugproNet from "./thugpro_net.ts"; // (THUGPRO's host flags and host scripts: TP-R17)
@@ -130,6 +136,10 @@ interface AntearaMod {
         edits?: ReadonlyMap<string, AntearaEdit>,
         thug1?: string,
     ): string | null;
+    // (round OVERLAYADD: what keeping its install from the run before needs - overlay_kept.ts)
+    compileTo?(tool: string, text: string, target: string, work: string): void;
+    thug1QbPre?(folder: string): string | null;
+    THUG1_DEFAULT?: string;
 }
 export const ANTEARA_CANDIDATES: readonly string[] = [
     ...(DECOMP ? [path.join(DECOMP, "tools", "anteara", "anteara.ts")] : []),
@@ -678,6 +688,7 @@ export function addNewFrontendSkateshop(text: string): string {
 
 export const OPTIONS_MENU_QB = "levels\\mainmenu\\mainmenu_options.qb";
 
+type NsRun = (args: readonly string[]) => overlayBuild.NsResult;
 type Decompile = (data: Buffer, name: string) => string;
 type Write = (text: string, name: string) => void;
 
@@ -773,8 +784,9 @@ export function arrayElements(text: string, name: string): [string[], number, nu
     }
 }
 
-export function ns(tool: string, ...args: string[]): void {
-    const result = spawnSync(tool, args, { maxBuffer: 1 << 30 });
+export function ns(tool: string | NsRun, ...args: string[]): void {
+    // (round OVERLAYADD: a runner - overlay_build.ts nsRunner - keeps its outputs by what they were made from)
+    const result = typeof tool === "string" ? spawnSync(tool, args, { maxBuffer: 1 << 30 }) : tool(args);
     if (result.error) throw result.error;
     if (result.status !== 0) {
         exitWith(`ns ${args.join(" ")} failed:\n${textOutput(result.stdout)}${textOutput(result.stderr)}`);
@@ -799,6 +811,11 @@ async function main(): Promise<number> {
             thug1: { type: "string" },
             thaw: { type: "string" },
             thp8: { type: "string" },
+            // (round OVERLAYADD) the level editor's add (New Level / Import): the overlay made as ever, its checks
+            // failing only on what this run brings in - a problem the overlay in use has already is listed, not fatal
+            add: { type: "boolean", default: false },
+            // nothing kept from earlier runs (overlay_build.ts Memo) and no level file linked: everything made again
+            "no-cache": { type: "boolean", default: false },
         },
     });
     const loadingArtOverrides: Partial<Record<loadingArtGames.Game, string>> = {};
@@ -813,8 +830,45 @@ async function main(): Promise<number> {
     // place by one rename only when the whole run has worked (swapOverlay). A run stopped part way (the level editor's
     // Import cancelled, the game closed, a check failing) leaves the overlay in use as it was.
     const live = path.resolve(values.out || path.join(game, "thug2-decomp-data"));
+    // (round OVERLAYADD: the files a stopped run had linked - read-only while it went on - writable again first)
+    overlayBuild.LinkGuard.recover(overlayBuild.journalOf(live));
     recoverOverlay(live);
     const out = stagingOf(live);
+    // (round OVERLAYADD) What earlier runs made, kept by what it was made from (overlay_build.ts): the same output, made
+    // only where its inputs are new. The tools' version (the pipeline, its packages, Anteara Mod) is part of each key.
+    const useCache = !values["no-cache"];
+    const antearaFile = ANTEARA_CANDIDATES.find((f) => fs.existsSync(f));
+    const memo = new overlayBuild.Memo(
+        useCache ? overlayBuild.cacheOf(live) : null,
+        useCache ? overlayBuild.toolsVersion(antearaFile ? [path.dirname(antearaFile)] : []) : "",
+    );
+    const nsRun = overlayBuild.nsRunner(memo, tool);
+    const guard = useCache && isDir(live) ? new overlayBuild.LinkGuard(overlayBuild.journalOf(live)) : null;
+    // (the game's Data folder as an input: every file's stamp - the steps kept by what they read of it; not Data\lang,
+    // the unpacked game's text tables, which only the .ts twins are made with - in madeWith - and which a converter's
+    // sync writes again)
+    let dataStampText: string | null = null;
+    const dataStamp = (): string => {
+        dataStampText ??= overlayBuild.folderStamp(installPath(game, "Data"), new Set(["lang"]));
+        return dataStampText;
+    };
+    // (what an overlay is made with: these tools, this game's files)
+    const madeWith = (): string =>
+        `${memo.version}\n${dataStamp()}\n${overlayBuild.folderStamp(installPath(game, "Data", "lang"))}\n`;
+    // Anteara Mod's install, kept (overlay_kept.ts) when its module has what that needs.
+    // (the mod's vehicle scripts are made from THUG1's: values.thug1, default C:\Games\THUG1)
+    const installAnteara = (anteara: AntearaMod, edits: ReadonlyMap<string, AntearaEdit>): string | null => {
+        const args = { game, out, tool, edits, ...(values.thug1 !== undefined ? { thug1: values.thug1 } : {}) };
+        if (!useCache || !anteara.compileTo || !anteara.thug1QbPre || anteara.THUG1_DEFAULT === undefined)
+            return anteara.install(game, out, tool, edits, values.thug1);
+        const thug1Folder = values.thug1 ?? anteara.THUG1_DEFAULT;
+        const inputs = {
+            data: dataStamp(),
+            thug1: overlayKept.stampOrPlace(anteara.thug1QbPre(thug1Folder), thug1Folder),
+            tool: overlayBuild.fileStamp(tool),
+        };
+        return overlayKept.installAntearaKept(anteara, memo, inputs, args);
+    };
 
     const pre = installPath(game, "Data", "pre");
     const qbScripts = path.join(pre, "qb_scripts.prx");
@@ -867,7 +921,7 @@ async function main(): Promise<number> {
         const decompile: Decompile = (data, name) => {
             const file = path.join(work, name);
             fs.writeFileSync(file, data);
-            ns(tool, "-d", file, "-o", `${file}.ns`);
+            ns(nsRun, "-d", file, "-o", `${file}.ns`);
             const bytes = fs.readFileSync(`${file}.ns`);
             try {
                 return new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(/\r\n?/g, "\n");
@@ -885,7 +939,7 @@ async function main(): Promise<number> {
             }
             const target = path.join(out, ...name.split(/[\\/]/));
             fs.mkdirSync(path.dirname(target), { recursive: true });
-            ns(tool, "-c", file, "-o", target, "-targetGame", "thug2");
+            ns(nsRun, "-c", file, "-o", target, "-targetGame", "thug2");
             // (`NOT` is no keyword of NeverScript: `if NOT X` would compile to a call of a script NOT, which never
             // negates - every script this tool writes passes here, so none may hold one; round T3LOAD3)
             const nots = countNegations(fs.readFileSync(target)).notNames;
@@ -924,7 +978,9 @@ async function main(): Promise<number> {
         ))
             print(line);
         // (round CAREERANIMS) the careers' tricks' own animations, retargeted onto THUG2's skater (career_anims.ts)
-        for (const line of portedCareers.writeCareerAnims(careers, out)) print(line);
+        // (round OVERLAYADD: the files the overlay in use has with the same bytes linked from it - overlay_build.ts)
+        const place = guard ? overlayBuild.linkedPlace(out, live, guard) : overlayBuild.writePlace;
+        for (const line of portedCareers.writeCareerAnims(careers, out, place)) print(line);
         // (round T3TUT3) the ported levels' brought tricks' clips - their game's skater clips retargeted onto THUG2's
         // skater, loaded by the levels' load_level_anims (level_trick_clips.ts); the load scripts go into Levels.qb
         let levelClipScripts = "";
@@ -957,6 +1013,7 @@ async function main(): Promise<number> {
             ? loadingArtGames.buildArt(
                   loadingArtGames.findInstalls(loadingArtOverrides),
                   new Set(ported.levels.map((e) => `load_${portedLevels.loadOf(e)}`.toLowerCase())),
+                  memo.keep(),
               )
             : null;
         if (loadingArt) {
@@ -1010,7 +1067,7 @@ async function main(): Promise<number> {
         const compileNs = (text: string): Uint8Array => {
             const file = path.join(work, "career_injected.ns");
             writeText(file, text);
-            ns(tool, "-c", file, "-o", `${file}.qb`, "-targetGame", "thug2");
+            ns(nsRun, "-c", file, "-o", `${file}.qb`, "-targetGame", "thug2");
             return fs.readFileSync(`${file}.qb`);
         };
         for (const line of portedCareers.addSourceDefinitions(careers, game, decompile, scriptsAsNs, compileNs))
@@ -1046,6 +1103,7 @@ async function main(): Promise<number> {
             ? frontendArt.buildFrontArt(
                   loadingArtGames.findInstalls(loadingArtOverrides),
                   new Set(ported.levels.map((e) => `load_${portedLevels.loadOf(e)}`.toLowerCase())),
+                  memo.keep(),
               )
             : null;
         if (frontArt) {
@@ -1076,6 +1134,7 @@ async function main(): Promise<number> {
                     (load) => frontendArt.frontArtName(g, load),
                     artChoices,
                     artPicks,
+                    memo.keep(),
                 );
                 fs.mkdirSync(path.join(out, "images"), { recursive: true });
                 for (const [name, data] of scenic.images)
@@ -1094,6 +1153,7 @@ async function main(): Promise<number> {
                     (load) => `frontend_art_thug2_${load.replace(/^load_/, "")}`,
                     artChoices,
                     artPicks,
+                    memo.keep(),
                 );
                 fs.mkdirSync(path.join(out, "images"), { recursive: true });
                 for (const [name, data] of scenic.images)
@@ -1168,7 +1228,9 @@ async function main(): Promise<number> {
         for (const line of selectScreens.lines) print(`loading screens: ${line}`);
         levelsWithShop = loadingSelect.applySelectScreens(levelsWithShop, selectScreens.screens);
         if (ported) {
-            const installed = portedLevels.installFiles(game, out);
+            // (round OVERLAYADD: as core's installFiles, each level's files linked from the overlay in use where it
+            // holds the same copy - overlay_build.ts installLevelFiles)
+            const installed = overlayBuild.installLevelFiles(game, out, isDir(live) ? live : null, guard);
             print(
                 `Converted levels (THPS4 / THUG1): ${ported.levels.length} added to the level select; copied ${installed.join(", ")}`,
             );
@@ -1276,7 +1338,7 @@ async function main(): Promise<number> {
             others,
         );
         // Levels with no place get a map of themselves in place of the globe (a level not converted keeps the globe).
-        const maps = levelMap.attachMaps(game, sectionList, print);
+        const maps = levelMap.attachMaps(game, sectionList, print, memo.keep());
         const mapNames = levelMap.mapTextures(sectionList);
 
         const overlaySelect = (text: string): string =>
@@ -1316,8 +1378,8 @@ async function main(): Promise<number> {
         const sprites = decompile(prxFile(qbScripts, "scripts\\game\\menu\\sprites.qb"), "sprites.qb");
         write(overlaySprites(sprites), "scripts/game/menu/sprites.qb");
         const frame = prxFile(path.join(pre, "Levelselect.prx"), levelSelect.levelSelectIcons.FRAME_SOURCE);
-        print(`level select signs: ${levelSelect.writeSigns(frame, sectionList, out).join(", ")}`);
-        print(`level select maps: ${levelMap.writeMaps(out, maps, mapNames).join(", ")}`);
+        print(`level select signs: ${levelSelect.writeSigns(frame, sectionList, out, memo.keep()).join(", ")}`);
+        print(`level select maps: ${levelMap.writeMaps(out, maps, mapNames, memo.keep()).join(", ")}`);
         print(levelSelect.describe(sectionList));
         const testlevel = decompile(
             prxFile(path.join(pre, "TestLevel_scripts.prx"), "levels\\testlevel\\testlevel.qb"),
@@ -1426,7 +1488,7 @@ async function main(): Promise<number> {
                 const textOf = (data: Uint8Array, name: string): string => {
                     const file = path.join(work, name);
                     fs.writeFileSync(file, data);
-                    ns(tool, "-d", file, "-o", `${file}.ns`);
+                    ns(nsRun, "-d", file, "-o", `${file}.ns`);
                     return decodeLatin1(fs.readFileSync(`${file}.ns`)).replace(/\r\n?/g, "\n");
                 };
                 const gameText = textOf(original, "keyboard.qb");
@@ -1435,7 +1497,7 @@ async function main(): Promise<number> {
                 fs.writeFileSync(edited, encodeLatin1(contentsChangedKeyboard(qwertyKeyboard(patchedText))));
                 const target = path.join(out, ...KEYBOARD_QB.split("\\"));
                 fs.mkdirSync(path.dirname(target), { recursive: true });
-                ns(tool, "-c", edited, "-o", target, "-targetGame", "thug2");
+                ns(nsRun, "-c", edited, "-o", target, "-targetGame", "thug2");
                 print("wrote", target);
                 // (Anteara Mod's, made from the loose script: PartyMod's changed scripts put in, then the QWERTY rows;
                 // left as the mod has it where the mod changed one of those scripts)
@@ -1514,7 +1576,7 @@ async function main(): Promise<number> {
 
         // The standard main menu with the new front end's items (the game uses front_end\ while [features]
         // new_frontend is on).
-        const archived = new PrxScripts([prxFiles(qbScripts), prxFiles(menuScripts)], tool, work);
+        const archived = new PrxScripts([prxFiles(qbScripts), prxFiles(menuScripts)], nsRun, work);
         write(
             portedCareers.addToFrontEnd(
                 portedCareers.mainMenuQuitReturn(
@@ -1538,10 +1600,8 @@ async function main(): Promise<number> {
             print(`Anteara Mod: not found (${ANTEARA_CANDIDATES.join(" / ")}) - skipped, no anteara\\ in the overlay`);
         } else
             print(
-                anteara.install(
-                    game,
-                    out,
-                    tool,
+                installAnteara(
+                    anteara,
                     new Map([
                         ["scripts\\game\\levels.qb", overlayLevels],
                         [homeFrontEnd.LOADING_SCREENS_QB, overlayLoadingScreens],
@@ -1594,7 +1654,6 @@ async function main(): Promise<number> {
                               ]
                             : []),
                     ]),
-                    values.thug1, // (the mod's vehicle scripts are made from THUG1's; default C:\Games\THUG1)
                 ) ?? "Anteara Mod: the game has no Data\\scripts\\qdir.txt - not installed",
             );
 
@@ -1609,7 +1668,8 @@ async function main(): Promise<number> {
             print(line);
         // No proximity hiding in THUG2's own levels (thug2_levels/nohide.ts - the converters' rule, core proxim_hide.ts):
         // after TP-42, whose level files it starts from when there are any.
-        for (const line of thug2NoHide.installNoHide(game, out)) print(line);
+        // (round OVERLAYADD: kept from the run before by what it reads - overlay_kept.ts)
+        for (const line of overlayKept.noHideKept(memo, dataStamp(), out, thug2NoHide.installNoHide, game)) print(line);
 
         // The level editor's prop packs and their pictures (prop_packs/prop_packs.ts: <game>\thug2-decomp-props), back
         // in the overlay made again.
@@ -1619,52 +1679,58 @@ async function main(): Promise<number> {
         print(
             netLevels.writeNetLevels(
                 out,
-                netLevels.netLevels(sectionList, selectText, levelsWithShop, out, thugproLevelLoads("thugpro")),
+                netLevels.netLevels(
+                    sectionList,
+                    selectText,
+                    levelsWithShop,
+                    out,
+                    thugproLevelLoads("thugpro"),
+                    (parts, make) => memo.value("net_levels", parts, make),
+                ),
             ),
         );
         // And the script values only the overlay has (net_values.ts): what the game never sends to THUG2's and
         // THUGPRO's players.
-        const gamePre = installPath(game, "Data", "pre");
-        const gameQbs = archivesIn(gamePre, ".prx").flatMap((name) => [...prxFiles(path.join(gamePre, name)).values()]);
-        print(netValues.writeNetValues(out, gameQbs, installPath(game, "Data", "scripts")));
-        // And the level files' global names against the start files' (overlay_names.ts): a level file defining a start
-        // file's name takes it away from every later level when it is unloaded (round C4PEDCRASH) - the run fails.
-        const nameProblems = overlayNames.checkOverlay(overlayNames.readOverlay(out));
-        for (const problem of nameProblems) print(`ERROR - overlay names: ${problem}`);
-        print(`overlay names: ${nameProblems.length} problem(s)`);
-        if (nameProblems.length > 0) return 1;
-        // (round T3TUT4) And the waits the port made endless (endless_waits.ts): a loop whose every way out was decided
-        // false - the run fails.
-        const waits = endlessWaits.endlessWaits(out);
-        for (const w of waits) print(`ERROR - endless wait: ${endlessWaits.waitText(w)}`);
-        print(`endless waits: ${waits.length}`);
-        if (waits.length > 0) return 1;
+        // (round OVERLAYADD: the game's own values kept by its Data folder's stamp, each overlay file's by its stamp)
+        const gameValues = memo.value("net_values_game", [dataStamp()], () => {
+            const gamePre = installPath(game, "Data", "pre");
+            const gameQbs = archivesIn(gamePre, ".prx").flatMap((name) => [
+                ...prxFiles(path.join(gamePre, name)).values(),
+            ]);
+            return netValues.gameValues(gameQbs, installPath(game, "Data", "scripts"));
+        });
+        print(
+            netValues.writeNetValuesOver(out, gameValues, (file, read) =>
+                memo.value("net_values_file", [overlayBuild.contentKey(file)], read),
+            ),
+        );
         // (round DROPROWS) And the negated tests of something left out (left_out_tests_gate.ts): the converters' and this
-        // run's own translations', each listed with its reason - the run fails on a new one or a stale entry.
+        // run's own translations', each listed with its reason - a full run fails on a new one or a stale entry; the level
+        // editor's add (--add) brings none of them (they come from the converts), so it reports them only.
         const leftOutTests = leftOutTestsGate.collect(game);
         const testProblems = leftOutTestsGate.gate(leftOutTests, leftOutTestsGate.readAllow());
-        for (const p of testProblems) print(`ERROR - negated left-out test: ${p}`);
+        for (const p of testProblems) print(`${values.add ? "WARNING" : "ERROR"} - negated left-out test: ${p}`);
         print(`negated left-out tests: ${leftOutTests.length}, ${testProblems.length} problem(s)`);
-        if (testProblems.length > 0) return 1;
-        // (round SPLATGUARD) And every `<game>_<name>` particle picture the overlay's scripts name against the converted
-        // levels it was made with (particle_pictures.ts): a convert older than the pipeline lacks them - the run fails,
-        // reconvert that game.
-        const missingPictures = particlePictures.missingParticlePictures(
+        if (testProblems.length > 0 && !values.add) return 1;
+        // The checks on the overlay made (overlay_checks.ts): the level files' global names against the start files',
+        // the waits the port made endless, the particle pictures the scripts name, the proximity nodes that kill each
+        // other. A full run fails on any problem; the level editor's add (--add) on those the overlay in use hasn't.
+        const checked = {
+            game,
+            live,
             out,
-            particlePictures.portedLevelFolders(ported?.levels),
-        );
-        if (missingPictures.length > 0) {
-            print(`ERROR - ${particlePictures.missingPicturesText(missingPictures)}`);
+            levelsOf: particlePictures.portedLevelFolders(ported?.levels),
+        };
+        if (!(values.add ? overlayChecks.checkAdd(checked, memo, isDir(live)) : overlayChecks.checkFull(checked, memo)))
             return 1;
-        }
-        print("particle pictures: every one the overlay's scripts name is there");
-        // And the proximity nodes whose scripts switch each other off without end (proxim_cycles.ts - round
-        // SCHCRASH): every converted level of the game and the overlay's - a cycle is a stack overflow as the level
-        // loads; the run fails.
-        const cycles = proximCycles.checkGame(game, { overlay: live, folder: out });
-        for (const line of proximCycles.reportLines(cycles).filter((l) => !l.endsWith("no cycle"))) print(line);
-        if (cycles.some((l) => l.cycles.length)) return 1;
-        // Every check passed: the new overlay in place of the one in use.
+        // Every check passed: the new overlay in place of the one in use (its linked files writable again first:
+        // nothing writes them any more).
+        guard?.release();
+        // (round OVERLAYADD) On an unpacked game: the scripts' .ts / .json twins the sync below would make again from a
+        // .qb the overlay in use has byte for byte, linked from it - when the overlay in use was made by these tools
+        // from this game's files (overlay_build.ts linkScriptTwins).
+        if (useCache && isDir(live) && memo.lastMadeWith() === madeWith())
+            print(`overlay scripts: ${overlayBuild.linkScriptTwins(out, live)} TypeScript twin(s) linked from ${live}`);
         const swap = swapOverlay(live, out);
         if (swap) {
             print(`ERROR - ${swap}`);
@@ -1681,8 +1747,23 @@ async function main(): Promise<number> {
             if (synced.errors.length || synced.failed.length) return 1;
         }
     } finally {
+        guard?.release();
         fs.rmSync(work, { recursive: true, force: true });
         if (!placed) fs.rmSync(out, { recursive: true, force: true });
+        // (what was kept: a run that worked keeps only what it used; one that didn't keeps everything - its new
+        // results are as good)
+        memo.save(placed, placed ? madeWith() : undefined);
+        if (useCache)
+            print(
+                `kept results: ${memo.hits} used again, ${memo.misses} made` +
+                    (guard ? `; ${guard.total} file(s) linked from the overlay in use` : "") +
+                    (memo.made.size
+                        ? ` (made: ${[...memo.made]
+                              .sort((a, b) => b[1] - a[1])
+                              .map(([k, n]) => `${k} ${n}`)
+                              .join(", ")})`
+                        : ""),
+            );
     }
     return 0;
 }

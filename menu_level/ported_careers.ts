@@ -136,6 +136,7 @@ import {
 } from "./career_tricks.ts";
 import * as compSteps from "./comp_steps.ts";
 import { countOf, replaceFirst } from "./level_select.ts";
+import { type Place, writePlace } from "./overlay_build.ts";
 import {
     FIRST_GAP_MESSAGE,
     type HudProfile,
@@ -4502,16 +4503,13 @@ function careerAnimsScripts(careers: readonly Career[]): string {
 const careerParticleTextures = new WeakMap<Career, Map<string, Buffer>>();
 // The careers' tricks' clips into the overlay (anims\<ID>_Tricks\...) - and their engine particles' textures (images\
 // <id>_particles\...). Returns report lines.
-export function writeCareerAnims(careers: readonly Career[], overlay: string): string[] {
+// (`place`: how each file made in memory is put there - overlay_build.ts, round OVERLAYADD)
+export function writeCareerAnims(careers: readonly Career[], overlay: string, place: Place = writePlace): string[] {
     const report: string[] = [];
     for (const career of careers) {
         const textures = careerParticleTextures.get(career);
         if (textures !== undefined) {
-            for (const [rel, bytes] of textures) {
-                const to = path.join(overlay, ...rel.split("/"));
-                fs.mkdirSync(path.dirname(to), { recursive: true });
-                fs.writeFileSync(to, bytes);
-            }
+            for (const [rel, bytes] of textures) place(path.join(overlay, ...rel.split("/")), bytes);
             report.push(
                 `career ${career.id}: ${textures.size} engine particle textures (${[...textures.keys()].map((k) => path.basename(k, ".img.xbx")).join(" ")})`,
             );
@@ -4519,11 +4517,7 @@ export function writeCareerAnims(careers: readonly Career[], overlay: string): s
         // (round GLOBALSFX3) the start-up sounds its trick scripts play, as the game's own
         const soundsMade = careerSoundFiles.get(career);
         if (soundsMade !== undefined) {
-            for (const [rel, bytes] of soundsMade.files) {
-                const to = path.join(overlay, ...rel.split(/[\\/]/));
-                fs.mkdirSync(path.dirname(to), { recursive: true });
-                fs.writeFileSync(to, bytes);
-            }
+            for (const [rel, bytes] of soundsMade.files) place(path.join(overlay, ...rel.split(/[\\/]/)), bytes);
             report.push(`career ${career.id}: ${soundsMade.files.size} sound files (its trick scripts' own)`);
         }
         // (round T4SEL) its special items' skeletons, models and animations
@@ -4537,7 +4531,7 @@ export function writeCareerAnims(careers: readonly Career[], overlay: string): s
         const built = builtAnims(career);
         if (built === undefined) continue;
         report.push(
-            `career ${career.id}: ${writeAnims(built, overlay)} trick animation files - ${built.report.join("; ")}`,
+            `career ${career.id}: ${writeAnims(built, overlay, place)} trick animation files - ${built.report.join("; ")}`,
         );
         // (round T1ANIMS) on its own skeleton every name its set's animation keys reach has a clip (ownAnimsMissing)
         const named = careerTricks.get(career)?.counts.anims?.named;

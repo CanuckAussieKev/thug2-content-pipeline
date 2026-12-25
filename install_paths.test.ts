@@ -36,9 +36,10 @@ const INSTALL_FOLDERS = new Set([
 
 // A path.join into a folder of ours (written by the converter) - not an install: its first argument is one of our
 // output folders or a relative path, or it names our staging folder.
-// (the pipeline: the overlay and prop-pack folders it makes, a converter's staging, the pipeline's own files)
+// (the pipeline: the overlay and prop-pack folders it makes, a converter's staging, the pipeline's own files; `live`:
+// the overlay in use - make_menu_level's, round OVERLAYADD)
 const OUR_ROOTS =
-    /^(out|staging|target|ours|converted|overlay|overlayDir|props|folder|PIPELINE|positionals\[1\]|path\.dirname\(folder\))$|^["'`]|^needDecomp\(/;
+    /^(out|staging|target|ours|converted|overlay|overlayDir|props|folder|live|c\.live|PIPELINE|positionals\[1\]|path\.dirname\(folder\))$|^["'`]|^needDecomp\(/;
 const OUR_FOLDERS = /\b(STAGING|staging|PROPS_FOLDER|OVERLAY)\b|"thug2-decomp-/;
 
 const here = path.dirname(fileURLToPath(import.meta.url));

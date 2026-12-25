@@ -29,6 +29,7 @@ import {
     SCREEN_W,
     toPng,
 } from "./loading_art.ts";
+import { fileStamp, type Keep, noKeep } from "./overlay_build.ts";
 
 export type Game = "thps2" | "thps3" | "thps4" | "thug1" | "thaw" | "thp8";
 export const GAMES: readonly Game[] = ["thps4", "thug1", "thps3", "thaw", "thps2", "thp8"];
@@ -233,6 +234,33 @@ export class GameArt {
         return readXenImg(Buffer.from(entryData(this.levelSelect, entry)));
     }
 
+    // (round OVERLAYADD) The files `read(source)` reads: what a picture made from it is kept by (their stamps).
+    sourceFiles(source: string): string[] {
+        const [kind, name] = source.split(":") as [string, string];
+        switch (kind) {
+            case "png":
+                return [this.file("Data", "images", `${name}.png`)];
+            case "dat":
+                return [this.file("data", "images", `${name}img.dat`)];
+            case "img":
+                return [this.file("Data", "images", `${name}.img`)];
+            case "wpc":
+                return [this.file("data", "images", `${name}.img.wpc`)];
+            case "bmp":
+                return [this.file("ALL.PKR")];
+            case "xen":
+                return [this.file("DATA", "COMPRESSED", "IMAGES", "LOADINGSCREENS", `${name}.img.xen`)];
+            case "card":
+                return [
+                    this.file("DATA", "COMPRESSED", "PAK", "levelselect.pak.xen"),
+                    ...this.sourceFiles("xen:loadscrn_generic"),
+                ];
+            case "photo":
+                return [this.file("DATA", "COMPRESSED", "PAK", "levelselect.pak.xen")];
+        }
+        throw new Error(`unknown picture source ${source}`);
+    }
+
     // The picture a source key names, as it is: top row first, any size. Keys: png (THPS3 Data\images\<n>.png), dat
     // (THPS4 data\images\<n>img.dat), img (THUG1 Data\images\<n>.img), wpc (THAW data\images\<n>.img.wpc), bmp (THPS2
     // ALL.PKR data\<n>.bmp), xen (THP8 IMAGES\LOADINGSCREENS\<n>.img.xen), card (a THP8 levelselect.pak picture by name,
@@ -273,7 +301,12 @@ export interface BuiltArt {
 
 // The pictures of `loads` (the load scripts, lower case, of the levels in the overlay) from the installs that are
 // there (`installs`: resolved folders; a game without one is left out, its levels keep the generic screen).
-export function buildArt(installs: Partial<Record<Game, string>>, loads: ReadonlySet<string>): BuiltArt {
+// `keep` (round OVERLAYADD - make_menu_level's memo): each picture kept by its source and the source's files' stamps.
+export function buildArt(
+    installs: Partial<Record<Game, string>>,
+    loads: ReadonlySet<string>,
+    keep: Keep = noKeep,
+): BuiltArt {
     const images = new Map<string, Buffer>();
     const art = new Map<string, string>();
     const lines: string[] = [];
@@ -291,13 +324,19 @@ export function buildArt(installs: Partial<Record<Game, string>>, loads: Readonl
         const cache = new Map<string, Picture>();
         try {
             for (const [load, source] of wanted) {
-                let picture = cache.get(source.source);
-                if (picture === undefined) {
-                    picture = resize(reader.read(source.source), SCREEN_W, SCREEN_H);
-                    cache.set(source.source, picture);
-                }
                 const name = artName(game, load);
-                images.set(name, nativeImg(picture));
+                const stamps = reader.sourceFiles(source.source).map(fileStamp);
+                images.set(
+                    name,
+                    keep(["loading art", game, source.source, stamps], () => {
+                        let picture = cache.get(source.source);
+                        if (picture === undefined) {
+                            picture = resize(reader.read(source.source), SCREEN_W, SCREEN_H);
+                            cache.set(source.source, picture);
+                        }
+                        return nativeImg(picture);
+                    }),
+                );
                 art.set(load, name);
             }
         } finally {

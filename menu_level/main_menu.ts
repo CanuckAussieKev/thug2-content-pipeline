@@ -30,6 +30,9 @@ import {
 import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { requireNs } from "thug2-level-converter-core/lib/neverscript.ts";
 import { installPath } from "../install_path.ts";
+import type { NsResult } from "./overlay_build.ts";
+
+type NsRun = (args: readonly string[]) => NsResult;
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const OWN = path.join(HERE, "main_menu.ns");
@@ -40,10 +43,11 @@ export const EDITS = path.join(HERE, "main_menu.edits");
 export class PrxScripts implements UnitLookup {
     private readonly files = new Map<string, Buffer>();
     private readonly units = new Map<string, Map<string, string>>();
-    private readonly tool: string;
+    private readonly tool: string | NsRun;
     private readonly work: string;
 
-    constructor(archives: Iterable<ReadonlyMap<string, Buffer>>, tool: string, work: string) {
+    // (tool: ns, or a runner of it - make_menu_level's, which keeps its outputs: overlay_build.ts nsRunner)
+    constructor(archives: Iterable<ReadonlyMap<string, Buffer>>, tool: string | NsRun, work: string) {
         for (const archive of archives) {
             for (const [name, data] of archive) this.files.set(fileKey(name), data);
         }
@@ -62,7 +66,8 @@ export class PrxScripts implements UnitLookup {
             if (!data) return undefined;
             const qb = path.join(this.work, `prx_${this.units.size}.qb`);
             fs.writeFileSync(qb, data);
-            const result = spawnSync(this.tool, ["-d", qb, "-o", `${qb}.ns`]);
+            const args = ["-d", qb, "-o", `${qb}.ns`];
+            const result = typeof this.tool === "string" ? spawnSync(this.tool, args) : this.tool(args);
             if (result.error) throw result.error;
             units =
                 result.status === 0

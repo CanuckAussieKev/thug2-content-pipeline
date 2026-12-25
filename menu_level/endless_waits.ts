@@ -16,14 +16,18 @@ export interface EndlessWait {
 }
 
 // Every script of the compiled script files under `root` (an overlay: its .qb files, any folder) with such a loop.
-export function endlessWaits(root: string): EndlessWait[] {
+// (kept: a file's waits as fileWaits finds them - round OVERLAYADD: make_menu_level's memo)
+export function endlessWaits(
+    root: string,
+    kept: (full: string, rel: string, find: () => EndlessWait[]) => EndlessWait[] = (_f, _r, find) => find(),
+): EndlessWait[] {
     const out: EndlessWait[] = [];
     const walk = (dir: string, rel: string): void => {
         for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
             const full = path.join(dir, entry.name);
             const r = rel ? `${rel}/${entry.name}` : entry.name;
             if (entry.isDirectory()) walk(full, r);
-            else if (/\.qb$/i.test(entry.name)) out.push(...fileWaits(fs.readFileSync(full), r));
+            else if (/\.qb$/i.test(entry.name)) out.push(...kept(full, r, () => fileWaits(fs.readFileSync(full), r)));
         }
     };
     walk(root, "");

@@ -100,8 +100,13 @@ export function picturesNamed(data: Uint8Array): Set<string> {
 
 // The `<game>_<name>` particle pictures a .qb file names, by game (`games`: the ported games' ids, lower case).
 export function namedPictures(data: Uint8Array, games: readonly string[]): Map<string, Set<string>> {
+    return namesByGame(picturesNamed(data), games);
+}
+
+// Picture names by the game whose prefix they have (the others left out).
+function namesByGame(pictures: Iterable<string>, games: readonly string[]): Map<string, Set<string>> {
     const out = new Map<string, Set<string>>();
-    for (const name of picturesNamed(data)) {
+    for (const name of pictures) {
         const game = games.find((g) => name.toLowerCase().startsWith(`${g}_`));
         if (game === undefined) continue;
         if (!out.has(game)) out.set(game, new Set());
@@ -112,9 +117,11 @@ export function namedPictures(data: Uint8Array, games: readonly string[]): Map<s
 
 // The pictures the overlay's scripts name that aren't there. `levelsOf`: each ported game's level folders (under the
 // overlay's levels\), by its id.
+// (kept: a file's pictures as picturesNamed finds them - round OVERLAYADD: make_menu_level's memo)
 export function missingParticlePictures(
     overlay: string,
     levelsOf: ReadonlyMap<string, readonly string[]>,
+    kept: (full: string, find: () => string[]) => string[] = (_full, find) => find(),
 ): MissingPicture[] {
     const games = [...levelsOf.keys()].map((g) => g.toLowerCase());
     // the pictures there: each level folder's, and the overlay's images (anywhere under images\)
@@ -136,7 +143,9 @@ export function missingParticlePictures(
         const parts = f.toLowerCase().split("/");
         // (a level's own script: drawn in that level only; any other: in every level of the game)
         const ownLevel = parts[0] === "levels" && parts.length === 3 ? parts[1]! : null;
-        for (const [game, names] of namedPictures(fs.readFileSync(path.join(overlay, f)), games))
+        const full = path.join(overlay, f);
+        const named = kept(full, () => [...picturesNamed(fs.readFileSync(full))]);
+        for (const [game, names] of namesByGame(named, games))
             for (const name of names) {
                 if (images.has(name.toLowerCase())) continue;
                 const levels = ownLevel !== null ? [ownLevel] : (levelsOf.get(game) ?? []).map((l) => l.toLowerCase());
