@@ -27,9 +27,16 @@
 //   sync       the packs and pictures copied into the overlay.
 //   prefab-thumb  a level editor prefab's picture (prefabThumb below).
 //   prefab-thumbs every prefab's picture drawn again when drawn by another version or size, or missing (prefabThumbs).
+//   extract-objects  (round EDCONTENT3) --level <L> --name <name> --objects <node>,<node>...: the sectors of things the
+//              game draws with their sectors (LevelObjects - a bouncy set's members) cut out into an object pack
+//              (pack.ts makeObjectPack); prints "pack <id>" (made again only when its level changed since).
+//   objects    (round EDCONTENT3) [--levels A,B]: each level's things drawn by their sectors counted - "objects <L>
+//              <LevelObjects> <bouncy> <sets> <placeable>", a "refused <L> <name> <why>" line for each bouncy one that
+//              can't be placed -, then "objects all ..." the totals.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
 import { readTex, type TexFile } from "thug2-level-converter-core/level_port/tex.ts";
 import {
     type Material,
@@ -43,14 +50,20 @@ import { hex8 } from "thug2-level-converter-core/lib/text.ts";
 import { nativeImg } from "../menu_level/loading_art.ts";
 import {
     cloneSector,
+    countObjects,
+    gameLevelDirs,
+    gameLevels,
     levelDir,
     levelsOf,
     MANIFEST_VERSION,
+    makeObjectPack,
     makePack,
+    objectPackId,
     packId,
     piecesOf,
     placeSector,
     readLevel,
+    readLevelFrom,
     type Sources,
     writePack,
 } from "./pack.ts";
@@ -58,7 +71,7 @@ import { readLayoutProps } from "./retail_props.ts";
 import { TextureSet, THUMB_VERSION, thumbnail } from "./thumbnail.ts";
 
 const USAGE =
-    "usage: prop_packs.ts catalogue|thumbs|extract|prefab-thumb|prefab-thumbs|sync --game THUG2 [--out FOLDER] [--level L | --all] [--levels A,B] [--piece NAME] [--prefab FILE] [--prefabs FOLDER] [--size N]";
+    "usage: prop_packs.ts catalogue|thumbs|extract|extract-objects|objects|prefab-thumb|prefab-thumbs|sync --game THUG2 [--out FOLDER] [--level L | --all] [--levels A,B] [--piece NAME] [--name NAME --objects A,B] [--prefab FILE] [--prefabs FOLDER] [--size N]";
 
 export const PROPS_FOLDER = "thug2-decomp-props";
 export const OVERLAY = "thug2-decomp-data";
@@ -213,6 +226,77 @@ export function extract(game: Sources, out: string, level: string, pieceName: st
     return id;
 }
 
+// The game's data overlay (null: none) - the ported levels, and THUG2's levels' edited node arrays.
+function overlayOf(install: string): string | null {
+    return findCaseless(install, OVERLAY) ?? null;
+}
+
+// A node's name as the command line spells it: a name, or 0x<hex>.
+function nodeName(text: string): number {
+    return /^0x[0-9a-f]{1,8}$/i.test(text) ? Number.parseInt(text.slice(2), 16) >>> 0 : checksum(text);
+}
+
+// (the level read as the game reads it: the overlay's files first - gameLevelDirs)
+export function extractObjects(
+    game: Sources,
+    overlay: string | null,
+    out: string,
+    level: string,
+    name: string,
+    objects: readonly string[],
+): string {
+    const dirs = gameLevelDirs(overlay, game, level);
+    if (!dirs.length) exitWith(`no level ${level}`);
+    const id = objectPackId(path.basename(dirs[0]!), name);
+    const folder = path.join(out, PROPS_FOLDER, "levels", id);
+    const stampFile = path.join(folder, "source.txt");
+    const scene = dirs.map((d) => findCaseless(d, `${path.basename(dirs[0]!)}.scn.xbx`)).find((f) => f);
+    const stat = scene ? fs.statSync(scene) : null;
+    const stamp = { bytes: stat?.size ?? 0, time: Math.floor(stat?.mtimeMs ?? 0) };
+    // (the level's scene, the way packs are cut and the members: a pack cut by an older rule, or of others, cut again)
+    const stampText = `${stamp.bytes} ${stamp.time} ${MANIFEST_VERSION} ${objects.join(",")}\n`;
+    if (fs.existsSync(stampFile) && fs.readFileSync(stampFile, "utf8") === stampText) {
+        syncPack(out, id);
+        print(`pack ${id}`);
+        return id;
+    }
+    const data = readLevelFrom(dirs, true);
+    let pack: ReturnType<typeof makeObjectPack>;
+    try {
+        pack = makeObjectPack(data, name, objects.map(nodeName));
+    } catch (err) {
+        exitWith((err as Error).message);
+    }
+    writePack(pack, path.join(out, PROPS_FOLDER));
+    fs.writeFileSync(stampFile, stampText);
+    syncPack(out, id);
+    print(`pack ${id}`);
+    return id;
+}
+
+// Every level's things drawn by their sectors counted (countObjects); the totals.
+export function objectsCensus(game: Sources, overlay: string | null, only: readonly string[] | null): number[] {
+    const total = [0, 0, 0, 0];
+    for (const level of gameLevels(overlay, game)) {
+        if (only && !only.some((l) => l.toLowerCase() === level.toLowerCase())) continue;
+        let data: ReturnType<typeof readLevel>;
+        try {
+            data = readLevelFrom(gameLevelDirs(overlay, game, level), false);
+        } catch (err) {
+            print(`skipped ${level}: ${(err as Error).message}`);
+            continue;
+        }
+        const c = countObjects(data);
+        print(`objects ${level} ${c.levelObjects} ${c.bouncy} ${c.sets} ${c.placeable}`);
+        for (const r of c.refused) print(`refused ${level} ${r.name} ${r.why}`);
+        [c.levelObjects, c.bouncy, c.sets, c.placeable].forEach((n, i) => {
+            total[i]! += n;
+        });
+    }
+    print(`objects all ${total.join(" ")}`);
+    return total;
+}
+
 function copyTree(from: string, to: string): number {
     if (!fs.existsSync(from)) return 0;
     let n = 0;
@@ -326,6 +410,8 @@ async function main(): Promise<number> {
             size: { type: "string" },
             prefab: { type: "string" },
             prefabs: { type: "string" },
+            name: { type: "string" },
+            objects: { type: "string" },
             all: { type: "boolean" },
         },
     });
@@ -335,7 +421,12 @@ async function main(): Promise<number> {
         print(`synced ${sync(values.out ?? values.game!)} file(s)`);
         return 0;
     }
-    if (!values.game || !["catalogue", "thumbs", "extract", "prefab-thumb", "prefab-thumbs"].includes(command))
+    if (
+        !values.game ||
+        !["catalogue", "thumbs", "extract", "extract-objects", "objects", "prefab-thumb", "prefab-thumbs"].includes(
+            command,
+        )
+    )
         exitWith(USAGE);
     const install = resolveInstall(values.game, "thug2");
     const out = values.out ?? install;
@@ -347,6 +438,11 @@ async function main(): Promise<number> {
     } else if (command === "prefab-thumbs") {
         if (!values.prefabs) exitWith(USAGE);
         prefabThumbs(game, out, values.prefabs, values.size ? Number.parseInt(values.size, 10) : THUMB_SIZE);
+    } else if (command === "extract-objects") {
+        if (!values.level || !values.name || !values.objects) exitWith(USAGE);
+        extractObjects(game, overlayOf(install), out, values.level, values.name, values.objects.split(","));
+    } else if (command === "objects") {
+        objectsCensus(game, overlayOf(install), values.levels ? values.levels.split(",") : null);
     } else if (command === "catalogue") {
         catalogue(game, out, values.levels ? values.levels.split(",") : null);
     } else if (command === "thumbs") {

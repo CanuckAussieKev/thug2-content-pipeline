@@ -340,21 +340,33 @@ export function levelDir(sources: Sources, level: string): string {
     throw new Error(`${rootsOf(sources)[0]}: no Data\\levels\\${level}`);
 }
 
-function levelFile(dir: string, level: string, suffix: string): string {
-    const file = findCaseless(dir, `${level}${suffix}`);
-    if (!file) throw new Error(`${dir}: no ${level}${suffix}`);
-    return file;
+// A level's file: the first of `dirs` that has it.
+function levelFile(dirs: readonly string[], level: string, suffix: string): string {
+    for (const dir of dirs) {
+        const file = findCaseless(dir, `${level}${suffix}`);
+        if (file) return file;
+    }
+    throw new Error(`${dirs[0]}: no ${level}${suffix}`);
 }
 
 export function readLevel(game: Sources, level: string, withTextures = true): LevelData {
-    const dir = levelDir(game, level);
+    return readLevelFrom([levelDir(game, level)], withTextures);
+}
+
+// (round EDCONTENT3) A level as the game reads it: each of its files from the first of `dirs` that has it - the data
+// overlay's folder, then the game's (gameLevelDirs: the overlay holds the ported levels whole, and a THUG2 level's
+// edited node array beside the game's scene).
+export function readLevelFrom(dirs: readonly string[], withTextures = true): LevelData {
+    const dir = dirs[0]!;
     const real = path.basename(dir);
     // (the node array from the .qb, or from <level>.json - the same values, qb_data_values.ts - in a game unpacked to
     // loose files and TypeScript: no level was found there, and the catalogue and prefab pictures came out empty)
-    const qbPath = findCaseless(dir, `${real}.qb`);
+    const qbPath = dirs.map((d) => findCaseless(d, `${real}.qb`)).find((f) => f !== null && f !== undefined);
     const qb = qbPath
-        ? new QbFile(fs.readFileSync(qbPath), `${real}.qb`)
-        : dataGlobals(fs.readFileSync(levelFile(dir, real, ".json"), "utf8"));
+        ? // (THUG2's format: a random token's choices carry weights - the ported levels' scripts have them; read without,
+          // every ported level failed: "list index out of range")
+          new QbFile(fs.readFileSync(qbPath), `${real}.qb`, true)
+        : dataGlobals(fs.readFileSync(levelFile(dirs, real, ".json"), "utf8"));
     const globals = new Map<number, QbValue>(qb.globals.map(([n, v]) => [n.value, v]));
     let array: QbValue | undefined;
     for (const [n, v] of qb.globals)
@@ -363,14 +375,50 @@ export function readLevel(game: Sources, level: string, withTextures = true): Le
     return {
         level: real,
         dir,
-        scene: readScene(fs.readFileSync(levelFile(dir, real, ".scn.xbx")), `${real}.scn.xbx`),
-        col: readCol(fs.readFileSync(levelFile(dir, real, ".col.xbx")), `${real}.col.xbx`),
+        scene: readScene(fs.readFileSync(levelFile(dirs, real, ".scn.xbx")), `${real}.scn.xbx`),
+        col: readCol(fs.readFileSync(levelFile(dirs, real, ".col.xbx")), `${real}.col.xbx`),
         tex: withTextures
-            ? readTex(fs.readFileSync(levelFile(dir, real, ".tex.xbx")), `${real}.tex.xbx`)
+            ? readTex(fs.readFileSync(levelFile(dirs, real, ".tex.xbx")), `${real}.tex.xbx`)
             : { version: 1, textures: [] },
         names: qb.names,
         nodes: nodes as Struct[],
     };
+}
+
+// (round EDCONTENT3) The folders a level's files are read from, as the game's file layer reads them: the data
+// overlay's levels\<L> (`overlay`), then each source's Data\levels\<L> - those that are there.
+export function gameLevelDirs(overlay: string | null, sources: Sources, level: string): string[] {
+    const out: string[] = [];
+    const own = overlay ? findCaseless(overlay, "levels", level) : null;
+    if (own) out.push(own);
+    for (const game of rootsOf(sources)) {
+        const dir = findCaseless(game, "Data", "levels", level);
+        if (dir) out.push(dir);
+    }
+    return out;
+}
+
+// (round EDCONTENT3) Every level the game can load from the overlay and the sources (a scene file in one of its
+// folders, a node array in one), skies and shells left out.
+export function gameLevels(overlay: string | null, sources: Sources): string[] {
+    const names = new Map<string, string>();
+    const roots = [
+        ...(overlay ? [findCaseless(overlay, "levels")] : []),
+        ...rootsOf(sources).map((g) => findCaseless(g, "Data", "levels")),
+    ];
+    for (const root of roots) {
+        if (!root) continue;
+        for (const entry of fs.readdirSync(root, { withFileTypes: true }))
+            if (entry.isDirectory() && !SKIPPED.test(entry.name) && !names.has(entry.name.toLowerCase()))
+                names.set(entry.name.toLowerCase(), entry.name);
+    }
+    return [...names.values()]
+        .filter((level) => {
+            const dirs = gameLevelDirs(overlay, sources, level);
+            const has = (suffix: string) => dirs.some((d) => findCaseless(d, `${level}${suffix}`));
+            return has(".scn.xbx") && (has(".qb") || has(".json"));
+        })
+        .sort((a, b) => a.localeCompare(b));
 }
 
 function nameOf(v: QbValue | undefined): number {
@@ -637,17 +685,31 @@ export interface PackManifest {
     sourceLevel: string;
     sourcePiece: string;
     sectors: number[];
+    // (round EDCONTENT3) each sector's name in its source level, as the manifest spells it (a name, or 0x<8 hex>)
+    sectorSources: string[];
+    objects: boolean; // (an object pack - makeObjectPack: `kind objects`)
     rails: { name: string; pos: V3; terrain: string; links: string[]; trick: boolean }[];
 }
 
 export function readManifest(text: string): PackManifest {
-    const out: PackManifest = { id: "", sourceLevel: "", sourcePiece: "", sectors: [], rails: [] };
+    const out: PackManifest = {
+        id: "",
+        sourceLevel: "",
+        sourcePiece: "",
+        sectors: [],
+        sectorSources: [],
+        objects: false,
+        rails: [],
+    };
     for (const line of text.split(/\r?\n/)) {
         const w = line.trim().split(/\s+/);
         if (w[0] === "id") out.id = w[1] ?? "";
         else if (w[0] === "source") [out.sourceLevel, out.sourcePiece] = [w[1] ?? "", w[2] ?? ""];
-        else if (w[0] === "sector") out.sectors.push(Number.parseInt(w[1] ?? "0", 16));
-        else if (w[0] === "rail" && w.length >= 7)
+        else if (w[0] === "kind") out.objects = w[1] === OBJECTS_KIND;
+        else if (w[0] === "sector") {
+            out.sectors.push(Number.parseInt(w[1] ?? "0", 16));
+            out.sectorSources.push(w[3] ?? w[2] ?? "");
+        } else if (w[0] === "rail" && w.length >= 7)
             out.rails.push({
                 name: w[1]!,
                 pos: { x: Number(w[2]), y: Number(w[3]), z: Number(w[4]) },
@@ -657,4 +719,131 @@ export function readManifest(text: string): PackManifest {
             });
     }
     return out;
+}
+
+// --- object packs (round EDCONTENT3) ----------------------------------------------------------------------------------
+//
+// Things the game draws with a scene sector: a LevelObject node is drawn and collided by the sector of its Name (its
+// model a copy of that sector's geometry, its collision shape that sector's collision - the decomp's
+// src/engine/objects/model_component_init.cpp set_up_mesh and collision_component.cpp configure_from_data), and the
+// level's files keep such a sector in the object's own frame (about the object's origin: the node's Pos and Angles
+// put it in the world). An object pack is a level's sectors of such things - a bouncy set's members, one object - cut
+// out as a pack is, but each sector kept in its own frame (not moved: the object it is copied to stands at its own Pos)
+// and named memberName(id, n); its manifest says `kind objects` and, for each sector, the node it draws. The level
+// editor's Game Library loads it beside the level and gives each new thing a copy of its member's sector, named as the
+// thing (src/editor/level_editor_library.h); the layout bake does the same (tools/game/apply_layout.ts).
+
+export const OBJECTS_KIND = "objects";
+export const kLevelObject = checksum("LevelObject");
+
+export function objectPackId(level: string, name: string): string {
+    return packId(level, `${name}_objects`);
+}
+
+// The name the editor groups a level's bouncy things by (src/editor/level_editor_content_rules.h set_stem): trailing
+// digits, then trailing '_', taken off; the name itself when that would leave nothing.
+export function setStem(name: string): string {
+    const stem = name.replace(/\d+$/, "").replace(/_+$/, "");
+    return stem.length ? stem : name;
+}
+
+function hasFlag(node: Struct, flag: number): boolean {
+    return node.entries.some(([k, v]) => k === null && v instanceof Name && v.value === flag);
+}
+
+// Why a node drawn by its sector couldn't be placed from its level's files (null: it can) - the level's scene has no
+// sector of its name (only a collision object: an invisible collider - NO's g_grv_collision_00), or one without
+// geometry.
+export function objectRefusal(data: LevelData, name: number): string | null {
+    const sector = data.scene.sectors.find((s) => s.checksum === name);
+    if (!sector && data.col.objects.some((o) => o.checksum === name))
+        return "collision only - an invisible collider, nothing to draw";
+    if (!sector) return "its level's scene has no sector of its name";
+    if (!sector.meshes.length) return "its sector has no geometry";
+    return null;
+}
+
+export interface ObjectCount {
+    level: string;
+    levelObjects: number; // (every LevelObject node)
+    bouncy: number; // (those flagged bouncy)
+    sets: number; // (the bouncy ones by setStem)
+    placeable: number; // (bouncy ones whose sector is there)
+    refused: { name: string; why: string }[]; // (bouncy ones that aren't, and why)
+}
+
+// A level's things drawn by their sectors, counted: every LevelObject, the bouncy ones by set, each bouncy one placeable
+// or not (objectRefusal).
+export function countObjects(data: LevelData): ObjectCount {
+    const kBouncy = checksum("bouncy");
+    const out: ObjectCount = { level: data.level, levelObjects: 0, bouncy: 0, sets: 0, placeable: 0, refused: [] };
+    const stems = new Set<string>();
+    for (const node of data.nodes) {
+        if (nameOf(node.get("Class")) !== kLevelObject) continue;
+        out.levelObjects++;
+        if (!hasFlag(node, kBouncy)) continue;
+        out.bouncy++;
+        const name = nameOf(node.get("Name"));
+        const text = nameText(data.names, name);
+        stems.add(setStem(text));
+        const why = objectRefusal(data, name);
+        if (why) out.refused.push({ name: text, why });
+        else out.placeable++;
+    }
+    out.sets = stems.size;
+    return out;
+}
+
+// The sectors of `members` (the nodes' names - LevelObjects of the level) cut out into an object pack named for `name`.
+// Throws when one of them can't be (objectRefusal).
+export function makeObjectPack(data: LevelData, name: string, members: readonly number[]): Pack {
+    const id = objectPackId(data.level, name);
+    const sectors: Sector[] = [];
+    const col: ColFile = { ...data.col, objects: [] };
+    const sectorLines: string[] = [];
+    const textures = new Set<number>();
+    const materials = new Map(data.scene.materials.map((m) => [m.checksum, m]));
+    let triangles = 0;
+    members.forEach((member, index) => {
+        const why = objectRefusal(data, member);
+        if (why) throw new Error(`${data.level}'s ${nameText(data.names, member)}: ${why}`);
+        const source = data.scene.sectors.find((s) => s.checksum === member)!;
+        const value = checksum(memberName(id, index));
+        sectors.push(cloneSector(source, value));
+        triangles += triangleCount(source);
+        for (const t of texturesOf(source, materials)) textures.add(t);
+        const own = data.col.objects.find((o) => o.checksum === member);
+        if (own) col.objects.push(cloneCollision(own, value));
+        const spelled = data.names.get(member) ?? `0x${hex8(member).toLowerCase()}`;
+        sectorLines.push(`sector ${hex8(value).toLowerCase()} ${memberName(id, index)} ${spelled}`);
+    });
+    const used = new Set(sectors.flatMap((s) => s.meshes.map((m) => m.material)));
+    const scene: Scene = {
+        ...data.scene,
+        materials: data.scene.materials.filter((m) => used.has(m.checksum)),
+        sectors,
+        hierarchyCount: 0,
+        tail: Buffer.alloc(0),
+    };
+    const local = unionBox(sectors.map((s) => boxOf(s.bbox)));
+    const r3 = (v: number) => Number(v.toFixed(3));
+    const lines = [
+        `prop-pack ${MANIFEST_VERSION}`,
+        `id ${id}`,
+        `source ${data.level} ${name} ${hex8(members[0] ?? 0).toLowerCase()}`,
+        `kind ${OBJECTS_KIND}`,
+        "anchor 0 0 0",
+        ...sectorLines,
+        `size ${[local.min.x, local.min.y, local.min.z, local.max.x, local.max.y, local.max.z].map(r3).join(" ")}`,
+        `triangles ${triangles}`,
+        `textures ${textures.size}`,
+        `collision ${col.objects.reduce((n, o) => n + o.faces.length, 0)}`,
+    ];
+    return {
+        id,
+        scene,
+        col,
+        tex: { version: data.tex.version, textures: data.tex.textures.filter((t) => textures.has(t.checksum)) },
+        manifest: `${lines.join("\n")}\n`,
+    };
 }

@@ -1,8 +1,20 @@
 import * as assert from "node:assert/strict";
 import { test } from "node:test";
+import { checksum, Name, Struct, Vector } from "thug2-level-converter-core/level_port/qb.ts";
 import type { Face } from "thug2-level-converter-core/level_port/thug2_col.ts";
 import { applyInsertions } from "../retail/script_merge.ts";
-import { applyPlacement, belongsBelow, cutBelow, memberName, packId, readManifest } from "./pack.ts";
+import {
+    applyPlacement,
+    belongsBelow,
+    countObjects,
+    cutBelow,
+    type LevelData,
+    makeObjectPack,
+    memberName,
+    packId,
+    readManifest,
+    setStem,
+} from "./pack.ts";
 import { HOOK, levelsQbInsertions, readLayoutProps } from "./retail_props.ts";
 
 test("pack ids and member names", () => {
@@ -144,4 +156,113 @@ test("prefab pictures: drawn when missing or of another version, else kept", asy
     } finally {
         fs.rmSync(out, { recursive: true, force: true });
     }
+});
+
+// --- object packs (round EDCONTENT3) ---
+
+// A level of three things drawn by their sectors (two bouncy balls and a bench) and the sectors' files.
+function objectLevel(): LevelData {
+    const n = (text: string) => new Name(checksum(text));
+    const names = new Map<number, string>();
+    for (const t of ["Ball01", "Ball02", "Bench", "Ghost"]) names.set(checksum(t), t);
+    const node = (name: string, bouncy: boolean) =>
+        new Struct([
+            [n("Pos"), new Vector("vector", [100, 0, 0])],
+            [n("Name"), n(name)],
+            [n("Class"), n("LevelObject")],
+            ...(bouncy ? ([[null, n("bouncy")]] as [null, Name][]) : []),
+        ]);
+    const mesh = (material: number) => ({
+        sphere: [0, 0, 0, 1],
+        bbox: [-1, 0, -1, 1, 2, 1],
+        flags: 0,
+        material,
+        lods: [[0, 1, 2]],
+        strips: [],
+        stride: 0,
+        vertexCount: 3,
+        buffers: [],
+        vertexShader: [0, 0],
+        offsets: [0, 0, 0],
+        hasWibble: 0,
+        indexSets: 0,
+        pixelShader: 0,
+    });
+    const sector = (name: string, material: number) => ({
+        checksum: checksum(name),
+        bone: 0,
+        flags: 0,
+        bbox: [-1, 0, -1, 1, 2, 1],
+        sphere: [0, 1, 0, 2],
+        meshes: [mesh(material)],
+    });
+    const material = (c: number, texture: number) => ({ checksum: c, passes: [{ texture }] });
+    const collision = (name: string) => ({
+        checksum: checksum(name),
+        flags: 0,
+        smallFaces: 1,
+        fixedVerts: 0,
+        bbox: [-1, 0, -1, 1, 1, 2, 1, 1],
+        verts: [],
+        intensities: Buffer.alloc(0),
+        faces: [],
+        reach: Buffer.alloc(0),
+    });
+    return {
+        level: "XX",
+        dir: "",
+        scene: {
+            versions: [0, 0, 0],
+            materials: [material(1, 11), material(2, 22)],
+            sectors: [sector("Ball01", 1), sector("Ball02", 1), sector("Bench", 2)],
+            hierarchyCount: 0,
+            tail: Buffer.alloc(0),
+        },
+        col: { objects: [collision("Ball01"), collision("Ghost")] },
+        tex: { version: 1, textures: [{ checksum: 11 }, { checksum: 22 }] },
+        names,
+        nodes: [node("Ball01", true), node("Ball02", true), node("Bench", false), node("Ghost", true)],
+    } as unknown as LevelData;
+}
+
+test("set stems (as the editor's set_stem)", () => {
+    assert.equal(setStem("BO_Bouncy_Ball01"), "BO_Bouncy_Ball");
+    assert.equal(setStem("BO_Trashcan_03"), "BO_Trashcan");
+    assert.equal(setStem("JG_BD_Cooler"), "JG_BD_Cooler");
+    assert.equal(setStem("123"), "123");
+});
+
+test("things drawn by their sectors counted: placeable, or why not", () => {
+    const c = countObjects(objectLevel());
+    assert.deepEqual([c.levelObjects, c.bouncy, c.sets, c.placeable], [4, 3, 2, 2]);
+    assert.deepEqual(c.refused, [{ name: "Ghost", why: "collision only - an invisible collider, nothing to draw" }]);
+});
+
+test("an object pack: the members' sectors in their own frame, renamed, with their collision and materials", () => {
+    const data = objectLevel();
+    const pack = makeObjectPack(data, "Ball", [checksum("Ball01"), checksum("Ball02")]);
+    assert.equal(pack.id, "pp_xx_ball_objects");
+    assert.deepEqual(
+        pack.scene.sectors.map((s) => s.checksum),
+        [checksum("pp_xx_ball_objects"), checksum("pp_xx_ball_objects_1")],
+    );
+    assert.deepEqual(pack.scene.sectors[0]!.bbox, [-1, 0, -1, 1, 2, 1]); // (not moved)
+    assert.deepEqual(
+        pack.col.objects.map((o) => o.checksum),
+        [checksum("pp_xx_ball_objects")],
+    );
+    assert.deepEqual(
+        pack.scene.materials.map((m) => m.checksum),
+        [1],
+    );
+    assert.deepEqual(
+        pack.tex.textures.map((t) => t.checksum),
+        [11],
+    );
+    const manifest = readManifest(pack.manifest);
+    assert.ok(manifest.objects);
+    assert.deepEqual(manifest.sectorSources, ["Ball01", "Ball02"]);
+    assert.throws(() => makeObjectPack(data, "Ghost", [checksum("Ghost")]), /invisible collider/);
+    // (a piece pack's manifest isn't an object pack's)
+    assert.ok(!readManifest("prop-pack 2\nid pp_a\nsector 00000001 pp_a Box\n").objects);
 });
