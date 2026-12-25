@@ -179,6 +179,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "align_dot_sums_y_z_x",
     "align_velocity_at_any_speed",
     "wall_deflect_float_sine",
+    "normal_blend_frames_first",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -382,6 +383,11 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
     wall_deflect_float_sine: {
         THPS3: "the wall deflection turns the velocity with its sine stored as a float (0x0049FD83-0x0049FDBD)",
         THPS4: "the wall deflection 0x004BD120 turns the velocity with its sine stored as a float (0x004BD1F0-0x004BD21B)",
+    },
+    // (round TWINTH13)
+    normal_blend_frames_first: {
+        THPS3: "the drawn normal's blend steps by Normal_Lerp_Speed x (frame length x 60) (0x0049EBB1-0x0049EBC2)",
+        THPS4: "the drawn normal's blend steps by Normal_Lerp_Speed x (frame length x 60) (0x004BBB96-0x004BBBA4)",
     },
     // THPS4's converter states wait_whole_ms but not this, which round PHYS6 keyed on wait_whole_ms
     wait_frame_sync: {

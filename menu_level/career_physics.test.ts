@@ -361,3 +361,10 @@ test("withEngineFacts: wall_deflect_float_sine for THPS3 and THPS4", () => {
     assert.ok(withEngineFacts("thps4").includes("wall_deflect_float_sine"));
     assert.ok(!withEngineFacts("thug1").includes("wall_deflect_float_sine"));
 });
+
+// (round TWINTH13) THPS3 / THPS4 step the drawn normal's blend by speed x (frame x 60)
+test("withEngineFacts: normal_blend_frames_first for THPS3 and THPS4", () => {
+    assert.ok(withEngineFacts("thps3").includes("normal_blend_frames_first"));
+    assert.ok(withEngineFacts("thps4").includes("normal_blend_frames_first"));
+    assert.ok(!withEngineFacts("thug1").includes("normal_blend_frames_first"));
+});
