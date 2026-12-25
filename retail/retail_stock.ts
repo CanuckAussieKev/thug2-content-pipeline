@@ -26,6 +26,7 @@
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { archivesIn } from "thug2-level-converter-core/level_port/archive_files.ts";
 import { textOutput } from "thug2-level-converter-core/level_port/common.ts";
 import {
     type Archive,
@@ -82,7 +83,7 @@ export function stockTargets(
     const pre = findCaseless(game, "Data", "pre");
     const entry = `levels\\${level}\\${file}`;
     if (pre) {
-        for (const name of fs.readdirSync(pre).sort()) {
+        for (const name of archivesIn(pre, ".prx")) {
             // (the level's own archives: <L>scn.prx, <L>col.prx, <L>_scripts.prx - named after it)
             if (!/\.prx$/i.test(name) || !name.toLowerCase().startsWith(level.toLowerCase())) continue;
             const relative = `Data/pre/${name}`;
@@ -218,7 +219,7 @@ export function stockLayouts(from: string, game: string, imported: ReadonlySet<s
     if (!fs.existsSync(folder)) return [];
     const names = new Map<number, string>();
     const pre = findCaseless(game, "Data", "pre");
-    for (const f of pre ? fs.readdirSync(pre) : []) {
+    for (const f of pre ? archivesIn(pre) : []) {
         const m = /^(.+?)(scn|col|_scripts)\.prx$/i.exec(f);
         if (m) names.set(checksum(m[1]!), m[1]!);
     }
