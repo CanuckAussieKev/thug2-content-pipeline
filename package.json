@@ -19,6 +19,7 @@
     "menu_level/career_resolution.ts",
     "menu_level/font_preview.ts",
     "menu_level/frontend_art.ts",
+    "menu_level/left_out_tests_gate.ts",
     "menu_level/level_select_icons.ts",
     "menu_level/loading_art_games.ts",
     "menu_level/loading_select.ts",
