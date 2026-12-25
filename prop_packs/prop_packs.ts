@@ -51,6 +51,7 @@ import {
     piecesOf,
     placeSector,
     readLevel,
+    type Sources,
     writePack,
 } from "./pack.ts";
 import { readLayoutProps } from "./retail_props.ts";
@@ -62,12 +63,17 @@ const USAGE =
 export const PROPS_FOLDER = "thug2-decomp-props";
 export const OVERLAY = "thug2-decomp-data";
 export const CATALOGUE = "catalogue.txt";
+// (round EDIMPORT) The models the level editor imported as pieces (editor_import/mesh_import.ts --as props): a source
+// beside the game's, <out>\thug2-decomp-props\models\Data\levels\<name> - each catalogued, pictured and cut into
+// packs as a level of the game's is.
+export const MODELS = "models";
+export const modelsRoot = (out: string): string => path.join(out, PROPS_FOLDER, MODELS);
 const THUMB_SIZE = 64;
 // (a level's pictures folder: the renderer's version and the size its pictures were drawn with - not copied into the
 // overlay)
 const THUMB_STAMP = "thumbs.txt";
 
-function sceneStamp(game: string, level: string): { bytes: number; time: number } {
+function sceneStamp(game: Sources, level: string): { bytes: number; time: number } {
     const dir = levelDir(game, level);
     const file = findCaseless(dir, `${path.basename(dir)}.scn.xbx`);
     const stat = file ? fs.statSync(file) : null;
@@ -76,7 +82,7 @@ function sceneStamp(game: string, level: string): { bytes: number; time: number 
 
 const f = (v: number) => String(Math.round(v * 10) / 10);
 
-export function catalogue(game: string, out: string, only: readonly string[] | null): void {
+export function catalogue(game: Sources, out: string, only: readonly string[] | null): void {
     const folder = path.join(out, PROPS_FOLDER);
     fs.mkdirSync(folder, { recursive: true });
     const file = path.join(folder, CATALOGUE);
@@ -147,7 +153,7 @@ function overlayRoot(out: string): string[] {
     return fs.existsSync(overlay) ? [overlay] : [];
 }
 
-export function thumbs(game: string, out: string, level: string, size: number): number {
+export function thumbs(game: Sources, out: string, level: string, size: number): number {
     const data = readLevel(game, level, true);
     const materials = new Map(data.scene.materials.map((m) => [m.checksum, m]));
     const textures = new TextureSet(data.tex);
@@ -184,7 +190,7 @@ export function thumbs(game: string, out: string, level: string, size: number): 
     return made;
 }
 
-export function extract(game: string, out: string, level: string, pieceName: string): string {
+export function extract(game: Sources, out: string, level: string, pieceName: string): string {
     const id = packId(path.basename(levelDir(game, level)), pieceName);
     const folder = path.join(out, PROPS_FOLDER, "levels", id);
     const stampFile = path.join(folder, "source.txt");
@@ -242,7 +248,7 @@ export function sync(out: string, overlay = path.join(out, OVERLAY)): number {
 // as `clone` records of the level's own sectors or of prop packs' - `source <scene> <level>`, `prop <pack>`): its
 // pieces placed as the records say and drawn as the pieces' pictures are, images\prefabs\<id>.img.xbx. Prints
 // "thumb prefab <id>" (the picture is the background alone when none of its pieces is found).
-export function prefabThumb(game: string, out: string, file: string, size: number): string {
+export function prefabThumb(game: Sources, out: string, file: string, size: number): string {
     const id = path.basename(file).replace(/\.txt$/i, "");
     const text = fs.readFileSync(file, "utf8");
     const records = readLayoutProps(text);
@@ -283,7 +289,7 @@ export function prefabThumb(game: string, out: string, file: string, size: numbe
 // Every prefab's picture in `folder` (the editor's prefab files, <id>.txt) drawn again when the pictures there were drawn
 // by another version or at another size - as a level's (thumbs) -, or is missing. The editor asks once a run. The number
 // drawn.
-export function prefabThumbs(game: string, out: string, folder: string, size: number): number {
+export function prefabThumbs(game: Sources, out: string, folder: string, size: number): number {
     const pictures = path.join(out, PROPS_FOLDER, "images", "prefabs");
     const stampFile = path.join(pictures, THUMB_STAMP);
     const stamp = `prefab-thumbs ${THUMB_VERSION} ${size}
@@ -331,8 +337,10 @@ async function main(): Promise<number> {
     }
     if (!values.game || !["catalogue", "thumbs", "extract", "prefab-thumb", "prefab-thumbs"].includes(command))
         exitWith(USAGE);
-    const game = resolveInstall(values.game, "thug2");
-    const out = values.out ?? game;
+    const install = resolveInstall(values.game, "thug2");
+    const out = values.out ?? install;
+    // (the game's levels and the models imported as pieces)
+    const game: Sources = [install, modelsRoot(out)];
     if (command === "prefab-thumb") {
         if (!values.prefab) exitWith(USAGE);
         prefabThumb(game, out, values.prefab, values.size ? Number.parseInt(values.size, 10) : THUMB_SIZE);

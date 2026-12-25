@@ -7,6 +7,8 @@
 //   node editor_import/import_levels.ts convert <folder> <level> [<level> ...] [--game <game>] --thug2 <THUG2 folder>
 //   node editor_import/import_levels.ts overlay --thug2 <THUG2 folder> [--thps2 <folder>] ... [--thp8 <folder>]
 //   node editor_import/import_levels.ts new <title> --thug2 <THUG2 folder>
+//   node editor_import/import_levels.ts park <park file> --thug2 <THUG2 folder> [--game <THUG2>] [--title <title>]
+//   node editor_import/import_levels.ts mesh <model> --as level|props --thug2 <THUG2 folder> [--title <title>] [--scale <s>]
 //
 //   detect   the game in <folder> (the install root or its Game folder - thug2-level-converter-core/lib/install.ts):
 //            one line "game <key> <title> <folder holding its files>"; exit 1 with a message when it is none of them.
@@ -25,6 +27,11 @@
 //            it is there. --thps2 ... --thp8: the games' folders, for their loading pictures (make_menu_level's).
 //   new      File > New Level: an empty lot made into <THUG2>\thug2-decomp-new (new_level.ts - its line
 //            "made <load> <level> <title>"); `overlay` then puts it in the level list.
+//   park     File > Import Park: a Create-A-Park park (a premade custom<n>.prk or a saved <name>.PRK) made into a
+//            level of its own in <THUG2>\thug2-decomp-new from that game's own park pieces (park_import.ts - "kept-out"
+//            lines for what a park has that the level can't, then the made line).
+//   mesh     File > Import Model: a .gltf / .glb / .obj made into a level of its own (--as level: the made line) or into
+//            pieces the Content Browser places (--as props: "models <name> <pieces> <title>") - mesh_import.ts.
 //
 // The source game's folder is only read. <THUG2> is the folder the converted levels go to (the game folder: the
 // converters' --thug2) - packed or unpacked (tools/qbjs/unpack_game.ts of the decomp): every archive is read either way
@@ -42,7 +49,9 @@ import { findNs, nsMissing } from "thug2-level-converter-core/lib/neverscript.ts
 import * as levelSelect from "../menu_level/level_select.ts";
 import { PIPELINE } from "../pipeline.ts";
 import { toolFile } from "../run.ts";
+import { INCHES_PER_METRE, importModel, printImported } from "./mesh_import.ts";
 import { makeLevel } from "./new_level.ts";
+import { importPark } from "./park_import.ts";
 
 export type Game = Exclude<InstallGame, "thug2">;
 
@@ -324,7 +333,7 @@ function overlay(thug2: string, games: Partial<Record<Game, string>>): number {
 }
 
 const USAGE =
-    "usage: import_levels.ts {detect,list,convert,overlay,new} [folder | title] [levels ...] [--game GAME] [--thug2 THUG2] [--thps2 ... --thp8 FOLDER]";
+    "usage: import_levels.ts {detect,list,convert,overlay,new,park,mesh} [folder | title | park or model file] [levels ...] [--game GAME] [--thug2 THUG2] [--title TITLE] [--as level|props] [--scale S] [--thps2 ... --thp8 FOLDER]";
 
 async function main(): Promise<number> {
     const { values, positionals } = parseCli(USAGE, {
@@ -332,6 +341,9 @@ async function main(): Promise<number> {
         options: {
             game: { type: "string" },
             thug2: { type: "string" },
+            title: { type: "string" },
+            as: { type: "string" },
+            scale: { type: "string" },
             ...Object.fromEntries(LOADING_ART_GAMES.map((g) => [g, { type: "string" as const }])),
         },
     });
@@ -353,6 +365,27 @@ async function main(): Promise<number> {
         if (ns === null) exitWith(nsMissing());
         const made = makeLevel(thug2, title, ns);
         print(["made", made.load, made.level, made.title].map(field).join("\t"));
+        return 0;
+    }
+    if (command === "park") {
+        if (!thug2 || !folder) exitWith("park: a park file and --thug2 <folder> are needed");
+        const ns = findNs();
+        if (ns === null) exitWith(nsMissing());
+        // (the park's pieces from --game's files - the game folder - when the output folder is another)
+        const made = importPark(folder, values.game ?? thug2, thug2, values.title ?? null, ns);
+        for (const line of made.keptOut) print(["kept-out", line].map(field).join("\t"));
+        if (made.left.length) print(["left", made.left.join(", ")].map(field).join("\t"));
+        print(["made", made.load, made.level, made.title].map(field).join("\t"));
+        return 0;
+    }
+    if (command === "mesh") {
+        if (!thug2 || !folder || (values.as !== "level" && values.as !== "props"))
+            exitWith("mesh: a model, --as level|props and --thug2 <folder> are needed");
+        const ns = findNs();
+        if (ns === null) exitWith(nsMissing());
+        const scale = values.scale ? Number(values.scale) : INCHES_PER_METRE;
+        if (!(scale > 0)) exitWith(`--scale ${values.scale}: not a size`);
+        printImported(importModel(folder, values.as, thug2, values.title ?? null, scale, ns));
         return 0;
     }
     if (!folder || !["detect", "list", "convert"].includes(command ?? "")) exitWith(USAGE);

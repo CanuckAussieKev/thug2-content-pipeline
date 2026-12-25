@@ -256,7 +256,7 @@
     {"name": "Point_Rail_Speed_Boost", "sites": ["game/rider/core_grind.cpp"]},
     {"name": "ported_careers", "sites": ["game/skate/career_moves.cpp", "game/skate/ported_career.cpp", "game/skate/resident_front_end.cpp"]},
     {"name": "Premade_CATS", "sites": ["game/goals/goal_tricks.cpp"]},
-    {"name": "premade_parks_info", "sites": ["game/park_editing/park_map.cpp"]},
+    {"name": "premade_parks_info", "sites": ["editor/level_editor_import.cpp", "game/park_editing/park_map.cpp"]},
     {"name": "PrintGaps", "sites": ["game/park_editing/gap_slots.cpp", "game/skate/gap_checklist.cpp"]},
     {"name": "proximobj_composite_structure", "sites": ["engine/objects/proximity.cpp"]},
     {"name": "Rail_Bad_Ledge_Drop_Down_Dist", "sites": ["game/rider/core_grind.cpp"]},

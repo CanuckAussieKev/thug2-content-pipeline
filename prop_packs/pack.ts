@@ -309,25 +309,35 @@ export interface LevelData {
 
 const SKIPPED = /(_sky|_shell|_net)$|^(mainmenu|default|sk5ed\d*)$/i;
 
-// The THUG2 levels of a game folder (Data\levels\<x> with <x>.scn.xbx and <x>.qb), skies and shells left out.
-export function levelsOf(game: string): string[] {
-    const root = findCaseless(game, "Data", "levels");
-    if (!root) return [];
-    const out: string[] = [];
-    for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
-        if (!entry.isDirectory() || SKIPPED.test(entry.name)) continue;
-        const dir = path.join(root, entry.name);
-        // (its scripts as a .qb, or - a game unpacked to loose files and TypeScript - as <level>.json's data)
-        const scripts = findCaseless(dir, `${entry.name}.qb`) ?? findCaseless(dir, `${entry.name}.json`);
-        if (findCaseless(dir, `${entry.name}.scn.xbx`) && scripts) out.push(entry.name);
+// Where the pieces come from: a game folder, or several (round EDIMPORT: the game's and the models the editor imported
+// - prop_packs.ts modelsRoot -, each a folder with Data\levels\<x>); a level is the first one's that has it.
+export type Sources = string | readonly string[];
+
+const rootsOf = (sources: Sources): readonly string[] => (typeof sources === "string" ? [sources] : sources);
+
+// The THUG2 levels of the sources (Data\levels\<x> with <x>.scn.xbx and <x>.qb), skies and shells left out.
+export function levelsOf(sources: Sources): string[] {
+    const out = new Map<string, string>();
+    for (const game of rootsOf(sources)) {
+        const root = findCaseless(game, "Data", "levels");
+        if (!root) continue;
+        for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+            if (!entry.isDirectory() || SKIPPED.test(entry.name) || out.has(entry.name.toLowerCase())) continue;
+            const dir = path.join(root, entry.name);
+            // (its scripts as a .qb, or - a game unpacked to loose files and TypeScript - as <level>.json's data)
+            const scripts = findCaseless(dir, `${entry.name}.qb`) ?? findCaseless(dir, `${entry.name}.json`);
+            if (findCaseless(dir, `${entry.name}.scn.xbx`) && scripts) out.set(entry.name.toLowerCase(), entry.name);
+        }
     }
-    return out.sort((a, b) => a.localeCompare(b));
+    return [...out.values()].sort((a, b) => a.localeCompare(b));
 }
 
-export function levelDir(game: string, level: string): string {
-    const dir = findCaseless(game, "Data", "levels", level);
-    if (!dir) throw new Error(`${game}: no Data\\levels\\${level}`);
-    return dir;
+export function levelDir(sources: Sources, level: string): string {
+    for (const game of rootsOf(sources)) {
+        const dir = findCaseless(game, "Data", "levels", level);
+        if (dir) return dir;
+    }
+    throw new Error(`${rootsOf(sources)[0]}: no Data\\levels\\${level}`);
 }
 
 function levelFile(dir: string, level: string, suffix: string): string {
@@ -336,7 +346,7 @@ function levelFile(dir: string, level: string, suffix: string): string {
     return file;
 }
 
-export function readLevel(game: string, level: string, withTextures = true): LevelData {
+export function readLevel(game: Sources, level: string, withTextures = true): LevelData {
     const dir = levelDir(game, level);
     const real = path.basename(dir);
     // (the node array from the .qb, or from <level>.json - the same values, qb_data_values.ts - in a game unpacked to

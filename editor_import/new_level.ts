@@ -409,7 +409,7 @@ export function levelNs(level: string): string {
 // --- making it ----------------------------------------------------------------------------------------------------
 
 // Every level name the game folder's converted levels use (lower case), and the level select numbers.
-function taken(thug2: string): { names: Set<string>; numbers: number[] } {
+export function taken(thug2: string): { names: Set<string>; numbers: number[] } {
     const names = new Set<string>();
     const numbers: number[] = [];
     for (const entry of loadManifest(thug2)?.levels ?? []) {
@@ -424,12 +424,17 @@ function taken(thug2: string): { names: Set<string>; numbers: number[] } {
     return { names, numbers };
 }
 
+// A name for a new level of `title` in the game folder: its level (levelName, with the names its sky would take
+// counted too - "<level>_sky"), the next level select number.
+export function newLevelName(thug2: string, title: string): { level: string; levelNum: number } {
+    const { names, numbers } = taken(thug2);
+    const withSkies = new Set([...names, ...[...names].map((n) => n.replace(/_sky$/, ""))]);
+    return { level: levelName(title, withSkies), levelNum: Math.max(FIRST_LEVEL_NUMBER - 1, ...numbers) + 1 };
+}
+
 export function makeLevel(thug2: string, title: string, ns: string): Made {
     const clean = cleanTitle(title);
-    const { names, numbers } = taken(thug2);
-    // (the sky's name taken too: "<level>_sky")
-    const withSkies = new Set([...names, ...[...names].map((n) => n.replace(/_sky$/, ""))]);
-    const level = levelName(clean, withSkies);
+    const { level, levelNum } = newLevelName(thug2, clean);
     const sky = `${level}_sky`;
     const out = path.join(thug2, STAGING);
     prepareStaging(out, false);
@@ -448,7 +453,7 @@ export function makeLevel(thug2: string, title: string, ns: string): Made {
         name: clean,
         location: "",
         icon: "sign_training",
-        level_num: Math.max(FIRST_LEVEL_NUMBER - 1, ...numbers) + 1,
+        level_num: levelNum,
         default_stats: 6,
         lighting: {},
     };

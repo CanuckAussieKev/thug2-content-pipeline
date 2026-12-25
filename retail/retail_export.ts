@@ -39,6 +39,11 @@
 //                                 placed pieces' rails among them) appended to its node array (prop_packs/retail_rails.ts):
 //                                 the bytes from before kept in the state folder (nodes\), given back by uninstall when
 //                                 nothing else changed the file - else our nodes taken off its end, the rest kept.
+//   Data\pre\<L>scn.prx, <L>col.prx, <L>_scripts.prx (and Data\levels\<L>\ where loose)  with --bake <apply_layout.ts>:
+//                                 the layouts of the install's own levels baked whole (retail_stock.ts) - their entries
+//                                 replaced by the baked level's files, the bytes from before kept (stock\) and given
+//                                 back by uninstall; those levels then take no <L>_Props scene and no appended rails
+//                                 (the bake has their pieces and rails in the level's own files).
 //   Data\pre\qb_scripts.prx        the game's scripts archive with our lines added to Levels.qb and the level select
 //                                 (retail_levels.ts) - the user's current files, mods and all, decompiled, added to
 //                                 and compiled again; every other file of the archive byte for byte as it was. THUG1's
@@ -94,6 +99,7 @@ import {
     levelsText,
     signText,
 } from "./retail_levels.ts";
+import * as retailStock from "./retail_stock.ts";
 import {
     applyInsertions,
     type Insertion,
@@ -107,7 +113,7 @@ import {
 } from "./script_merge.ts";
 
 const USAGE =
-    "usage: retail_export.ts install|uninstall|status|check --retail THUG2 [--levels LIST] [--from FOLDER] [--raised-limits [--limits-dll FILE]] [--pre] [--ns NS] [--ignore-budget]";
+    "usage: retail_export.ts install|uninstall|status|check --retail THUG2 [--levels LIST] [--from FOLDER] [--raised-limits [--limits-dll FILE]] [--pre] [--bake APPLY_LAYOUT] [--ns NS] [--ignore-budget]";
 
 export const STATE_FOLDER = "thug2-retail-export";
 export const STATE_FILE = "state.json";
@@ -147,13 +153,14 @@ export interface NodeArrayChange {
 }
 
 export interface State {
-    format: 1 | 2 | 3; // (2: with `limits`; 3: with `nodeArrays`)
+    format: 1 | 2 | 3 | 4; // (2: with `limits`; 3: with `nodeArrays`; 4: with `stock`)
     levels: { level: string; staging: string }[];
     archive: { originalSha256: string; baseSha256: string; installedSha256: string };
     scripts: ScriptChange[];
     files: InstalledFile[];
     limits?: limitsDll.LimitsState; // the limits DLL, when the export installed it
     nodeArrays?: NodeArrayChange[];
+    stock?: retailStock.StockChange[]; // (format 4) the install's own levels' entries replaced by their bakes
 }
 
 export function sha256(data: Uint8Array | string): string {
@@ -719,7 +726,7 @@ function readState(stateDir: string): State | null {
     const file = path.join(stateDir, STATE_FILE);
     if (!fs.existsSync(file)) return null;
     const state = JSON.parse(fs.readFileSync(file, "utf-8")) as State;
-    if (state.format !== 1 && state.format !== 2 && state.format !== 3)
+    if (![1, 2, 3, 4].includes(state.format))
         exitWith(`${file}: a state this tool doesn't know (format ${state.format})`);
     return state;
 }
@@ -871,6 +878,7 @@ interface Options {
     archives: boolean;
     ns?: string | undefined;
     artInstalls: Partial<Record<loadingArtGames.Game, string>>;
+    bake?: string | undefined; // the decomp's bake (apply_layout.ts): the install's own levels' layouts baked whole
 }
 
 // The pipeline's own folder (limits_dll.findDll looks beside it).
@@ -891,6 +899,29 @@ function readDll(given: string | undefined): Buffer {
 }
 
 // The install (or uninstall, or update) of `wanted` levels: everything planned and checked first, then written.
+// The layouts of the install's own levels (not the converted ones it installs) baked, each in a folder of its own.
+function bakeStock(options: Options, known: readonly LevelEntry[]): retailStock.BakedLevel[] {
+    const imported = new Set(known.map((e) => e.level.toLowerCase()));
+    const layouts = retailStock.stockLayouts(options.from, options.game, imported);
+    if (!layouts.length) return [];
+    if (!fs.existsSync(options.bake!)) exitWith(`--bake ${options.bake}: not found`);
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), "retail-bake-"));
+    try {
+        const out: retailStock.BakedLevel[] = [];
+        for (const [layout, level] of layouts) {
+            print(`${level}: baking its layout (${path.basename(layout)})`);
+            try {
+                out.push(retailStock.bakeLayout(options.bake!, layout, level, options.from, path.join(work, level)));
+            } catch (err) {
+                exitWith(`refused - nothing written: ${(err as Error).message}`);
+            }
+        }
+        return out;
+    } finally {
+        fs.rmSync(work, { recursive: true, force: true });
+    }
+}
+
 export function apply(options: Options, mode: "install" | "uninstall"): void {
     const ns = new Scripts(requireNs(options.ns));
     try {
@@ -921,10 +952,16 @@ function applyWith(options: Options, mode: "install" | "uninstall", ns: Scripts)
             print(`${p.level}: prop packs not found in ${options.from} (skipped): ${p.missing.join(", ")}`);
         if (p.pieces) print(`${p.level}: ${p.pieces} placed piece(s) baked into ${p.scene}`);
     }
-    const propLevels = props.filter((p) => p.files.length);
-    const railLevels = props.filter((p) => p.railPoints.length);
+    // the install's own levels' layouts baked whole (--bake: retail_stock.ts) - an install bakes them all again, an
+    // uninstall of some levels leaves them, an uninstall of everything takes them out
+    const stockBakes = mode === "install" && options.bake ? bakeStock(options, known) : [];
+    const keepStock = mode === "uninstall" && options.levels !== undefined;
+    const baked = new Set(stockBakes.map((b) => b.level.toLowerCase()));
+    if (keepStock) for (const c of state?.stock ?? []) baked.add(c.level.toLowerCase());
+    const propLevels = props.filter((p) => p.files.length && !baked.has(p.level.toLowerCase()));
+    const railLevels = props.filter((p) => p.railPoints.length && !baked.has(p.level.toLowerCase()));
     if (mode === "install") {
-        if (!known.length && !propLevels.length && !railLevels.length)
+        if (!known.length && !propLevels.length && !railLevels.length && !stockBakes.length)
             exitWith(
                 `${options.from}: no converted levels (no thug2-decomp-* staging folder with a levels.json) and no placed prop packs`,
             );
@@ -1050,8 +1087,26 @@ function applyWith(options: Options, mode: "install" | "uninstall", ns: Scripts)
     // the levels' node arrays: the editor's rail points
     const nodePlan = planNodeArrays(game, stateDir, state?.nodeArrays ?? [], railLevels);
     problems.push(...nodePlan.problems);
+    // the baked levels' entries (read as the rails left them: the same archives may hold both)
+    const stockPlan = keepStock
+        ? null
+        : retailStock.planStock(
+              game,
+              stateDir,
+              state?.stock ?? [],
+              stockBakes,
+              { entryBytes, entryFromBytes, sha256 },
+              (p) => {
+                  const written = [...nodePlan.writes].find(([w]) => w.toLowerCase() === p.toLowerCase())?.[1];
+                  const file = path.join(game, ...p.split("/"));
+                  return written ?? (fs.existsSync(file) ? fs.readFileSync(file) : null);
+              },
+          );
+    problems.push(...(stockPlan?.problems ?? []));
+    const stockChanges = stockPlan ? stockPlan.changes : (state?.stock ?? []);
     if (problems.length) exitWith(`refused - nothing written:\n  ${problems.join("\n  ")}`);
     for (const line of nodePlan.lines) print(line);
+    for (const line of stockPlan?.lines ?? []) print(line);
     const wantedPaths = new Set(keepFiles.map((f) => f.path.toLowerCase()));
     const toRemove = (state?.files ?? []).filter((f) => !wantedPaths.has(f.path.toLowerCase()));
 
@@ -1067,7 +1122,15 @@ function applyWith(options: Options, mode: "install" | "uninstall", ns: Scripts)
         writeAtomic(path.join(stateDir, ...file.split("/")), data);
     }
     if (!newBytes.equals(currentBytes)) writeAtomic(archiveFile, newBytes);
-    for (const [file, data] of nodePlan.writes) writeAtomic(path.join(game, ...file.split("/")), data);
+    for (const [file, data] of stockPlan?.baseFiles ?? []) {
+        fs.mkdirSync(path.dirname(path.join(stateDir, ...file.split("/"))), { recursive: true });
+        writeAtomic(path.join(stateDir, ...file.split("/")), data);
+    }
+    for (const [file, data] of nodePlan.writes) {
+        if (![...(stockPlan?.writes.keys() ?? [])].some((w) => w.toLowerCase() === file.toLowerCase()))
+            writeAtomic(path.join(game, ...file.split("/")), data);
+    }
+    for (const [file, data] of stockPlan?.writes ?? []) writeAtomic(path.join(game, ...file.split("/")), data);
     for (const f of toWrite) writeAtomic(path.join(game, ...f.path.split("/")), f.data);
     let left = 0;
     for (const f of toRemove) {
@@ -1092,10 +1155,10 @@ function applyWith(options: Options, mode: "install" | "uninstall", ns: Scripts)
     for (const line of dllPlan?.lines ?? []) print(line);
     dllPlan?.run();
     if (hadDll && !wantDll) for (const line of limitsDll.uninstall(game, stateDir, hadDll)) print(line);
-    if (wanted.length || propLevels.length || nodePlan.changes.length || left) {
+    if (wanted.length || propLevels.length || nodePlan.changes.length || stockChanges.length || left) {
         const limits = wantDll ? (dllPlan?.state ?? hadDll ?? undefined) : undefined;
         const next: State = {
-            format: nodePlan.changes.length ? 3 : limits ? 2 : 1,
+            format: stockChanges.length ? 4 : nodePlan.changes.length ? 3 : limits ? 2 : 1,
             levels: wanted.map((e) => ({ level: e.level, staging: String(e.staging) })),
             archive: {
                 originalSha256: state?.archive.originalSha256 ?? sha256(currentBytes),
@@ -1106,6 +1169,7 @@ function applyWith(options: Options, mode: "install" | "uninstall", ns: Scripts)
             files: keepFiles,
             ...(limits ? { limits } : {}),
             ...(nodePlan.changes.length ? { nodeArrays: nodePlan.changes } : {}),
+            ...(stockChanges.length ? { stock: stockChanges } : {}),
         };
         fs.mkdirSync(stateDir, { recursive: true });
         fs.writeFileSync(path.join(stateDir, STATE_FILE), `${JSON.stringify(next, null, 1)}\n`);
@@ -1114,6 +1178,13 @@ function applyWith(options: Options, mode: "install" | "uninstall", ns: Scripts)
         fs.rmSync(path.join(stateDir, STATE_FILE), { force: true });
         fs.rmSync(path.join(stateDir, "entries"), { recursive: true, force: true });
         fs.rmSync(path.join(stateDir, "nodes"), { recursive: true, force: true });
+        fs.rmSync(path.join(stateDir, "stock"), { recursive: true, force: true });
+    }
+    const stockDir = path.join(stateDir, "stock");
+    if (fs.existsSync(stockDir)) {
+        const keep = new Set(stockChanges.map((c) => c.baseFile));
+        for (const name of fs.readdirSync(stockDir))
+            if (!keep.has(`stock/${name}`)) fs.rmSync(path.join(stockDir, name));
     }
     const nodesDir = path.join(stateDir, "nodes");
     if (fs.existsSync(nodesDir)) {
@@ -1134,6 +1205,7 @@ function applyWith(options: Options, mode: "install" | "uninstall", ns: Scripts)
         `${mode}: ${wanted.length} level(s) in the install (${wanted.map((e) => e.level).join(", ") || "none"}); ` +
             `${propLevels.length ? `prop packs in ${propLevels.map((p) => p.level).join(", ")}; ` : ""}` +
             `${nodePlan.changes.length ? `rails in ${[...new Set(nodePlan.changes.map((c) => c.level))].join(", ")}; ` : ""}` +
+            `${stockChanges.length ? `edits baked into ${[...new Set(stockChanges.map((c) => c.level))].join(", ")}; ` : ""}` +
             `${toWrite.length} file(s) written, ${toRemove.length - left} removed; qb_scripts.prx ` +
             (newBytes.equals(currentBytes)
                 ? "unchanged"
@@ -1188,7 +1260,11 @@ export function status(game: string): void {
         ...new Set(state.files.filter((f) => f.owner.startsWith("props:")).map((f) => f.owner.slice(6))),
     ];
     if (propLevels.length) print(`prop packs: placed pieces in ${propLevels.join(", ")}`);
-    for (const c of state.nodeArrays ?? []) {
+    const entryChanges: (NodeArrayChange | retailStock.StockChange)[] = [
+        ...(state.nodeArrays ?? []),
+        ...(state.stock ?? []),
+    ];
+    for (const c of entryChanges) {
         const target = path.join(game, ...c.path.split("/"));
         let now = "";
         if (fs.existsSync(target)) {
@@ -1201,7 +1277,7 @@ export function status(game: string): void {
             }
         }
         print(
-            `rails: ${c.nodes.length} node(s) in ${c.path}${c.entry ? ` (${c.entry})` : ""} - ` +
+            `${"nodes" in c ? `rails: ${(c as NodeArrayChange).nodes.length} node(s)` : `baked edits of ${c.level}`} in ${c.path}${c.entry ? ` (${c.entry})` : ""} - ` +
                 (now === c.installedSha256 ? "as the install left it" : now ? "changed since" : "missing"),
         );
     }
@@ -1231,6 +1307,7 @@ async function main(): Promise<number> {
             pre: { type: "boolean" },
             "no-pre": { type: "boolean" }, // (the default now: kept for older command lines)
             ns: { type: "string" },
+            bake: { type: "string" },
             thps2: { type: "string" },
             thps3: { type: "string" },
             thps4: { type: "string" },
@@ -1280,6 +1357,7 @@ async function main(): Promise<number> {
                 archives: values.pre === true && values["no-pre"] !== true,
                 ns: values.ns,
                 artInstalls,
+                bake: values.bake,
             },
             command as "install" | "uninstall",
         );

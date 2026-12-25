@@ -57,14 +57,24 @@ converter has its own README.
 - `thug2_levels/` - THUGPRO's changes to THUG2's own levels (TP-42), applied to the overlay's copies.
 - `thaw_bmx/` - THAW's BMX: its assets converted, its ride scripts.
 - `editor_import/` - the level editor's Import Level window's side: which game a folder holds, its levels, converting
-  some and making the overlay again (`import_levels.ts`; the editor runs it with the Node runtime it ships).
+  some and making the overlay again (`import_levels.ts`; the editor runs it with the Node runtime it ships). Its New Level
+  window's sources: an empty lot (`new_level.ts`), a Create-A-Park file - THUG2's premade `Data\CustomParks\custom*.prk`
+  or a saved `Save\*.PRK` - built into a level by the park generator's rules (`park_import.ts`, `park_file.ts`), and a
+  glTF / GLB / OBJ model, as a whole level or as scenery pieces for the Content Browser (`mesh_import.ts`,
+  `mesh_formats.ts`, `mesh_images.ts`: their pieces, materials, textures, collision and terrains; a model's pieces are a
+  prop-pack source level in `<game>\thug2-decomp-props\models`).
 - `prop_packs/` - prop packs: pieces of a THUG2 level (a scenery piece or a trick-object cluster - LA's fire truck -,
   its collision and the grind rails on it) cut out into a small scene of their own that another level loads beside
   its own (`prop_packs.ts catalogue|thumbs|extract|sync`, run by the level editor's Content Browser; packs in
   `<game>\thug2-decomp-props`, copied into the overlay). The retail export bakes the pieces placed in THUG2's own levels
   into a `<level>_Props` scene the level loads with two Levels.qb insertions (`retail_props.ts`), and appends the rail
   points the editor added there (the pieces' rails among them) to the level's node array - in its `<level>_scripts.prx`
-  and the loose copy, the bytes from before kept for the uninstall (`retail_rails.ts`).
+  and the loose copy, the bytes from before kept for the uninstall (`retail_rails.ts`). With `--bake <apply_layout.ts>` (the editor's
+  tools folder has the decomp's bake in `pipeline\bake`) a layout of THUG2's own level is baked whole instead and its
+  files replace the level's own entries in `Data\pre\<level>scn.prx` / `col.prx` / `_scripts.prx` and loose copies,
+  the bytes from before kept for the uninstall (`retail_stock.ts`); what the original game has no place for (the
+  editor's goals and script blocks, flat grinds, emitter sounds, path speeds, collision scale, level properties) is
+  listed as the bake reports it.
 - `fonts/` - the new front end's typefaces.
 
 ## With or without the decomp around it

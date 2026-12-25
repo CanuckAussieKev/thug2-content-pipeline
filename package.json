@@ -9,7 +9,9 @@
   },
   "commands": [
     "editor_import/import_levels.ts",
+    "editor_import/mesh_import.ts",
     "editor_import/new_level.ts",
+    "editor_import/park_import.ts",
     "menu_level/anim_cache_audit.ts",
     "menu_level/art_picks.ts",
     "menu_level/career_asset_files.ts",
