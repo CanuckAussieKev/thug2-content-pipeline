@@ -4226,8 +4226,12 @@ const UNLOAD_IN_NET = `    if InNetGame {
 
 // load_level's dispatches: in a ported career, the career's .qb of the level after the level's own .qb files (before
 // ParseNodeArray: its nodes are the level's then), and the career's goals script in place of the level's goals_script.
+// (round TWIN18) The career's .qb goes with the levels' source form, which the engine answers for
+// (`PortedCareer_Active source_levels` - game/skate/ported_career.h plays_source_levels): a ported career's game mode, or
+// the THUG1 twin's free skate (devtools/twin.cpp), which plays the source game's levels as the source game does - the
+// same rule as the levels' `_career` collision and scene files. The goals stay the career mode's alone.
 const QB_ANCHOR = /^ {4}if gotparam qb \{ *\n {8}preselect_random_parts <\.\.\.> *\n/gm;
-const QB_DISPATCH = `    if GameModeEquals is_ported_career {
+const QB_DISPATCH = `    if PortedCareer_Active source_levels {
         ported_career_level_qb load_script=<load_script>
     }
 `;
