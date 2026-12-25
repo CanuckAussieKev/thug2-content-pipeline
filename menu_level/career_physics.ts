@@ -180,6 +180,8 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "align_velocity_at_any_speed",
     "wall_deflect_float_sine",
     "normal_blend_frames_first",
+    "turn_last_step_through_rate",
+    "turn_angle_dot_x_y_z",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -362,8 +364,8 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
             "the friction 0x0049E150 (the speed cap's heavy air friction 0x0049E35B, the stance friction 0x0049E3BC) " +
             "takes the velocity x (its squared length, summed x, y, z, / its length, summed z, x, y) x (friction x frame) " +
             "x 60.0 off, never to rest; the rolling friction 0x0049E410 (from 0x0049E550, the frame x 60.0) the velocity " +
-            "made unit x rolling friction x that, left as it is when a component of the change is larger or the speed " +
-            "is at or below 0.0001 (0x0049E43E, 0x0049E4C1-0x0049E506) - THUG2's 0x004FE1F0 / 0x004FE730 work it by " +
+            "made unit x rolling friction x that, to rest (0x0049E533) when a component of the change is larger or the " +
+            "speed is at or below 0.0001 (0x0049E43E, 0x0049E4C1-0x0049E506) - THUG2's 0x004FE1F0 / 0x004FE730 work it by " +
             "set_length / (frame / length) and stop the skater when the change is longer",
     },
     // (round TWINTH13)
@@ -388,6 +390,23 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
     normal_blend_frames_first: {
         THPS3: "the drawn normal's blend steps by Normal_Lerp_Speed x (frame length x 60) (0x0049EBB1-0x0049EBC2)",
         THPS4: "the drawn normal's blend steps by Normal_Lerp_Speed x (frame length x 60) (0x004BBB96-0x004BBBA4)",
+    },
+    // (round TWINTH14)
+    turn_last_step_through_rate: {
+        THPS3:
+            "a turn's last step - the angle left, smaller than the step - goes through the rate: (angle / frame) " +
+            "stored, x frame (the side feelers' turn along the wall 0x004A1E32-0x004A1E44, the slope turn " +
+            "0x0049DBA8-0x0049DBBA) - THUG2's 0x005059A3 / 0x00501C3B take the angle itself",
+        THPS4:
+            "a turn's last step - the angle left, smaller than the step - goes through the rate: (angle / frame) " +
+            "stored, x frame (the side feelers' turn along the wall 0x004BFDA5-0x004BFDB7, the slope turn " +
+            "0x004BA792-0x004BA7A4) - THUG2's 0x005059A3 / 0x00501C3B take the angle itself",
+    },
+    // (round TWINTH14)
+    turn_angle_dot_x_y_z: {
+        THPS4:
+            "the turn about an axis 0x00405730 sums the acos's dot product of its unit directions x, y, z " +
+            "(0x004058B7-0x004058C9) - THPS3's 0x0040FFB0 (0x004100E5-0x004100F7) and THUG2's x, z, y",
     },
     // THPS4's converter states wait_whole_ms but not this, which round PHYS6 keyed on wait_whole_ms
     wait_frame_sync: {

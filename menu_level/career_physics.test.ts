@@ -368,3 +368,13 @@ test("withEngineFacts: normal_blend_frames_first for THPS3 and THPS4", () => {
     assert.ok(withEngineFacts("thps4").includes("normal_blend_frames_first"));
     assert.ok(!withEngineFacts("thug1").includes("normal_blend_frames_first"));
 });
+
+// (round TWINTH14) THPS3 / THPS4 take a turn's last step through the rate; THPS4 sums the turn angle's dot x, y, z
+test("withEngineFacts: turn_last_step_through_rate for THPS3 and THPS4, turn_angle_dot_x_y_z for THPS4", () => {
+    assert.ok(withEngineFacts("thps3").includes("turn_last_step_through_rate"));
+    assert.ok(withEngineFacts("thps4").includes("turn_last_step_through_rate"));
+    assert.ok(!withEngineFacts("thug1").includes("turn_last_step_through_rate"));
+    assert.ok(withEngineFacts("thps4").includes("turn_angle_dot_x_y_z"));
+    assert.ok(!withEngineFacts("thps3").includes("turn_angle_dot_x_y_z"));
+    assert.ok(!withEngineFacts("thug1").includes("turn_angle_dot_x_y_z"));
+});
