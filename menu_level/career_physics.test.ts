@@ -246,6 +246,7 @@ test("withEngineFacts: what a career's game's engine did added, once", () => {
         "vector_sums_x_y_z",
         "friction_rate_first",
         "acos_in_double",
+        "random_range_divides",
         "wait_anim_time_divides",
     ]);
     // (round T1BAIL) THPS4 states wait_whole_ms in its converter: not added twice

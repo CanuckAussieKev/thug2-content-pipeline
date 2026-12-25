@@ -169,6 +169,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "vector_sums_x_y_z",
     "friction_rate_first",
     "acos_in_double",
+    "random_range_divides",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -600,6 +601,12 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
             "follower's arc 0x0050FAB0, the ground check 0x00568C80, the turn about an axis 0x00406150) takes its " +
             "SSE2 path 0x00602A70 whenever the exceptions are masked, the x87's precision bits not tested " +
             "(0x005F88F8): a double's acos at the 24-bit precision its game ran at",
+    },
+    // (round TWIN19)
+    random_range_divides: {
+        THUG1:
+            "a script's float RandomRange 0x0040ACA0 divides the span x the pick by the double 32760.0 " +
+            "(0x0040AE30, 0x0062E1A8) - THUG2's 0x0046FBD0 multiplies by the float 1/32760",
     },
     wait_anim_time_divides: {
         THUG1:
