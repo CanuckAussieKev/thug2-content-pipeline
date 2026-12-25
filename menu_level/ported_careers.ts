@@ -4273,6 +4273,86 @@ const GOALS_DISPATCH = `    change ported_career_front_end_up=0
     }
 `;
 
+// (round TWINTH6) THUG2's load_level ends by handing the game flow over: `gameflow StandardGameFlow` (the viewer's
+// StandardGameFlowToggleView) - the skate module's game flow binds a new StandardGameFlow at its next frame, and the
+// ChangeLevelGameFlow / InitializeGameFlow that ran the load stops there. THUG1's load_level does the same. THPS4's
+// load_level has no GameFlow command: its ChangeLevelGameFlow goes on from the load in the same frame - waits for the
+// skaters, then calls StandardGameFlow itself. THPS3 has no load_level: its InitializeGameFlow / ChangeLevelGameFlow
+// load the level themselves (LoadRequestedLevel) and go on the same way (InitializeGameFlow calls StandardGameFlow;
+// THPS3 has no GameFlow command anywhere). So a THPS4 run began one frame after ours' (THPS4 0x0050DAA0
+// SkatersAreReady true in the load's frame, GameFlow_Startup's one-frame wait, GameFlow_StartRun's ResetSkaters in the
+// level's first frame; ours a frame later, from the new StandardGameFlow - the twin's start offset). The rule is the
+// source game's own scripts (the career's staged Levels.qb, else its gameflow.qb): a career whose source's level load
+// names no GameFlow keeps the change-level flow running while it is active - THUG2's own levels and modes, and THUG1's
+// career, as before.
+const GAME_FLOW = qb.checksum("GameFlow");
+const LOAD_LEVEL = qb.checksum("load_level");
+const LOAD_REQUESTED_LEVEL = qb.checksum("LoadRequestedLevel");
+const FLOW_HANDOVER = /^( *)gameflow (StandardGameFlow(?:ToggleView)?) *\n/gim;
+
+type ScriptBody = qb.QbFile["scripts"] extends Map<number, infer B> ? B : never;
+function names(body: ScriptBody, name: number): boolean {
+    return body.some((line) => line.some(([t, p]) => t === 0x16 && p.length >= 4 && p.readUInt32LE(0) === name));
+}
+
+// Whether a source game's level load hands the game flow over at its end: its Levels.qb's load_level names the GameFlow
+// command; a game without load_level (THPS3) - the gameflow.qb scripts that load the level (LoadRequestedLevel) name it.
+// null: neither file has a level load.
+export function levelLoadHandsOverFlow(
+    levels: Uint8Array,
+    gameflow: Uint8Array | null,
+    game: qb.QbGame,
+): boolean | null {
+    const body = new qb.QbFile(levels, "Levels.qb", qb.RANDOM_WEIGHTS[game]).scripts.get(LOAD_LEVEL);
+    if (body !== undefined) return names(body, GAME_FLOW);
+    if (gameflow === null) return null;
+    const loads = [...new qb.QbFile(gameflow, "gameflow.qb", qb.RANDOM_WEIGHTS[game]).scripts.values()].filter((b) =>
+        names(b, LOAD_REQUESTED_LEVEL),
+    );
+    return loads.length ? loads.some((b) => names(b, GAME_FLOW)) : null;
+}
+
+// The careers whose source game's level load keeps the change-level game flow (no GameFlow command in it), read from
+// their staged source scripts (trick_set / source_scripts: the game's Levels.qb and gameflow.qb as it has them).
+function careersKeepingLevelFlow(careers: readonly Career[]): Career[] {
+    return careers.filter((c) => {
+        const staged = c.trick_set ?? c.source_scripts;
+        const folder = careerFolder.get(c);
+        if (staged === undefined || folder === undefined) return false;
+        const levels = findCaseless(folder, staged.scripts, "levels.qb");
+        if (levels === null) return false;
+        const flow = findCaseless(folder, staged.scripts, "gameflow.qb");
+        const game = c.game.toLowerCase();
+        if (!(game in qb.RANDOM_WEIGHTS)) return false;
+        const read = (f: string | null): Uint8Array | null => (f === null ? null : fs.readFileSync(f));
+        return levelLoadHandsOverFlow(fs.readFileSync(levels), read(flow), game as qb.QbGame) === false;
+    });
+}
+
+// load_level's hand-over kept out while one of `ids`' careers is active (each a nested `if ! PortedCareer_Active`).
+export function withLevelFlowKept(text: string, ids: readonly string[]): string {
+    if (!ids.length) return text;
+    const found = [...text.matchAll(FLOW_HANDOVER)];
+    if (found.length !== 2)
+        exitWith(`Levels.qb: load_level's two \`gameflow StandardGameFlow\` lines not found (${found.length})`);
+    return text.replace(FLOW_HANDOVER, (_m, indent: string, flow: string) => {
+        let inner = `gameflow ${flow}\n`;
+        for (const id of [...ids].reverse()) {
+            const body = inner
+                .split("\n")
+                .filter((l) => l.length)
+                .map((l) => `    ${l}\n`)
+                .join("");
+            inner = `if ! PortedCareer_Active career=${nsKey(id)} {\n${body}}\n`;
+        }
+        return inner
+            .split("\n")
+            .filter((l) => l.length)
+            .map((l) => `${indent}${l}\n`)
+            .join("");
+    });
+}
+
 function beforeRegister(text: string, added: string): string {
     const register = text.indexOf("\n__register_checksums__");
     const end = register >= 0 ? register + 1 : text.length;
@@ -4316,6 +4396,11 @@ export function addToLevels(text: string, careers: readonly Career[]): string {
     );
     // (round CAREERFE: every career's front-end level - THPS3's skate shop too, which is no practice level)
     text = withFrontEndMenus(text, new Set(careers.flatMap(careerFrontEndLoads)));
+    // (round TWINTH6: the source's level load keeps the change-level game flow - THPS3's, THPS4's)
+    text = withLevelFlowKept(
+        text,
+        careersKeepingLevelFlow(careers).map((c) => c.id),
+    );
     // (round CAREERMOVES: each career's trick set and its scripts)
     const sets =
         // (round FSPAUSE2: the injected parts - INJECTED_PARTS, the career's code for its source definitions too)
