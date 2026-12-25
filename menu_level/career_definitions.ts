@@ -143,6 +143,8 @@ export interface SourceDefinitions {
     levelGlobalsGlobal: string;
     levelScripts: string[];
     levelGlobals: string[];
+    levelMissing?: string[]; // (round DROPROWS) rows its levels reach the level layer doesn't install (`<kind> <name>`)
+    levelOwn?: string[]; // (round DROPROWS) its levels' plain rows the career's rows don't bring (`<kind> <name>`)
     globals: string[]; // THUG2's names (and the source's own data) the globals install
     leftOut: [string, number][]; // the translation's
     notBrought: string[]; // names to bring the translator couldn't (a source script it has no way to take)
@@ -306,6 +308,13 @@ export function injectedOnly(rows: readonly Row[], without: readonly Row[]): str
         .map((r) => `${r.kind} ${r.name} (${r.host !== null ? "host" : r.alike ? "alike" : "the source's"})`);
 }
 
+// (round DROPROWS) The level layer's own rows: every row its levels reach (`level`: the free-skate rows and the frame
+// steps) that the career's rows (`career`: those it brings) don't - by kind and name (checksums ignore case).
+export function levelOwnRowsOf(level: readonly Row[], career: readonly Row[]): Row[] {
+    const brought = new Set(career.map((r) => `${r.kind} ${qb.checksum(r.name)}`));
+    return level.filter((r) => !brought.has(`${r.kind} ${qb.checksum(r.name)}`));
+}
+
 export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDefinitions {
     const { id, thug2, t2, hosts } = input;
     const weights = sourceWeights(input.game);
@@ -351,21 +360,26 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     const bringGlobals = new Set(wanted.filter((r) => r.kind === "global").map(key));
     // (round TWIN7) the level layer: of the source's definitions, what the game's levels reach in every other mode -
     // their free-skate scripts (free skate, net games, the twin) and the scripts the engine starts there (the object
-    // builders, the game flow's frame), of what the source layer brings. (round T3TUT4) And what THUG2's frames the
-    // source hasn't reach (thug2Resolved's thug2Frames - THPS3's game flow steps under THUG2's StandardGameFlowBody):
-    // translated with the rest and installed in the level layer alone
+    // builders, the game flow's frame) - all of it, what the source layer brings or not (round DROPROWS). (round T3TUT4)
+    // And what THUG2's frames the source hasn't reach (thug2Resolved's thug2Frames - THPS3's game flow steps under
+    // THUG2's StandardGameFlowBody): translated with the rest and installed in the level layer alone
     const levelCode = emptyCode();
     addFreeSkateCode(levelCode, input.levels ?? path.join(input.staging, "levels"), input.staging);
     const unwanted = (r: Row): boolean => !r.alike && r.host === null;
     const levelPlain = thug2Resolved(levelCode, source, thug2, lookup, engineScripts).filter(unwanted);
     const plainKeys = new Set(levelPlain.map(key));
-    // (round T3CEND: the frame steps the career brings too stay the level layer's - levelFrame; frameRows its own alone)
+    // (round T3CEND: the frame steps the career brings too stay the level layer's - levelFrame)
     const levelFrame = thug2Resolved(levelCode, source, thug2, lookup, engineScripts, true)
         .filter(unwanted)
         .filter((r) => !plainKeys.has(key(r)));
-    const frameRows = levelFrame.filter((r) => !(r.kind === "script" ? bringScripts : bringGlobals).has(key(r)));
     const levelWanted = [...levelPlain, ...levelFrame];
-    const levelOnlyGlobals = new Set(frameRows.filter((r) => r.kind === "global").map(key));
+    // (round DROPROWS) the level layer's own rows: every row its levels reach that the career's rows don't bring - the
+    // plain free-skate rows as well as the frame steps. Before, only the frame steps (T3TUT4's frameRows) were brought
+    // for the level layer alone, and a plain row the career never reaches was never translated: the layer's closure
+    // runs over what was translated, so THPS3's Ped_Idle01 / chosen_leave_server and THUG1's goal_race_* /
+    // nightvision_hud, reached in free skate only, were silently left out of it.
+    const levelOwnRows = levelOwnRowsOf(levelWanted, wanted);
+    const levelOnlyGlobals = new Set(levelOwnRows.filter((r) => r.kind === "global").map(key));
 
     const { files, sources } = readSources(input.scripts, weights, input.game);
     const names = new Map<number, string>();
@@ -442,7 +456,7 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
 
     // (round T3TUT4) the level layer's own scripts, translated with the career's
     const careerRoots = new Set(bringScripts);
-    for (const r of frameRows) if (r.kind === "script") bringScripts.add(key(r));
+    for (const r of levelOwnRows) if (r.kind === "script") bringScripts.add(key(r));
     // the scripts: translated with THUG2 seen without them, so the translator takes the source's
     const levelOwn = new Set(code.scripts);
     for (const n of input.taken.scripts) levelOwn.add(n);
@@ -593,6 +607,12 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     const levelGlobals = new Set<number>(levelWanted.filter((r) => r.kind === "global").map(key));
     const levelScripts = closure(levelWanted.map(key), levelGlobals);
     let levelLayer = installs.filter(([k]) => levelScripts.has(k));
+    // (round DROPROWS) a row of the levels' that the level layer still doesn't install - named in the report, never
+    // silently left out
+    const levelMissing = levelWanted
+        .filter((r) => (r.kind === "script" ? !levelScripts.has(key(r)) : !values.has(key(r))))
+        .map((r) => `${r.kind} ${r.name}`)
+        .sort();
     // (round T3TUT4) the steps of THUG2's followed frames (the host entries THUG2's engine runs) whose THUG2 state the
     // source's step can't set - stepResets: installed as a script of the layer's setting it first
     const frameSteps = new Set<number>();
@@ -655,6 +675,11 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
         levelGlobalsGlobal: levelGlobalsGlobal(id),
         levelScripts: levelLayer.map(([k]) => names.get(k) ?? String(k)).sort(),
         levelGlobals: levelValues.map(([k]) => names.get(k) ?? String(k)).sort(),
+        levelMissing,
+        levelOwn: levelOwnRows
+            .filter((r) => plainKeys.has(key(r)))
+            .map((r) => `${r.kind} ${r.name}`)
+            .sort(),
         globals: careerValues.map(([k]) => names.get(k) ?? String(k)).sort(),
         leftOut: [...tr.leftOut].sort((a, b) => b[1] - a[1]),
         notBrought,
@@ -685,6 +710,8 @@ export function report(id: string, d: SourceDefinitions): string {
     return (
         `career ${id}: its source game's own definitions (career_definitions.ts) - scripts ${counts("script")}; globals ${counts("global")}; ` +
         `the source layer installs ${d.scripts.length} scripts, ${d.globals.length} globals; its levels' layer (every other mode) ${d.levelScripts.length} scripts, ${d.levelGlobals.length} globals${d.notBrought.length ? `; not brought: ${d.notBrought.join(" ")}` : ""}` +
+        `${d.levelOwn?.length ? `; its levels' own rows (not the career's): ${d.levelOwn.length} - ${d.levelOwn.join(" ")}` : ""}` +
+        `${d.levelMissing?.length ? `; its levels' layer doesn't install: ${d.levelMissing.join(" ")}` : ""}` +
         `${d.leftOut.length ? `; left out ${d.leftOut.map(([k, v]) => `${k} x${v}`).join(", ")}` : ""}` +
         `${d.specialItems?.items.length ? `; special items ${d.specialItems.items.join(" ")}` : ""}` +
         `${d.injectedOnly?.length ? `; reached only by its injected scripts: ${d.injectedOnly.join(", ")}` : ""}`

@@ -1,0 +1,26 @@
+[
+    {
+        "game": "thps4",
+        "command": "IsAlive",
+        "max": 1,
+        "why": "Sch_MG_Wires (sch free skate): `if NOT IsAlive name=TRG_MG_Wires01` sits inside `if IsCareerMode`, false in free skate in THPS4 as in the port - the branch never runs; the node is the minigame's, converted with the career (sch_career.qb), whose translation keeps the test."
+    },
+    {
+        "game": "thps4",
+        "command": "GoalManager_ProSpecificChallengesUnlocked",
+        "max": 2,
+        "why": "GoalManager_InitGoalTrigger in the levels' layer (free skate): run only from a goal's own init, and free skate adds no THPS4 goals (their AddGoal left out) - in THPS4's free skate as in the port. The career runs its own GoalManager_InitGoalTrigger, converted with the command as the career's goal tier test (thug2-thps4-level-converter thps4_points.ts TIER_COMMANDS: PortedCareer_GoalTierOpen tier=1)."
+    },
+    {
+        "game": "thps4",
+        "command": "GoalManager_HasGoalsToSelect",
+        "max": 1,
+        "why": "create_choose_goals_menu: THPS4's goal-attack goal picker, a net-game screen - the level layer is never placed in net games (career_moves.cpp place_level_layer) and the career runs none, so neither layer reaches it."
+    },
+    {
+        "game": "thug1",
+        "command": "GoalManager_GoalFlagSet",
+        "max": 16,
+        "why": "THUG2's GoalFlagSet reads a goal it hasn't through null (0x005597C0), so it can't be kept where the goal is absent. Every one is a goal's own script in free skate - HI_Goal_Trickspot3_GotTrick1-3 (from HI_Wedding_TrickFinish: the goal's intro / deactivate / trick checks), NY_Goal_BanksLine_ContinueGap and SJ_Goal_TS4_GotGap1 (inside `if GoalManager_GoalIsActive`, kept: false in free skate), VC_Goal_Gaps_HitSpine1-3 (inside `if GoalManager_GoalExists` / `GoalIsActive`), VC_Goal_Collect6_BusScript / BusGone (the goal's bus, created by VC_Goal_Collect6_Start) - free skate loads no THUG1 story goals, so THUG1's free skate never ran them either."
+    }
+]

@@ -15,6 +15,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { setDropScope } from "thug2-level-converter-core/level_port/drop_audit.ts";
 import * as levelPause from "thug2-level-converter-core/level_port/level_pause.ts";
 import * as portedLevels from "thug2-level-converter-core/level_port/ported_levels.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
@@ -1540,6 +1541,8 @@ export function addSourceDefinitions(
         // (and its HUD profile's scripts, run in THUG2's names' place - ported_career_hud.ts)
         for (const s of careerHud.get(career)?.scripts.keys() ?? []) takenScripts.add(qb.checksum(s));
         const injected = compileNs === undefined ? undefined : careerInjected(career, compileNs).bodies;
+        // (round DROPROWS: its translations' drops and left-out tests counted under the career - left_out_tests_gate.ts)
+        setDropScope(`${career.id}/overlay`);
         const defs = careerDefinitions.buildSourceDefinitions({
             id: career.id,
             ...(injected === undefined ? {} : { injected }),
@@ -1567,6 +1570,7 @@ export function addSourceDefinitions(
                 ? {}
                 : { specialItems: tricks.specialItems.port, madeItems: tricks.specialItems.ns }),
         });
+        setDropScope("");
         careerSourceDefs.set(career, defs);
         report.push(careerDefinitions.report(career.id, defs));
     }

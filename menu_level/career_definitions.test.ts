@@ -14,6 +14,7 @@ import {
     injectedOnly,
     layerGlobal,
     levelLoadRenames,
+    levelOwnRowsOf,
     physicsStructure,
     renameNames,
     type SourceDefinitionsInput,
@@ -22,7 +23,7 @@ import {
     stepResetNs,
     stepResets,
 } from "./career_definitions.ts";
-import { emptyDefinitions, HostList, thug2Resolved } from "./career_resolution.ts";
+import { emptyDefinitions, HostList, type Row, thug2Resolved } from "./career_resolution.ts";
 
 test("the career's source layer names", () => {
     assert.equal(layerGlobal("thps4"), "thps4_source_layer");
@@ -229,4 +230,29 @@ test("(round FSPAUSE2) a global an injected career script names is the career's 
     } finally {
         fs.rmSync(staging, { recursive: true, force: true });
     }
+});
+
+test("(round DROPROWS) the level layer's own rows: every row its levels reach the career's rows don't bring - plain rows too", () => {
+    const row = (kind: "script" | "global", name: string): Row => ({
+        name,
+        kind,
+        file: "x.qb",
+        alike: false,
+        callers: [],
+        host: null,
+    });
+    // (THPS3's free skate reaches Ped_Idle01 and chosen_leave_server, its career neither: before, only frame steps the
+    // career didn't bring were the level layer's own, and these two were never translated)
+    const level = [
+        row("script", "Ped_Idle01"),
+        row("script", "chosen_leave_server"),
+        row("global", "nightvision_hud"),
+        row("script", "GameFlow_PlayRun"),
+        row("script", "Goal_Shared"),
+    ];
+    const career = [row("script", "goal_shared"), row("global", "GameFlow_PlayRun")];
+    assert.deepEqual(
+        levelOwnRowsOf(level, career).map((r) => `${r.kind} ${r.name}`),
+        ["script Ped_Idle01", "script chosen_leave_server", "global nightvision_hud", "script GameFlow_PlayRun"],
+    );
 });
