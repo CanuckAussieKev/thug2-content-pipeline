@@ -31,7 +31,7 @@ test("THPS3's lists are its menu scripts' items in their order", () => {
             "ported_pause_reset_level_goals ported_pause_sound_options ported_pause_cheats ported_pause_your_options " +
             "ported_pause_end_run ported_pause_end_competition] end_run_pause=[ported_pause_retry " +
             "ported_pause_view_goal_movies ported_pause_change_level ported_pause_edit_stats ported_pause_edit_tricks " +
-            "ported_pause_cheats ported_pause_your_options ported_pause_leave_game] tricks_mid_run=1 pause_skater=0",
+            "ported_pause_cheats ported_pause_your_options ported_pause_leave_game] end_run_focus_flag=JUST_UNLOCKED_LEVEL tricks_mid_run=1 pause_skater=0",
     );
     // (round CAREERSHOP4, D-93; round CASSETTE2, its note) THPS3's Quit leaves for its main menu (chosen_leave_server) -
     // its front end, the shop - as THPS4's goes to its skate shop: the career's quit to its front end
@@ -73,7 +73,7 @@ test("create_pause_menu hands a ported career with a list to the builder", () =>
         out,
         /add_music_track_text pos=\(575\.0, 320\.0\) \n {4}if GameModeEquals is_ported_career \{\n {8}ported_career_pause_menu\n/,
     );
-    assert.match(out, /roundbar_menu_finish show_deck=show_deck\n {12}return/);
+    assert.match(out, /roundbar_menu_finish show_deck=show_deck data=<focus_data>\n {12}return/);
     assert.ok(out.indexOf("script ported_career_pause_menu {") < out.indexOf("__register_checksums__"));
     assert.equal(addCareerPauseMenu("script x {\n}\n", false), "script x {\n}\n");
 });
@@ -111,7 +111,7 @@ test("a career's entry carries its game's lists; a competition level says so", (
     const text = careersGlobal([career]);
     assert.match(
         text,
-        /\]\s* pause=\[ported_pause_continue .*\] end_run_pause=\[ported_pause_retry .*\] tricks_mid_run=1 pause_skater=0 movies="thps3" skin="thps3"\}/,
+        /\]\s* pause=\[ported_pause_continue .*\] end_run_pause=\[ported_pause_retry .*\] end_run_focus_flag=JUST_UNLOCKED_LEVEL tricks_mid_run=1 pause_skater=0 movies="thps3" skin="thps3"\}/,
     );
     assert.match(text, / competition=1\}/);
     assert.match(text, /^ported_career_level_competition = 0$/m);
@@ -193,4 +193,23 @@ test("(round FSPAUSE) THPS4's and THUG1's free-skate lists name only the pause m
         files: new Map(),
     } as never);
     for (const name of screens) assert.ok(hosts.get(name) !== undefined, `${name} is a host`);
+});
+
+test("(round T3CEND3) the initials keyboard takes THPS3's characters: 0-9, A-Z, a-z (alphanumeric_charset)", () => {
+    const line = /create_onscreen_keyboard \{[^\n]*keyboard_done_script=ported_level_new_record_done[^\n]*\}/.exec(
+        pauseScripts(),
+    )?.[0];
+    assert.ok(line);
+    const allowed = /allowed_characters=\[([^\]]*)\]/.exec(line)?.[1];
+    assert.ok(allowed !== undefined);
+    const chars = [...allowed.matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+    assert.equal(chars.length, 62);
+    assert.deepEqual(new Set(chars), new Set([..."0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"]));
+    assert.match(line, / min_length=1 max_length=3 /);
+});
+
+test("(round T3CEND3) the STATISTICS / LEVEL RECORDS screens take no X for a second, as THPS3's debounce X Time=1.0", () => {
+    const screen = /^script ported_level_records_screen \{[\s\S]*?\n\}/m.exec(pauseScripts())?.[0];
+    assert.ok(screen);
+    assert.match(screen, /create_snazzy_dialog_box \{[^\n]* delay_input delay_input_time=1000 /);
 });

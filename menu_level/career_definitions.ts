@@ -43,6 +43,7 @@ import {
     addFreeSkateCode,
     addLevelsCode,
     type CareerCode,
+    careerFlowHosts,
     careerPrefix,
     type Definitions,
     type EngineScript,
@@ -185,6 +186,8 @@ export interface SourceDefinitionsInput {
     // career's physics profile holds (career_physics.ts PhysicsProfile.keys: the engine reads those through it)
     engineGlobals?: readonly EngineScript[];
     physicsKeys?: Iterable<number>;
+    // (round T3CEND) the career's flow (Career.flow: career, classic, story) - careerFlowHosts
+    flow?: string;
 }
 
 // (round T1SHOPAI) The source game's level load scripts as the career's levels are loaded: each of the source's level
@@ -324,13 +327,23 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
         ),
     );
     const lookup = hosts.forSource(source, thug2);
-    const rows = thug2Resolved(code, source, thug2, lookup, engine);
+    // (round T3CEND) the career's own rows resolve THUG2's game flow frames too, its classic host's run start kept
+    // THUG2's (career_resolution.ts careerFlowHosts)
+    const careerLookup = careerFlowHosts(lookup, thug2, input.flow);
+    const rows = thug2Resolved(code, source, thug2, careerLookup, engine, true);
     const reachedByInjected =
         input.injected === undefined || input.injected.size === 0
             ? []
             : injectedOnly(
                   rows,
-                  thug2Resolved(stagedCareerCode({ ...input, injected: new Map() }), source, thug2, lookup, engine),
+                  thug2Resolved(
+                      stagedCareerCode({ ...input, injected: new Map() }),
+                      source,
+                      thug2,
+                      careerLookup,
+                      engine,
+                      true,
+                  ),
               );
     const wanted = rows.filter((r) => !r.alike && r.host === null);
     const key = (r: Row): number => qb.checksum(r.name);
@@ -346,10 +359,12 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     const unwanted = (r: Row): boolean => !r.alike && r.host === null;
     const levelPlain = thug2Resolved(levelCode, source, thug2, lookup, engineScripts).filter(unwanted);
     const plainKeys = new Set(levelPlain.map(key));
-    const frameRows = thug2Resolved(levelCode, source, thug2, lookup, engineScripts, true)
+    // (round T3CEND: the frame steps the career brings too stay the level layer's - levelFrame; frameRows its own alone)
+    const levelFrame = thug2Resolved(levelCode, source, thug2, lookup, engineScripts, true)
         .filter(unwanted)
-        .filter((r) => !plainKeys.has(key(r)) && !(r.kind === "script" ? bringScripts : bringGlobals).has(key(r)));
-    const levelWanted = [...levelPlain, ...frameRows];
+        .filter((r) => !plainKeys.has(key(r)));
+    const frameRows = levelFrame.filter((r) => !(r.kind === "script" ? bringScripts : bringGlobals).has(key(r)));
+    const levelWanted = [...levelPlain, ...levelFrame];
     const levelOnlyGlobals = new Set(frameRows.filter((r) => r.kind === "global").map(key));
 
     const { files, sources } = readSources(input.scripts, weights, input.game);
@@ -587,18 +602,25 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
                 if (t.t === 0x16 && thug2.scripts.has(t.name()!)) frameSteps.add(t.name()!);
     const sourceNames = (n: number): boolean => source.globals.has(n) || source.names.has(n);
     let stepNs = "";
-    levelLayer = levelLayer.map(([k, to]) => {
+    // (round T3CEND: the career's source layer installs the same step scripts - its frame steps are the source's too)
+    const stepped = new Map<number, number>();
+    const withResets = ([k, to]: [number, number]): [number, number] => {
+        const made = stepped.get(k);
+        if (made !== undefined) return [k, made];
         const resets = frameSteps.has(k) ? stepResets(thug2.bodies.get(k) ?? [], sourceNames) : [];
         if (!resets.length) return [k, to];
         const script = `${id}_level_${names.get(k) ?? String(k)}`;
         names.set(qb.checksum(script), script);
         stepNs += stepResetNs(script, qb.nameText(to, names), resets, names);
+        stepped.set(k, qb.checksum(script));
         return [k, qb.checksum(script)];
-    });
+    };
+    levelLayer = levelLayer.map(withResets);
+    const careerLayer = careerInstalls.map(withResets);
     const levelValues = [...values].filter(([k]) => levelGlobals.has(k));
     const layer = layerGlobal(id);
     const globals = globalsGlobal(id);
-    const layerNs = `${layer} = ${valueNs(new Struct(careerInstalls.map(([k, to]) => [new Name(k), new Name(to)])), names, 0)}\n`;
+    const layerNs = `${layer} = ${valueNs(new Struct(careerLayer.map(([k, to]) => [new Name(k), new Name(to)])), names, 0)}\n`;
     // (round T3TUT4: the level layer's own globals aren't the career's)
     const careerValues = [...values].filter(([k]) => !levelOnlyGlobals.has(k));
     const decompiled = new Map<string, Map<number, string>>();

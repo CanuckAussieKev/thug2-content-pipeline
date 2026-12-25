@@ -414,8 +414,11 @@ test("a level with its own run runs it in place of classic's intro and end-of-ru
     const own = levels.slice(levels.indexOf("script ported_career_own_end_run {"));
     assert.match(
         own,
-        /^script ported_career_own_end_run \{\n {4}change classic_mode_in_end_run_sequence=1\n {4}if ScreenElementExists id=current_menu_anchor \{\n {8}exit_pause_menu dont_restore_start_key_binding\n {4}\}\n[^}]*<end_run>\n {4}\}\n {4}PortedCareer_RecordRun\n {4}PauseGame\n[\s\S]*?\n {4}classic_mode_do_high_scores\n\}/,
+        // (round T3CEND: then the run ends through the game flow - EndRun; THPS3's GameFlow_End runs the end-of-run
+        // script, the records, statistics, stats, save and the end-of-run list)
+        /^script ported_career_own_end_run \{\n {4}if ScreenElementExists id=current_menu_anchor \{\n {8}exit_pause_menu dont_restore_start_key_binding\n {4}\}\n[^}]*\n {4}EndRun\n\}/,
     );
+    assert.ok(!own.slice(0, own.indexOf("\n}\n")).includes("classic_mode_do_high_scores"));
     assert.ok(!own.slice(0, own.indexOf("\n}\n")).includes("classic_mode_view_goals"));
     // (round T3INTRO3: the start-of-run script when THPS3's ShouldRunIntroScript says - once per level-changing load -,
     // not a global the load and every run's end set)

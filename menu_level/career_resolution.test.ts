@@ -10,7 +10,9 @@ import { Tok } from "thug2-level-converter-core/level_port/script_port.ts";
 import {
     addLevelsCode,
     type CareerCode,
+    CLASSIC_RUN_START,
     careerEntries,
+    careerFlowHosts,
     casLayer,
     changedGlobals,
     checkEnums,
@@ -566,4 +568,28 @@ test("(round T3TUT4) thug2Frames: a followed host only THUG2 defines is followed
             .map((r) => r.name);
     assert.deepEqual(steps(false), ["GameFlow_Startup"]);
     assert.deepEqual(steps(true), ["GameFlow_PlayRun", "GameFlow_Startup"]);
+});
+
+test("(round T3CEND) careerFlowHosts: a classic career keeps THUG2's step that starts the classic run, the others the source's", () => {
+    const source = emptyDefinitions();
+    const thug2 = emptyDefinitions();
+    for (const name of ["GameFlow_StartRun", "GameFlow_End"]) {
+        source.scripts.set(checksum(name), `${name}3`);
+        source.names.set(checksum(name), name);
+        source.files.set(checksum(name), "gameflow.qb");
+        thug2.scripts.set(checksum(name), `${name}2`);
+    }
+    thug2.scripts.set(checksum("StandardGameFlowBody"), "body");
+    thug2.names.set(checksum("StandardGameFlowBody"), "StandardGameFlowBody");
+    thug2.bodies.set(checksum("StandardGameFlowBody"), [n("GameFlow_StartRun"), n("GameFlow_End")]);
+    thug2.bodies.set(checksum("GameFlow_StartRun"), [n(CLASSIC_RUN_START)]);
+    const hosts = new HostList([{ name: "StandardGameFlowBody", follow: "thug2", reason: "r", engine: "e" }]);
+    const roots = [{ name: "StandardGameFlowBody", key: checksum("StandardGameFlowBody"), sites: ["x.cpp"] }];
+    const code: CareerCode = { bodies: new Map(), scripts: new Set(), globals: new Set(), names: new Map() };
+    const brought = (flow: string | undefined): string[] =>
+        thug2Resolved(code, source, thug2, careerFlowHosts(hosts, thug2, flow), roots, true)
+            .filter((r) => r.host === null)
+            .map((r) => r.name);
+    assert.deepEqual(brought("classic"), ["GameFlow_End"]);
+    assert.deepEqual(brought("career"), ["GameFlow_End", "GameFlow_StartRun"]);
 });
