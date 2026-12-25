@@ -39,6 +39,7 @@ import {
     gapMenuChanged,
     goalUtilitiesChanged,
     levelEntryText,
+    levelLoadHandsOverFlow,
     mainMenuQuitReturn,
     PAUSE_EXIT_MUSIC_SCRIPT,
     perSkaterNs,
@@ -50,6 +51,7 @@ import {
     streamPacksBeside,
     unlockText,
     withFrontEndMenus,
+    withLevelFlowKept,
     withStoryGoalManager,
 } from "./ported_careers.ts";
 
@@ -1713,4 +1715,37 @@ test("streamPacksBeside: the staging folder's stream packs (a folder with pcm.wa
     } finally {
         fs.rmSync(staging, { recursive: true, force: true });
     }
+});
+
+// (round TWINTH6) a source whose level load names no GameFlow keeps the change-level flow: the hand-over kept out
+test("the level load's game-flow hand-over: the source's own rule (TWINTH6)", () => {
+    const name = (n: string): number[] => {
+        const b = Buffer.alloc(4);
+        b.writeUInt32LE(qb.checksum(n));
+        return [0x16, ...b];
+    };
+    const file = (script: string, ...body: number[][]): Uint8Array =>
+        Uint8Array.from([0x01, 0x23, ...name(script), 0x01, ...body.flatMap((l) => [...l, 0x01]), 0x24, 0x01, 0x00]);
+    const none = Uint8Array.from([0x00]);
+    // load_level decides (THUG1's names GameFlow, THPS4's not)
+    assert.equal(
+        levelLoadHandsOverFlow(file("load_level", [...name("GameFlow"), ...name("StandardGameFlow")]), null, "thug1"),
+        true,
+    );
+    assert.equal(levelLoadHandsOverFlow(file("load_level", name("UnPauseGame")), null, "thps4"), false);
+    // no load_level (THPS3): the gameflow.qb scripts that call LoadRequestedLevel
+    const flow = file("ChangeLevelGameFlow", name("LoadRequestedLevel"), name("ReinsertSkaters"));
+    assert.equal(levelLoadHandsOverFlow(none, flow, "thps3"), false);
+    assert.equal(levelLoadHandsOverFlow(none, file("x", name("GameFlow")), "thps3"), null);
+    assert.equal(levelLoadHandsOverFlow(none, null, "thps3"), null);
+    const levels =
+        "script load_level {\n    if gotparam viewer_mode {\n        gameflow StandardGameFlowToggleView \n    } else {\n" +
+        "        gameflow StandardGameFlow \n    }\n}\n";
+    assert.equal(withLevelFlowKept(levels, []), levels);
+    const kept = withLevelFlowKept(levels, ["thps3", "thps4"]);
+    assert.match(
+        kept,
+        / {8}if ! PortedCareer_Active career=thps3 \{\n {12}if ! PortedCareer_Active career=thps4 \{\n {16}gameflow StandardGameFlow\n {12}\}\n {8}\}\n/,
+    );
+    assert.match(kept, /gameflow StandardGameFlowToggleView\n/);
 });
