@@ -217,6 +217,7 @@
     {"name": "load_premade_cat", "sites": ["game/goals/goal_tricks.cpp"]},
     {"name": "load_pro_skater", "sites": ["editor/level_editor_play.cpp", "game/skate/career_profile.cpp"]},
     {"name": "LoadCollision", "sites": ["editor/level_editor_props.cpp"]},
+    {"name": "LoadParticleTexture", "sites": ["editor/level_editor_library.cpp"]},
     {"name": "LoadPendingPlayers", "sites": ["game/online/gamenet_flow.cpp"]},
     {"name": "LoadPermSounds", "sites": ["game/skate/skate_module_state.cpp"]},
     {"name": "LoadScene", "sites": ["editor/level_editor_props.cpp"]},

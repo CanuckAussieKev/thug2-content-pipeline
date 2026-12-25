@@ -310,7 +310,7 @@
     {"name": "targetScoreArray", "sites": ["game/online/gamenet_session_handlers.cpp", "game/skate/skate_net.cpp"]},
     {"name": "Terrain_Actions", "sites": ["engine/sound/surface_kind.cpp"]},
     {"name": "TERRAIN_DEFAULT", "sites": ["engine/sound/surface_kind.cpp"]},
-    {"name": "Terrain_Types", "sites": ["editor/level_editor_chains.cpp", "engine/sound/surface_kind.cpp"]},
+    {"name": "Terrain_Types", "sites": ["editor/level_editor_chains.cpp", "editor/level_editor_surfaces.cpp", "engine/sound/surface_kind.cpp"]},
     {"name": "tod_manager_inactive", "sites": ["engine/gfx/tod_manager.cpp"]},
     {"name": "todmanager_temp_tod_changed", "sites": ["engine/gfx/tod_manager.cpp", "engine/objects/cutscene_load.cpp"]},
     {"name": "top_players_array", "sites": ["game/online/stats_man.cpp"]},
