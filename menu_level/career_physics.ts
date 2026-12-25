@@ -173,6 +173,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "mph_in_steps",
     "axis_angle_from_stored_cosine",
     "acid_drop_ease_scale_first",
+    "new_objects_update_same_frame",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -326,6 +327,19 @@ export const WAIT_FRAMES_SIXTIETHS = "wait_frames_in_sixtieths";
 // (round T1DIFFS1) Engine differences the engine already had (for THPS3 / THPS4, stated in their converters), each with
 // the source games now known from their code to have worked so too - where. withEngineFacts adds them.
 export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+    // (round TWINTH9)
+    new_objects_update_same_frame: {
+        THPS3:
+            "each object its own task (0x00472A00, made at 0x00475D23 / 0x0047666E); a task added while the list runs " +
+            "(0x004107E0: stamped one pass back, the list marked changed) runs in that pass, the walk 0x004106F0 starting " +
+            "again from the front (0x004107A0)",
+        THPS4:
+            "each object its own task (0x004AE290 - its script update 0x00412B90 at 0x004AE2F1 -, made at 0x004AD0FD); a " +
+            "task added while the list runs (0x00405DF0: stamped one pass back, the list marked changed) runs in that " +
+            "pass, the walk 0x00405C40 starting again from the front (0x00405DAA): a level's objects, made by its load in " +
+            "the front end's spawned scripts (0x00503960, priority -2000), update in the load's frame - THUG2's walk " +
+            "(-900, 0x0045F4A0) ran before them",
+    },
     // THPS4's converter states wait_whole_ms but not this, which round PHYS6 keyed on wait_whole_ms
     wait_frame_sync: {
         THPS4:

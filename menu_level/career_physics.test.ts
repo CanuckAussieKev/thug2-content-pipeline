@@ -314,3 +314,12 @@ test("careerPhysics: the source's own skater_physics members are the profile's; 
     // (THUG2's ranges by stats the game has at THUG2's indexes: none fixed)
     assert.deepEqual(p.fixed, []);
 });
+
+// (round TWINTH9) THPS3's and THPS4's objects each had a task of their own, run in the pass that added it: an object made
+// after the frame's object walk (a level's, by its load) updated in that frame - their careers only (THUG1 walked its
+// objects as THUG2 does: the THUG1 twin is identical from the level's start)
+test("withEngineFacts: new_objects_update_same_frame for THPS3 and THPS4 only", () => {
+    assert.ok(withEngineFacts("thps3").includes("new_objects_update_same_frame"));
+    assert.ok(withEngineFacts("thps4").includes("new_objects_update_same_frame"));
+    assert.ok(!withEngineFacts("thug1").includes("new_objects_update_same_frame"));
+});
