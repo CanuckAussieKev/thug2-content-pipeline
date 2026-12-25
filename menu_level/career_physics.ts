@@ -170,6 +170,9 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "friction_rate_first",
     "acos_in_double",
     "random_range_divides",
+    "mph_in_steps",
+    "axis_angle_from_stored_cosine",
+    "acid_drop_ease_scale_first",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -607,6 +610,21 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
         THUG1:
             "a script's float RandomRange 0x0040ACA0 divides the span x the pick by the double 32760.0 " +
             "(0x0040AE30, 0x0062E1A8) - THUG2's 0x0046FBD0 multiplies by the float 1/32760",
+    },
+    mph_in_steps: {
+        THUG1:
+            "a script's miles an hour become inches a second x 5280 x 12 / 3600 in doubles (0x0043AFF0, 0x0043CEF0, " +
+            "0x00457580; back / 12 / 5280 x 60 x 60 at 0x0045FC40) - THUG2's x the floats 63360 and 1/3600",
+    },
+    axis_angle_from_stored_cosine: {
+        THUG1:
+            "the rotation about any axis 0x004048C0 normalizes the axis summed x, y, z (0x00403820) and stores the " +
+            "C runtime's cosine as a float before 1 - cos - THUG2's 0x00404C60 sums z, y, x and takes FCOS unrounded",
+    },
+    acid_drop_ease_scale_first: {
+        THUG1:
+            "the acid drop's turn eases ((-2 x t) x t) x (t - 1.5) (0x0055F86C) - THUG2's 0x00504A60 " +
+            "((t - 1.5) x t) x t x -2",
     },
     wait_anim_time_divides: {
         THUG1:
