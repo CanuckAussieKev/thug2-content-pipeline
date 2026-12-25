@@ -676,7 +676,10 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
         levelScripts: levelLayer.map(([k]) => names.get(k) ?? String(k)).sort(),
         levelGlobals: levelValues.map(([k]) => names.get(k) ?? String(k)).sort(),
         levelMissing,
-        levelOwn: levelOwnRows.filter((r) => plainKeys.has(key(r))).map((r) => `${r.kind} ${r.name}`).sort(),
+        levelOwn: levelOwnRows
+            .filter((r) => plainKeys.has(key(r)))
+            .map((r) => `${r.kind} ${r.name}`)
+            .sort(),
         globals: careerValues.map(([k]) => names.get(k) ?? String(k)).sort(),
         leftOut: [...tr.leftOut].sort((a, b) => b[1] - a[1]),
         notBrought,
