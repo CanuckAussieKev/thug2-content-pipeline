@@ -194,3 +194,22 @@ test("(round FSPAUSE) THPS4's and THUG1's free-skate lists name only the pause m
     } as never);
     for (const name of screens) assert.ok(hosts.get(name) !== undefined, `${name} is a host`);
 });
+
+test("(round T3CEND3) the initials keyboard takes THPS3's characters: 0-9, A-Z, a-z (alphanumeric_charset)", () => {
+    const line = /create_onscreen_keyboard \{[^\n]*keyboard_done_script=ported_level_new_record_done[^\n]*\}/.exec(
+        pauseScripts(),
+    )?.[0];
+    assert.ok(line);
+    const allowed = /allowed_characters=\[([^\]]*)\]/.exec(line)?.[1];
+    assert.ok(allowed !== undefined);
+    const chars = [...allowed.matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+    assert.equal(chars.length, 62);
+    assert.deepEqual(new Set(chars), new Set([..."0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"]));
+    assert.match(line, / min_length=1 max_length=3 /);
+});
+
+test("(round T3CEND3) the STATISTICS / LEVEL RECORDS screens take no X for a second, as THPS3's debounce X Time=1.0", () => {
+    const screen = /^script ported_level_records_screen \{[\s\S]*?\n\}/m.exec(pauseScripts())?.[0];
+    assert.ok(screen);
+    assert.match(screen, /create_snazzy_dialog_box \{[^\n]* delay_input delay_input_time=1000 /);
+});

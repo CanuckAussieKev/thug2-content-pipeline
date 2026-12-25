@@ -361,6 +361,21 @@ const FLOW_SCREEN = "ported_level_records_screen";
 const STATISTICS_ANCHOR = "ported_statistics_anchor";
 const RECORDS_ANCHOR = "ported_records_anchor";
 const IN_CAREER_COMPETITION = "(ported_career_level_competition = 1)";
+// The characters THPS3's initials entry takes (round T3CEND3), as THUG2's keyboard's own option allowed_characters
+// (keyboard.qb keyboard_button_pressed: a key - chosen or typed - not in the array is refused with the buzzer).
+// create_initials_keyboard is a keyboardcontrol with alphanumeric_charset, THPS3 keyboard.qb's {allow_numbers
+// allow_uppercase allow_lowercase allow_foreign}; THPS3.exe's keyboard control reads its allow_* flags (0x004CA540 -
+// allow_foreign isn't one of them), makes keys of 0-9, A-Z and a-z for those three (0x004CA880) and takes typed
+// characters by the same flags (0x004CA100): no space, no punctuation, no foreign letters.
+export const INITIALS_CHARACTERS: readonly string[] = [
+    ..."0123456789",
+    ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    ..."abcdefghijklmnopqrstuvwxyz",
+];
+// (round T3CEND3) THPS3's stats_screen_task and records_screen_task begin with `debounce X Time=1.0`: the X that closed
+// the screen before (the initials keyboard's Enter / Done, the goals list's) doesn't also pass this one. Here the
+// dialog's own option, delay_input (dialogbox.qb dialog_box_delay_input: menu input blocked for that many ms).
+const SCREEN_DEBOUNCE_MS = 1000;
 function flowEndScripts(): string {
     return String.raw`${FLOW_HELD} = 0
 script ${LEVEL_PAUSE_GAME_FLOW} {
@@ -391,7 +406,7 @@ script ${FLOW_SCREEN} {
         DestroyScreenElement id=<anchor>
     }
     CreateScreenElement type=ContainerElement parent=root_window id=<anchor> pos=(0.0, 0.0) not_focusable
-    create_snazzy_dialog_box {title=<title> text="" no_bg buttons=[{font=small text="CONTINUE" pad_choose_script=${FLOW_SCREEN}_done pad_choose_params={anchor=<anchor>}}]}
+    create_snazzy_dialog_box {title=<title> text="" no_bg delay_input delay_input_time=${SCREEN_DEBOUNCE_MS} buttons=[{font=small text="CONTINUE" pad_choose_script=${FLOW_SCREEN}_done pad_choose_params={anchor=<anchor>}}]}
     ${LEVEL_PAUSE_GAME_FLOW}
     UnPauseGame
 }
@@ -406,7 +421,7 @@ script ported_level_new_record_screen {
     PauseGame
     change ${FLOW_HELD}=1
     PortedCareer_GetInitials
-    create_onscreen_keyboard {text=<string> no_back disable_special_character_tabs keyboard_done_script=ported_level_new_record_done keyboard_title="NEW RECORD - ENTER INITIALS" min_length=1 max_length=3}
+    create_onscreen_keyboard {text=<string> no_back disable_special_character_tabs keyboard_done_script=ported_level_new_record_done keyboard_title="NEW RECORD - ENTER INITIALS" min_length=1 max_length=3 allowed_characters=[${INITIALS_CHARACTERS.map((c) => `"${c}"`).join(" ")}]}
     ${LEVEL_PAUSE_GAME_FLOW}
     UnPauseGame
 }
