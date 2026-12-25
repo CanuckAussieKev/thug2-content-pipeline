@@ -174,6 +174,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "axis_angle_from_stored_cosine",
     "acid_drop_ease_scale_first",
     "new_objects_update_same_frame",
+    "collision_two_updates_late",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -339,6 +340,16 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
             "pass, the walk 0x00405C40 starting again from the front (0x00405DAA): a level's objects, made by its load in " +
             "the front end's spawned scripts (0x00503960, priority -2000), update in the load's frame - THUG2's walk " +
             "(-900, 0x0045F4A0) ran before them",
+    },
+    // (round TWINTH12)
+    collision_two_updates_late: {
+        THPS4:
+            "a moving object writes its model frame's local transform from its old position (object +0x50; the frame " +
+            "+0x60C -> +0x50, local +0x70..) and the frame's world transform (+0xF0.., what its collision reads) is made " +
+            "from it only by the render's scene sync (0x005037D0 -> 0x00474A20 at 0x005039F7 -> 0x004729E0, " +
+            "0x00472EBB-0x00472F51): the skater's checks in frame k meet a car where it was at the start of frame k - 2 " +
+            "(the twin's sch run: K 1738's wall-ahead hit on TRG_Car_Random_South05) - THUG2 places it after each update " +
+            "(0x0041C980)",
     },
     // THPS4's converter states wait_whole_ms but not this, which round PHYS6 keyed on wait_whole_ms
     wait_frame_sync: {

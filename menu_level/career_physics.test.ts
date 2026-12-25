@@ -323,3 +323,11 @@ test("withEngineFacts: new_objects_update_same_frame for THPS3 and THPS4 only", 
     assert.ok(withEngineFacts("thps4").includes("new_objects_update_same_frame"));
     assert.ok(!withEngineFacts("thug1").includes("new_objects_update_same_frame"));
 });
+
+// (round TWINTH12) THPS4's moving collision follows its model's frame, whose world transform the render makes from the
+// local the object wrote from its old position: two updates late - THPS4's career only so far (THPS3's not read yet)
+test("withEngineFacts: collision_two_updates_late for THPS4 only", () => {
+    assert.ok(withEngineFacts("thps4").includes("collision_two_updates_late"));
+    assert.ok(!withEngineFacts("thps3").includes("collision_two_updates_late"));
+    assert.ok(!withEngineFacts("thug1").includes("collision_two_updates_late"));
+});
