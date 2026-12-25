@@ -91,6 +91,7 @@ import * as frontendArt from "./frontend_art.ts"; // (the new front end's text-f
 import * as frontendLevels from "./frontend_levels.ts"; // (the game's new front end: frontend\levels.json)
 import * as homeFrontEnd from "./home_front_end.ts"; // (round FEHOME: THUG2's front end in THPS4's skate shop)
 import { contentsChangedKeyboard, partyModKeyboard, partyModScripts, qwertyKeyboard } from "./keyboard_qwerty.ts"; // (the on-screen keyboard's QWERTY layout)
+import * as leftOutTestsGate from "./left_out_tests_gate.ts"; // (round DROPROWS: negated tests of something left out)
 import * as levelMap from "./level_map.ts"; // (maps of the levels with no place, in place of the globe)
 import * as levelSelect from "./level_select.ts"; // (the level select's sections, stars and signs)
 import { countOf, replaceFirst } from "./level_select.ts";
@@ -1638,6 +1639,13 @@ async function main(): Promise<number> {
         for (const w of waits) print(`ERROR - endless wait: ${endlessWaits.waitText(w)}`);
         print(`endless waits: ${waits.length}`);
         if (waits.length > 0) return 1;
+        // (round DROPROWS) And the negated tests of something left out (left_out_tests_gate.ts): the converters' and this
+        // run's own translations', each listed with its reason - the run fails on a new one or a stale entry.
+        const leftOutTests = leftOutTestsGate.collect(game);
+        const testProblems = leftOutTestsGate.gate(leftOutTests, leftOutTestsGate.readAllow());
+        for (const p of testProblems) print(`ERROR - negated left-out test: ${p}`);
+        print(`negated left-out tests: ${leftOutTests.length}, ${testProblems.length} problem(s)`);
+        if (testProblems.length > 0) return 1;
         // (round SPLATGUARD) And every `<game>_<name>` particle picture the overlay's scripts name against the converted
         // levels it was made with (particle_pictures.ts): a convert older than the pipeline lacks them - the run fails,
         // reconvert that game.
