@@ -144,6 +144,7 @@ export interface SourceDefinitions {
     levelScripts: string[];
     levelGlobals: string[];
     levelMissing?: string[]; // (round DROPROWS) rows its levels reach the level layer doesn't install (`<kind> <name>`)
+    levelOwn?: string[]; // (round DROPROWS) its levels' plain rows the career's rows don't bring (`<kind> <name>`)
     globals: string[]; // THUG2's names (and the source's own data) the globals install
     leftOut: [string, number][]; // the translation's
     notBrought: string[]; // names to bring the translator couldn't (a source script it has no way to take)
@@ -675,6 +676,7 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
         levelScripts: levelLayer.map(([k]) => names.get(k) ?? String(k)).sort(),
         levelGlobals: levelValues.map(([k]) => names.get(k) ?? String(k)).sort(),
         levelMissing,
+        levelOwn: levelOwnRows.filter((r) => plainKeys.has(key(r))).map((r) => `${r.kind} ${r.name}`).sort(),
         globals: careerValues.map(([k]) => names.get(k) ?? String(k)).sort(),
         leftOut: [...tr.leftOut].sort((a, b) => b[1] - a[1]),
         notBrought,
@@ -705,6 +707,7 @@ export function report(id: string, d: SourceDefinitions): string {
     return (
         `career ${id}: its source game's own definitions (career_definitions.ts) - scripts ${counts("script")}; globals ${counts("global")}; ` +
         `the source layer installs ${d.scripts.length} scripts, ${d.globals.length} globals; its levels' layer (every other mode) ${d.levelScripts.length} scripts, ${d.levelGlobals.length} globals${d.notBrought.length ? `; not brought: ${d.notBrought.join(" ")}` : ""}` +
+        `${d.levelOwn?.length ? `; its levels' own rows (not the career's): ${d.levelOwn.length} - ${d.levelOwn.join(" ")}` : ""}` +
         `${d.levelMissing?.length ? `; its levels' layer doesn't install: ${d.levelMissing.join(" ")}` : ""}` +
         `${d.leftOut.length ? `; left out ${d.leftOut.map(([k, v]) => `${k} x${v}`).join(", ")}` : ""}` +
         `${d.specialItems?.items.length ? `; special items ${d.specialItems.items.join(" ")}` : ""}` +
