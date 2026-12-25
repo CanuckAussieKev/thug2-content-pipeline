@@ -385,3 +385,10 @@ test("withEngineFacts: side_collision_any_state for THPS3", () => {
     assert.ok(!withEngineFacts("thps4").includes("side_collision_any_state"));
     assert.ok(!withEngineFacts("thug1").includes("side_collision_any_state"));
 });
+
+// (round TWINTH15) THPS4's side push distance summed x, y, z
+test("withEngineFacts: side_push_distance_x_y_z for THPS4", () => {
+    assert.ok(withEngineFacts("thps4").includes("side_push_distance_x_y_z"));
+    assert.ok(!withEngineFacts("thps3").includes("side_push_distance_x_y_z"));
+    assert.ok(!withEngineFacts("thug1").includes("side_push_distance_x_y_z"));
+});

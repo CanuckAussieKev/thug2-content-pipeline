@@ -183,6 +183,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "turn_last_step_through_rate",
     "turn_angle_dot_x_y_z",
     "side_collision_any_state",
+    "side_push_distance_x_y_z",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -416,6 +417,13 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
             "ride, no extra air reach, no wall ride tried or push out of the wall in the air - the ground's way " +
             "whatever the state, as the ground step runs on after the skater goes into the air - THUG2's 0x0050A2C0 " +
             "has those tests",
+    },
+    // (round TWINTH15)
+    side_push_distance_x_y_z: {
+        THPS4:
+            "the side collision 0x004BF240's push out of a wall in the air measures the hit's distance from the " +
+            "feeler's start with its squared length 0x00403940 (x, y, z - at 0x004BF4BB); THUG2's 0x0050A2C0 sums " +
+            "the squares z, y, x (0x0050A504-0x0050A51E); the rest of THPS4's side collision is THUG2's",
     },
     // THPS4's converter states wait_whole_ms but not this, which round PHYS6 keyed on wait_whole_ms
     wait_frame_sync: {
