@@ -19,12 +19,24 @@ import { contentKey, type Memo, newProblems } from "./overlay_build.ts";
 import * as overlayNames from "./overlay_names.ts";
 import * as particlePictures from "./particle_pictures.ts";
 import * as proximCycles from "./proxim_cycles.ts";
+import { levelOfPath, printReconvert } from "./stale_levels.ts";
 
 export interface Checked {
     game: string; // the game folder
     live: string; // the overlay in use (it may not be there)
     out: string; // the overlay made
     levelsOf: ReadonlyMap<string, readonly string[]>; // each ported game's level folders (particle_pictures.ts)
+    gameOf: ReadonlyMap<string, string>; // each converted level's folder (and sky) -> its game (stale_levels.ts)
+}
+
+// (round STALEMSG) The converted levels a check's problems are in, with the game to reconvert for each.
+function reconvert(c: Checked, texts: Iterable<string>): void {
+    const levels: string[] = [];
+    for (const t of texts) {
+        const level = levelOfPath(t);
+        if (level !== undefined) levels.push(level);
+    }
+    printReconvert(levels, c.gameOf, c.game);
 }
 
 // --- each check's findings as texts -----------------------------------------------------------------------------------
@@ -100,19 +112,28 @@ export function checkFull(c: Checked, memo: Memo): boolean {
     const names = nameProblems(c.out, memo);
     for (const problem of names) print(`ERROR - overlay names: ${problem}`);
     print(`overlay names: ${names.length} problem(s)`);
-    if (names.length > 0) return false;
+    if (names.length > 0) {
+        reconvert(c, names);
+        return false;
+    }
     // (round T3TUT4) And the waits the port made endless (endless_waits.ts): a loop whose every way out was decided
     // false - the run fails.
     const waits = waitProblems(c.out, memo);
     for (const w of waits) print(`ERROR - endless wait: ${endlessWaits.waitText(w)}`);
     print(`endless waits: ${waits.length}`);
-    if (waits.length > 0) return false;
+    if (waits.length > 0) {
+        reconvert(
+            c,
+            waits.map((w) => w.file),
+        );
+        return false;
+    }
     // (round SPLATGUARD) And every `<game>_<name>` particle picture the overlay's scripts name against the converted
     // levels it was made with (particle_pictures.ts): a convert older than the pipeline lacks them - the run fails,
     // reconvert that game.
     const pictures = missingPictures(c.out, c.levelsOf, memo);
     if (pictures.length > 0) {
-        print(`ERROR - ${particlePictures.missingPicturesText(pictures)}`);
+        print(`ERROR - ${particlePictures.missingPicturesText(pictures, c.game)}`);
         return false;
     }
     print("particle pictures: every one the overlay's scripts name is there");
@@ -121,7 +142,12 @@ export function checkFull(c: Checked, memo: Memo): boolean {
     // loads; the run fails.
     const cycles = levelCycles(c.game, { overlay: c.live, folder: c.out }, memo);
     for (const line of proximCycles.reportLines(cycles).filter((l) => !l.endsWith("no cycle"))) print(line);
-    return !cycles.some((l) => l.cycles.length);
+    const cycled = cycles.filter((l) => l.cycles.length);
+    reconvert(
+        c,
+        cycled.map((l) => l.level),
+    );
+    return cycled.length === 0;
 }
 
 /**
@@ -133,6 +159,7 @@ export function checkAdd(c: Checked, memo: Memo, liveThere: boolean): boolean {
     const report = (check: string, made: readonly string[], inUse: readonly string[], text: (p: string) => string) => {
         const { added, kept } = newProblems(made, inUse);
         for (const p of added) print(`ERROR - ${check}: ${text(p)}`);
+        reconvert(c, added);
         for (const p of kept) print(`${check} (the overlay in use has it already - not this run's): ${text(p)}`);
         print(`${check}: ${added.length} problem(s) this run brings in, ${kept.length} the overlay in use has already`);
         if (added.length) ok = false;
@@ -164,7 +191,7 @@ export function checkAdd(c: Checked, memo: Memo, liveThere: boolean): boolean {
         liveThere ? pictureTexts(missingPictures(c.live, liveLevels, memo)) : [],
         (p) => p.split("\n").join(" "),
     );
-    if (added.size) print(`ERROR - ${particlePictures.missingPicturesText(picturesOf(pictures, added))}`);
+    if (added.size) print(`ERROR - ${particlePictures.missingPicturesText(picturesOf(pictures, added), c.game)}`);
 
     report(
         "proximity cycles",

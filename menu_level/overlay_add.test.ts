@@ -12,7 +12,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { installFiles } from "thug2-level-converter-core/level_port/ported_levels.ts";
+import { installFiles, loadManifest } from "thug2-level-converter-core/level_port/ported_levels.ts";
 import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
 import { NEVER } from "thug2-level-converter-core/level_port/script_port.ts";
 import { recoverOverlay, stagingOf, swapOverlay } from "./make_menu_level.ts";
@@ -29,6 +29,7 @@ import {
 } from "./overlay_build.ts";
 import { checkAdd, checkFull } from "./overlay_checks.ts";
 import { diffTrees } from "./overlay_diff.ts";
+import { portedLevelGames } from "./stale_levels.ts";
 
 // --- compiled script bytes (the forms endless_waits.test.ts / overlay_names.test.ts use) --------------------------------
 
@@ -114,7 +115,13 @@ function build(
                 memo.blob(["picture", scene], () => Buffer.from(sha256(scene))),
             );
         }
-        const checked = { game, live, out, levelsOf: new Map<string, string[]>() };
+        const checked = {
+            game,
+            live,
+            out,
+            levelsOf: new Map<string, string[]>(),
+            gameOf: portedLevelGames(loadManifest(game)?.levels),
+        };
         if (options.checks !== false && !(options.add ? checkAdd(checked, memo, there) : checkFull(checked, memo)))
             return false;
         guard?.release();
@@ -146,6 +153,22 @@ const sameTree = (a: string, b: string): void => {
     const d = diffTrees(a, b);
     assert.deepEqual([d.onlyA, d.onlyB, d.differ], [[], [], []]);
 };
+
+// What `run` prints (core cli.ts print: the standard output).
+function printedBy(run: () => void): string {
+    const write = process.stdout.write;
+    let text = "";
+    process.stdout.write = ((chunk: string | Uint8Array): boolean => {
+        text += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8");
+        return true;
+    }) as typeof process.stdout.write;
+    try {
+        run();
+    } finally {
+        process.stdout.write = write;
+    }
+    return text;
+}
 
 // --- tests --------------------------------------------------------------------------------------------------------------
 
@@ -219,7 +242,15 @@ test("an unrelated level's problem the overlay in use has already doesn't stop t
         assert.ok(build(game, live, { checks: false }));
         stage(game, "thug2-decomp-new", { ed_a: { qb: qbFile(fine("ed_a_Startup")) } });
         const before = snapshot(live);
-        assert.equal(build(game, live), false); // (the full run: its checks as they are)
+        // (the full run: its checks as they are - round STALEMSG: it names the level and the game to reconvert)
+        const printed = printedBy(() => assert.equal(build(game, live), false));
+        assert.ok(
+            printed.includes(
+                `ERROR - stale convert: jnk - reconvert thps4 (node tools/pipeline/run.ts thps4_levels/thps4_levels.ts convert --thug2 "${game}"), then run make_menu_level again`,
+            ),
+            printed,
+        );
+        assert.ok(!printed.includes("ed_a -"), printed); // (the editor's own level: no game to reconvert)
         assert.deepEqual(snapshot(live), before);
         assert.ok(build(game, live, { add: true }));
         assert.ok(fs.existsSync(path.join(live, "levels", "ed_a", "ed_a.qb")));

@@ -116,6 +116,7 @@ import * as portedCareerHud from "./ported_career_hud.ts";
 import * as portedCareers from "./ported_careers.ts"; // (the ported careers: <staging>/careers/*.json)
 import * as scenicArt from "./scenic_art.ts"; // (pictures of the levels themselves, filtered, in place of the crops)
 import * as sourceNames from "./source_names.ts";
+import * as staleLevels from "./stale_levels.ts"; // (round STALEMSG: the game to reconvert for a level a check fails)
 import * as thugproNet from "./thugpro_net.ts"; // (THUGPRO's host flags and host scripts: TP-R17)
 
 const USAGE =
@@ -1720,6 +1721,7 @@ async function main(): Promise<number> {
             live,
             out,
             levelsOf: particlePictures.portedLevelFolders(ported?.levels),
+            gameOf: staleLevels.portedLevelGames(ported?.levels),
         };
         if (!(values.add ? overlayChecks.checkAdd(checked, memo, isDir(live)) : overlayChecks.checkFull(checked, memo)))
             return 1;
