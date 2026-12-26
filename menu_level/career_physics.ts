@@ -187,6 +187,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "path_lengths_x_y_z",
     "path_arc_radius_short_first",
     "node_angles_z_x_y",
+    "hover_spread_fixed",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -448,6 +449,12 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
             "the skater put at a node 0x0049BCC0 turns its matrix by the node's Angles about z, then x, then y " +
             "(0x0040F090, 0x0040EFE0, 0x0040F030, each times 0x0040F7A0) - as its moving objects 0x0048A7B0 - " +
             "THUG2's 0x0041A730 x, y, z",
+    },
+    // (round TWINTH18)
+    hover_spread_fixed: {
+        THPS4:
+            "Obj_Hover (0x004A776A) adds Rnd(201) - 100 to its period 1000 / Freq (0x004A77B3-0x004A77CC) - THUG2's " +
+            "0x004238D0 period - period / 10 + Rnd(period / 5)",
     },
     // THPS4's converter states wait_whole_ms but not this, which round PHYS6 keyed on wait_whole_ms
     wait_frame_sync: {

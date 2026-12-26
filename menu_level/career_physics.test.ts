@@ -403,6 +403,12 @@ test("withEngineFacts: path_lengths_x_y_z and path_arc_radius_short_first for TH
 });
 
 // (round TWINTH16) THPS3's skater at a node turned about z, x, y
+test("withEngineFacts: hover_spread_fixed for THPS4 (round TWINTH18)", () => {
+    assert.ok(withEngineFacts("thps4").includes("hover_spread_fixed"));
+    assert.ok(!withEngineFacts("thps3").includes("hover_spread_fixed"));
+    assert.ok(!withEngineFacts("thug1").includes("hover_spread_fixed"));
+});
+
 test("withEngineFacts: node_angles_z_x_y for THPS3", () => {
     assert.ok(withEngineFacts("thps3").includes("node_angles_z_x_y"));
     assert.ok(!withEngineFacts("thps4").includes("node_angles_z_x_y"));
