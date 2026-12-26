@@ -409,6 +409,18 @@ test("withEngineFacts: hover_spread_fixed for THPS4 (round TWINTH18)", () => {
     assert.ok(!withEngineFacts("thug1").includes("hover_spread_fixed"));
 });
 
+test("withEngineFacts: preselect_by_redraw for THPS4 (round TWINTH19)", () => {
+    assert.ok(withEngineFacts("thps4").includes("preselect_by_redraw"));
+    assert.ok(!withEngineFacts("thps3").includes("preselect_by_redraw"));
+    assert.ok(!withEngineFacts("thug1").includes("preselect_by_redraw"));
+});
+
+test("withEngineFacts: square_up_while_paused for THPS4 (round TWINTH19)", () => {
+    assert.ok(withEngineFacts("thps4").includes("square_up_while_paused"));
+    assert.ok(!withEngineFacts("thps3").includes("square_up_while_paused"));
+    assert.ok(!withEngineFacts("thug1").includes("square_up_while_paused"));
+});
+
 test("withEngineFacts: node_angles_z_x_y for THPS3", () => {
     assert.ok(withEngineFacts("thps3").includes("node_angles_z_x_y"));
     assert.ok(!withEngineFacts("thps4").includes("node_angles_z_x_y"));

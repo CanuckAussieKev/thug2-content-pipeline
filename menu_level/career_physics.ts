@@ -188,6 +188,8 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "path_arc_radius_short_first",
     "node_angles_z_x_y",
     "hover_spread_fixed",
+    "preselect_by_redraw",
+    "square_up_while_paused",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -455,6 +457,20 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
         THPS4:
             "Obj_Hover (0x004A776A) adds Rnd(201) - 100 to its period 1000 / Freq (0x004A77B3-0x004A77CC) - THUG2's " +
             "0x004238D0 period - period / 10 + Rnd(period / 5)",
+    },
+    // (round TWINTH19)
+    preselect_by_redraw: {
+        THPS4:
+            "PreselectRandomPedestrians (0x00517DA0) draws num parts by Rnd(the list's size), again while the part " +
+            "drawn isn't allowed_to_pick (0x00518089-0x005180B5); the pedestrian nodes' own parts out of the draw - " +
+            "THUG2's 0x005AB690 draws among the matching parts first (light / tan / dark), then the rest",
+    },
+    // (round TWINTH19)
+    square_up_while_paused: {
+        THPS4:
+            "the skater update 0x004C8ED0, paused (+0x3258, PausePhysics 0x004CF8E2), only updates the camera " +
+            "(0x004C948F-0x004C958D), then squares both physics matrices up about up at its end (0x00403370 at " +
+            "0x004C9EB6 / 0x004C9EC9) - THUG2's PausePhysics 0x00517A80 holds the finalize component that does it",
     },
     // THPS4's converter states wait_whole_ms but not this, which round PHYS6 keyed on wait_whole_ms
     wait_frame_sync: {
