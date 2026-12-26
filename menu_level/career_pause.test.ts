@@ -162,11 +162,11 @@ test("outside a career the pause menu is THUG2's: no level list, End Run or tool
         "ported_pause_level_end_run",
     ])
         assert.ok(!text.includes(gone), gone);
-    // (a source script's SwitchToMenu still shows the pause menu: the career's list, else THUG2's)
-    assert.match(
-        text,
-        new RegExp(`^script ${levelPause.LEVEL_SWITCH_TO_MENU} \\{[\\s\\S]*?\\n {4}create_pause_menu\\n\\}`, "m"),
-    );
+    // (a source script's SwitchToMenu shows the career's list in a career - round FSMENUS3: nothing elsewhere)
+    const switched = new RegExp(`^script ${levelPause.LEVEL_SWITCH_TO_MENU} \\{[\\s\\S]*?\\n\\}`, "m").exec(text)?.[0];
+    assert.ok(switched);
+    assert.match(switched, /^script \S+ \{\n {4}if ! GameModeEquals is_ported_career \{\n {8}return\n {4}\}\n/);
+    assert.match(switched, /\n {4}create_pause_menu\n\}$/);
 });
 
 test("(round FSPAUSE) the pause menu and its items' screens stay THUG2's", () => {

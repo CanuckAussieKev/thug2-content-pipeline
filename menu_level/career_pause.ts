@@ -310,7 +310,12 @@ const STATS_REMINDER_ITEM = String.raw`script ported_career_stats_reminder_item 
 // (gamemenu_helpers.qb handle_start_pressed: PauseGame, the goals paused - not in a network game), then the pause menu
 // - with `end_run` without CONTINUE (set_pause_menu_allow_continue off, as THUG2's classic end of run, until a pause is
 // opened again, whose handle_start_pressed takes the tag away): in a ported career the career's list (its end-of-run
-// list for `end_run`); (round FSMENUS, D-189) elsewhere THUG2's own pause menu, as THUG2 builds it.
+// list for `end_run`). (round FSMENUS3, D-189) Outside a career nothing - no pause, no menu: the menu flow there is
+// THUG2's, and THUG2's own flow opens no menu at these points (its single session's end of a run - GameFlow_End does
+// nothing, the skater skates on; before, THPS3's GameFlow_End's `SwitchToMenu menu=end_run_menu` opened THUG2's pause
+// menu without CONTINUE there - round FSMENUS). SwitchToMenu is the source engine's one command that opens a menu: its
+// every use outside a career (THPS3's GameFlow_End, goal_scripts.qb's StartRunScript / EndGameGoalsComplete) goes with
+// this one rule; what the flows do besides (once_on_exit, the records kept - LEVEL_UPDATE_RECORDS) runs as before.
 // (round T3CEND) THPS3's end of a run in its career (gameflow.qb GameFlow_End, the career's step - ported_careers.ts
 // LAYER_REWRITES THPS3), its screens and state as ours:
 //   LEVEL_SWITCH_TO_MENU `stats` - THPS3's `SwitchToMenu menu=stats_menu` (a stat point got this run:
@@ -453,25 +458,24 @@ script ported_level_save_choose {
 
 export function switchToMenuScripts(): string {
     return `script ${levelPause.LEVEL_SWITCH_TO_MENU} {
+    if ! GameModeEquals is_ported_career {
+        return
+    }
     if GotParam stats {
-        if GameModeEquals is_ported_career {
-            printf "ported level: a stat point got this run - the career's stats (stats_menu)"
-            PauseGame
-            change ${FLOW_HELD}=1
-            create_classic_stats_menu done_button_pad_choose_script=ported_level_stats_done
-        }
+        printf "ported level: a stat point got this run - the career's stats (stats_menu)"
+        PauseGame
+        change ${FLOW_HELD}=1
+        create_classic_stats_menu done_button_pad_choose_script=ported_level_stats_done
         return
     }
     if GotParam save {
-        if GameModeEquals is_ported_career {
-            printf "ported level: a goal got this run - SAVE GAME? (savegame_yesno_menu)"
-            if ! InNetGame {
-                PauseGame
-                GoalManager_PauseAllGoals
-            }
-            create_snazzy_dialog_box {title="SAVE GAME" text="" no_bg buttons=[{font=small text="YES" pad_choose_script=ported_level_save_choose pad_choose_params={yes}} {font=small text="NO" pad_choose_script=ported_level_save_choose}]}
-            return
+        printf "ported level: a goal got this run - SAVE GAME? (savegame_yesno_menu)"
+        if ! InNetGame {
+            PauseGame
+            GoalManager_PauseAllGoals
         }
+        create_snazzy_dialog_box {title="SAVE GAME" text="" no_bg buttons=[{font=small text="YES" pad_choose_script=ported_level_save_choose pad_choose_params={yes}} {font=small text="NO" pad_choose_script=ported_level_save_choose}]}
+        return
     }
     if ! InNetGame {
         PauseGame

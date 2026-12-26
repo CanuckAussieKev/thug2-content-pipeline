@@ -97,6 +97,7 @@ import * as frontendLevels from "./frontend_levels.ts"; // (the game's new front
 import * as homeFrontEnd from "./home_front_end.ts"; // (round FEHOME: THUG2's front end in THPS4's skate shop)
 import { contentsChangedKeyboard, partyModKeyboard, partyModScripts, qwertyKeyboard } from "./keyboard_qwerty.ts"; // (the on-screen keyboard's QWERTY layout)
 import * as leftOutTestsGate from "./left_out_tests_gate.ts"; // (round DROPROWS: negated tests of something left out)
+import * as levelHelpers from "./level_helpers.ts"; // (round FSMENUS3: every <id>_src_<name> a level calls defined)
 import * as levelMap from "./level_map.ts"; // (maps of the levels with no place, in place of the globe)
 import * as levelSelect from "./level_select.ts"; // (the level select's sections, stars and signs)
 import { countOf, replaceFirst } from "./level_select.ts";
@@ -1018,6 +1019,14 @@ async function main(): Promise<number> {
         for (const line of portedCareers.addSourceDefinitions(careers, game, decompile, scriptsAsNs, compileNs))
             print(line);
         for (const line of portedCareers.writeSourceDefinitions(careers, out)) print(line);
+        // (round FSMENUS3, D-189) the levels' calls of a pause-menu helper by the source's own name that no career of their
+        // game brings (a game converted without its career): defined as THUG2's (level_helpers.ts)
+        const helperForwarders = levelHelpers.levelHelperForwarders(
+            game,
+            ported?.levels ?? [],
+            careers.map((c) => ({ id: c.id, ...portedCareers.sourceDefinitionsOf(c) })),
+        );
+        for (const line of helperForwarders.lines) print(`level helpers: ${line}`);
         // (round T3COMP) THPS3's fonts for its messages (ported_career_hud.ts writeMessageFonts): wherever THPS3's levels
         // are - career or free skate - their messages load them; without them a message would have no font.
         {
@@ -1147,6 +1156,7 @@ async function main(): Promise<number> {
             text = ported ? portedLevels.addToLevels(text, ported) : text;
             text = sourceNames.addSourceNames(text, renamed); // (round SHOPNAME; before the home front end copies it)
             text = portedCareers.addToLevels(text, careers);
+            text = levelHelpers.withForwarders(text, helperForwarders.ns); // (round FSMENUS3)
             if (levelClipScripts) text = levelTrickClips.withScripts(text, levelClipScripts); // (round T3TUT3)
             if (home) text = homeFrontEnd.addHomeFrontEnd(text).text;
             return loadingArt ? loadingArtGames.applyLoadingScreens(text, loadingArt.art) : text;
