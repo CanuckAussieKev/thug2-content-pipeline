@@ -173,6 +173,20 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "mph_in_steps",
     "axis_angle_from_stored_cosine",
     "acid_drop_ease_scale_first",
+    "new_objects_update_same_frame",
+    "collision_two_updates_late",
+    "friction_along_direction",
+    "align_dot_sums_y_z_x",
+    "align_velocity_at_any_speed",
+    "wall_deflect_float_sine",
+    "normal_blend_frames_first",
+    "turn_last_step_through_rate",
+    "turn_angle_dot_x_y_z",
+    "side_collision_any_state",
+    "side_push_distance_x_y_z",
+    "path_lengths_x_y_z",
+    "path_arc_radius_short_first",
+    "node_angles_z_x_y",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -326,6 +340,115 @@ export const WAIT_FRAMES_SIXTIETHS = "wait_frames_in_sixtieths";
 // (round T1DIFFS1) Engine differences the engine already had (for THPS3 / THPS4, stated in their converters), each with
 // the source games now known from their code to have worked so too - where. withEngineFacts adds them.
 export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+    // (round TWINTH9)
+    new_objects_update_same_frame: {
+        THPS3:
+            "each object its own task (0x00472A00, made at 0x00475D23 / 0x0047666E); a task added while the list runs " +
+            "(0x004107E0: stamped one pass back, the list marked changed) runs in that pass, the walk 0x004106F0 starting " +
+            "again from the front (0x004107A0)",
+        THPS4:
+            "each object its own task (0x004AE290 - its script update 0x00412B90 at 0x004AE2F1 -, made at 0x004AD0FD); a " +
+            "task added while the list runs (0x00405DF0: stamped one pass back, the list marked changed) runs in that " +
+            "pass, the walk 0x00405C40 starting again from the front (0x00405DAA): a level's objects, made by its load in " +
+            "the front end's spawned scripts (0x00503960, priority -2000), update in the load's frame - THUG2's walk " +
+            "(-900, 0x0045F4A0) ran before them",
+    },
+    // (round TWINTH12)
+    collision_two_updates_late: {
+        THPS4:
+            "a moving object writes its model frame's local transform from its old position (object +0x50; the frame " +
+            "+0x60C -> +0x50, local +0x70..) and the frame's world transform (+0xF0.., what its collision reads) is made " +
+            "from it only by the render's scene sync (0x005037D0 -> 0x00474A20 at 0x005039F7 -> 0x004729E0, " +
+            "0x00472EBB-0x00472F51): the skater's checks in frame k meet a car where it was at the start of frame k - 2 " +
+            "(the twin's sch run: K 1738's wall-ahead hit on TRG_Car_Random_South05) - THUG2 places it after each update " +
+            "(0x0041C980)",
+    },
+    // (round TWINTH13)
+    friction_along_direction: {
+        THPS3:
+            "the friction 0x0049E150 (the speed cap's heavy air friction 0x0049E35B, the stance friction 0x0049E3BC) " +
+            "takes the velocity x (its squared length, summed x, y, z, / its length, summed z, x, y) x (friction x frame) " +
+            "x 60.0 off, never to rest; the rolling friction 0x0049E410 (from 0x0049E550, the frame x 60.0) the velocity " +
+            "made unit x rolling friction x that, to rest (0x0049E533) when a component of the change is larger or the " +
+            "speed is at or below 0.0001 (0x0049E43E, 0x0049E4C1-0x0049E506) - THUG2's 0x004FE1F0 / 0x004FE730 work it by " +
+            "set_length / (frame / length) and stop the skater when the change is longer",
+    },
+    // (round TWINTH13)
+    align_dot_sums_y_z_x: {
+        THPS4:
+            "the vector align onto a plane 0x004050D0 (the ground step's velocity 0x004BFE87, the ground check's " +
+            "0x004BC229 / 0x004BC239 and 17 more) works its flatten inline: the dot (n.y v.y + n.z v.z) + n.x v.x, " +
+            "stored (0x00405103-0x00405117), times the normal 0x00402AC0, taken off 0x00405910 - THUG2's 0x004060F0 " +
+            "calls its flatten 0x00406080 (x, z, y)",
+    },
+    // (round TWINTH13)
+    align_velocity_at_any_speed: {
+        THPS3: "the ground step calls its align 0x0040FA90 at 0x004A21AE with no speed test before (THUG2: above 0.001)",
+        THPS4: "the ground step calls its align 0x004050D0 at 0x004BFE87 with no speed test before (THUG2: above 0.001)",
+    },
+    // (round TWINTH13)
+    wall_deflect_float_sine: {
+        THPS3: "the wall deflection turns the velocity with its sine stored as a float (0x0049FD83-0x0049FDBD)",
+        THPS4: "the wall deflection 0x004BD120 turns the velocity with its sine stored as a float (0x004BD1F0-0x004BD21B)",
+    },
+    // (round TWINTH13)
+    normal_blend_frames_first: {
+        THPS3: "the drawn normal's blend steps by Normal_Lerp_Speed x (frame length x 60) (0x0049EBB1-0x0049EBC2)",
+        THPS4: "the drawn normal's blend steps by Normal_Lerp_Speed x (frame length x 60) (0x004BBB96-0x004BBBA4)",
+    },
+    // (round TWINTH14)
+    turn_last_step_through_rate: {
+        THPS3:
+            "a turn's last step - the angle left, smaller than the step - goes through the rate: (angle / frame) " +
+            "stored, x frame (the side feelers' turn along the wall 0x004A1E32-0x004A1E44, the slope turn " +
+            "0x0049DBA8-0x0049DBBA) - THUG2's 0x005059A3 / 0x00501C3B take the angle itself",
+        THPS4:
+            "a turn's last step - the angle left, smaller than the step - goes through the rate: (angle / frame) " +
+            "stored, x frame (the side feelers' turn along the wall 0x004BFDA5-0x004BFDB7, the slope turn " +
+            "0x004BA792-0x004BA7A4) - THUG2's 0x005059A3 / 0x00501C3B take the angle itself",
+    },
+    // (round TWINTH14)
+    turn_angle_dot_x_y_z: {
+        THPS4:
+            "the turn about an axis 0x00405730 sums the acos's dot product of its unit directions x, y, z " +
+            "(0x004058B7-0x004058C9) - THPS3's 0x0040FFB0 (0x004100E5-0x004100F7) and THUG2's x, z, y",
+    },
+    // (round TWINTH14)
+    side_collision_any_state: {
+        THPS3:
+            "the side collision 0x004A15E0 (from the lateral hits 0x004A1520) tests no state: no return in a wall " +
+            "ride, no extra air reach, no wall ride tried or push out of the wall in the air - the ground's way " +
+            "whatever the state, as the ground step runs on after the skater goes into the air - THUG2's 0x0050A2C0 " +
+            "has those tests",
+    },
+    // (round TWINTH15)
+    side_push_distance_x_y_z: {
+        THPS4:
+            "the side collision 0x004BF240's push out of a wall in the air measures the hit's distance from the " +
+            "feeler's start with its squared length 0x00403940 (x, y, z - at 0x004BF4BB); THUG2's 0x0050A2C0 sums " +
+            "the squares z, y, x (0x0050A504-0x0050A51E); the rest of THPS4's side collision is THUG2's",
+    },
+    // (round TWINTH16)
+    path_lengths_x_y_z: {
+        THPS4:
+            "the path follower (0x004AB2F0-0x004AC91D) measures the segment and the distance along it where its tick " +
+            "0x004ABF60 and corner 0x004ABD20 start a segment, and the arc's four lengths (0x004AB450), with its " +
+            "squared length 0x00403940 (x, y, z), and the distance left to the node in its corner test 0x004AB930 " +
+            "z, x, y (0x004AB9F7-0x004ABA05) - THUG2's 0x00469B00-0x0046AA9F sums them inline z, y, x or x, z, y",
+    },
+    // (round TWINTH16)
+    path_arc_radius_short_first: {
+        THPS4:
+            "the path follower's arc radius is (short of the node / the bisector) x the half chord (0x004AB450 at " +
+            "0x004AB718-0x004AB71C) - THUG2's 0x00469B80 (half chord / bisector) x short of",
+    },
+    // (round TWINTH16)
+    node_angles_z_x_y: {
+        THPS3:
+            "the skater put at a node 0x0049BCC0 turns its matrix by the node's Angles about z, then x, then y " +
+            "(0x0040F090, 0x0040EFE0, 0x0040F030, each times 0x0040F7A0) - as its moving objects 0x0048A7B0 - " +
+            "THUG2's 0x0041A730 x, y, z",
+    },
     // THPS4's converter states wait_whole_ms but not this, which round PHYS6 keyed on wait_whole_ms
     wait_frame_sync: {
         THPS4:

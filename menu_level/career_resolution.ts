@@ -76,6 +76,10 @@ export interface Row {
     // (round SRCDEFS2) a script the engine starts by name that only the source game defines: THUG2's engine would start
     // nothing (script_exists fails) - the career is to bring it as any differing one
     none?: boolean;
+    // (round TWINTH11) an event table only THUG2 defines that THUG2's builder (a followed host's body, or a script only
+    // THUG2 has that it runs) puts on the career's object - eventTable: THUG2's events and their handlers on a source
+    // game's ped. The source game has no such table: the career's is none (career_definitions.ts brings it empty)
+    noSource?: boolean;
     callers: string[];
     host: string | null; // the host entry's reason
 }
@@ -86,6 +90,40 @@ export interface HostLookup {
     // (round TWIN6) whether the host entry of `name` follows THUG2's definition: THUG2's runs, and the names its body
     // mentions are the career's code's (resolved by the rule) - an engine-run frame whose steps are the source game's
     follows?(name: string, file?: string): boolean;
+}
+
+// (round TWINTH11) Whether a global's value is an event table: an exception handler table (ResetEventHandlersFromTable's
+// - entries {event ex=<exception> scr=<handler>}) or an animation event table (a structure of clip names, each a list of
+// timed events {time=<s> event=<name>} - the animation blender's AnimEventTableName). By its shape, whatever its name.
+const EX = qb.checksum("ex");
+const SCR = qb.checksum("scr");
+const EVENT = qb.checksum("event");
+const TIMED = [qb.checksum("time"), qb.checksum("frame")];
+// (round TWINTH11) The commands that build an object: its components, its model.
+const BUILDS = new Set(["CreateComponentFromStructure", "Obj_InitModel", "Obj_InitModelFromProfile"].map(qb.checksum));
+// (round TWINTH11) A body's mentions but the levels it asks about (`LevelIs <load script>` names a level, runs nothing)
+// and the components it makes (`component=<name>` is the engine's component, not a script - car_add_components'
+// skitch).
+const LEVEL_IS = qb.checksum("LevelIs");
+const COMPONENT_KEY = qb.checksum("component");
+export function runMentions(body: readonly scriptPort.Tok[]): number[] {
+    const out: number[] = [];
+    body.forEach((t, k) => {
+        if (t.t !== 0x16 || body[k + 1]?.t === KEY) return;
+        if (body[k - 1]?.t === 0x16 && body[k - 1]!.name() === LEVEL_IS) return;
+        if (body[k - 1]?.t === KEY && body[k - 2]?.t === 0x16 && body[k - 2]!.name() === COMPONENT_KEY) return;
+        out.push(t.name()!);
+    });
+    return out;
+}
+export function isEventTable(v: QbValue | undefined): boolean {
+    const has = (x: QbValue | undefined, k: number): boolean => x instanceof Struct && x.get(k) !== undefined;
+    if (Array.isArray(v)) return v.length > 0 && v.every((e) => has(e, EX) && has(e, SCR));
+    if (!(v instanceof Struct) || v.entries.length === 0) return false;
+    return v.entries.every(
+        ([k, list]) =>
+            k !== null && Array.isArray(list) && list.every((e) => has(e, EVENT) && TIMED.some((t) => has(e, t))),
+    );
 }
 
 export function emptyDefinitions(): Definitions {
@@ -206,6 +244,42 @@ export function thug2Resolved(
     for (const body of source.bodies.values()) changedGlobals(body, changed);
     for (const scripts of code.bodies.values()) for (const body of scripts.values()) changedGlobals(body, changed);
     const todo: [number, string][] = []; // (a name, its caller)
+    // (round TWINTH11) THUG2's builder's own scripts (those only THUG2 has, run by a followed host's body - ped_init_model's
+    // set_ped_anim_handlers, ped_add_components' GetAnimEventTableName) walked for the event tables they put on the
+    // object: THUG2's builds the object (the host's reason), but the events its clips fire and the handlers that answer
+    // them are behaviour - the source game's where it defines them, none where it doesn't (THPS4's peds fire no
+    // footstep events: THUG2's PedAnimEventTable keys its clips by the names THPS4's have too, Ped_M_Walk1). Walked
+    // apart from the closure: nothing else such a script names becomes a row.
+    // The followed hosts that build an object - their bodies make its components or its model (BUILDS) - by caller.
+    const builders = new Map<string, Set<number>>(); // (the names each runs: runMentions)
+    for (const [n, body] of thug2.bodies)
+        if (hosts.follows?.(text(n), thug2.files.get(n)) === true && mentions(body).some((m) => BUILDS.has(m)))
+            builders.set(`thug2:${text(n)}`, new Set(runMentions(body)));
+    // One step: a name the builder's body runs - an event table itself, or a script only THUG2 has whose body names one
+    // (deeper, THUG2's scripts name whole menus and levels: what they run is not the object's building).
+    const probed = new Set<number>();
+    const ownedBy = (n: number): boolean =>
+        source.scripts.has(n) || source.globals.has(n) || code.scripts.has(n) || code.globals.has(n);
+    const eventTable = (n: number, from: string): void => {
+        if (rows.has(n) || ownedBy(n) || !thug2.globals.has(n) || !isEventTable(thug2.values.get(n))) return;
+        const name = text(n);
+        rows.set(n, {
+            name,
+            kind: "global",
+            file: thug2.files.get(n) ?? "",
+            alike: false,
+            noSource: true,
+            callers: [from],
+            host: hosts.get(name, thug2.files.get(n)) ?? null,
+        });
+    };
+    const probe = (n: number, caller: string): void => {
+        if (probed.has(n) || ownedBy(n)) return;
+        probed.add(n);
+        eventTable(n, caller);
+        if (thug2.scripts.has(n))
+            for (const m of runMentions(thug2.bodies.get(n) ?? [])) eventTable(m, `thug2:${text(n)}`);
+    };
     for (const [file, scripts] of code.bodies)
         for (const [owner, body] of scripts) for (const n of mentions(body)) todo.push([n, `${file}:${text(owner)}`]);
     const started = new Set<number>();
@@ -248,6 +322,7 @@ export function thug2Resolved(
                 for (const m of mentions(thug2.bodies.get(n) ?? [])) todo.push([m, from]);
                 continue;
             }
+            if (builders.get(caller)?.has(n) === true) probe(n, caller); // (round TWINTH11)
             // (a name only the source defines, which the career's code doesn't: the translator brings it with whatever
             // calls it - its own names are the career's too)
             if (
@@ -1264,7 +1339,7 @@ export function main(argv: string[] = process.argv.slice(2)): number {
             print(`== ${id} (career levels: ${levels.join(" ")})`);
             for (const r of rows.filter((x) => !x.alike))
                 print(
-                    `${r.host === null ? (r.none ? "none " : "THUG2") : "host "} ${r.kind} ${r.file} ${r.name} (${r.callers.length} callers: ${r.callers.slice(0, 2).join(", ")}${r.callers.length > 2 ? " ..." : ""})`,
+                    `${r.host === null ? (r.none || r.noSource ? "none " : "THUG2") : "host "} ${r.kind} ${r.file} ${r.name} (${r.callers.length} callers: ${r.callers.slice(0, 2).join(", ")}${r.callers.length > 2 ? " ..." : ""})`,
                 );
             for (const p of wrong) print(`value: ${p}`);
             const count = (k: string, alike: boolean, host: boolean): number =>

@@ -401,10 +401,20 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     // (round ENGINEPARTICLES, D-155: and in a string given as a texture - core particleTextureStrings)
     const valueStrings = particleTextureStrings(input.renames);
     const values = new Map<number, QbValue>();
+    // (round TWINTH11) an event table THUG2's object builder puts on the career's objects that the source game has none of
+    // (career_resolution.ts noSource - THUG2's PedAnimEventTable on THPS4's peds): the source's - none, an empty table of
+    // its kind, so the career's peds fire no event and run no handler their game hadn't
+    const noSource = new Map<number, QbValue>();
+    for (const r of [...wanted, ...levelOwnRows])
+        if (r.kind === "global" && r.noSource === true) {
+            const theirs = thug2.values.get(key(r));
+            noSource.set(key(r), Array.isArray(theirs) ? [] : new Struct());
+        }
     for (const g of [...bringGlobals, ...levelOnlyGlobals].sort((a, b) => a - b)) {
         const v = sourceGlobals.get(g);
         if (v !== undefined)
             values.set(g, physicsStructure(g, scriptPort.renamedValue(v, valueRenames, valueStrings), source, thug2));
+        else if (noSource.has(g)) values.set(g, noSource.get(g)!);
     }
     // (round SRCDEFS2) a special item the career's levels carry as the source game's own structure - the converter's copy
     // of a game-wide one its level names (THPS4 cnv's gun_details, specialitems.qb's) - is the source's: made of the

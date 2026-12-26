@@ -314,3 +314,97 @@ test("careerPhysics: the source's own skater_physics members are the profile's; 
     // (THUG2's ranges by stats the game has at THUG2's indexes: none fixed)
     assert.deepEqual(p.fixed, []);
 });
+
+// (round TWINTH9) THPS3's and THPS4's objects each had a task of their own, run in the pass that added it: an object made
+// after the frame's object walk (a level's, by its load) updated in that frame - their careers only (THUG1 walked its
+// objects as THUG2 does: the THUG1 twin is identical from the level's start)
+test("withEngineFacts: new_objects_update_same_frame for THPS3 and THPS4 only", () => {
+    assert.ok(withEngineFacts("thps3").includes("new_objects_update_same_frame"));
+    assert.ok(withEngineFacts("thps4").includes("new_objects_update_same_frame"));
+    assert.ok(!withEngineFacts("thug1").includes("new_objects_update_same_frame"));
+});
+
+// (round TWINTH12) THPS4's moving collision follows its model's frame, whose world transform the render makes from the
+// local the object wrote from its old position: two updates late - THPS4's career only so far (THPS3's not read yet)
+test("withEngineFacts: collision_two_updates_late for THPS4 only", () => {
+    assert.ok(withEngineFacts("thps4").includes("collision_two_updates_late"));
+    assert.ok(!withEngineFacts("thps3").includes("collision_two_updates_late"));
+    assert.ok(!withEngineFacts("thug1").includes("collision_two_updates_late"));
+});
+
+// (round TWINTH13) THPS3's friction and rolling friction slow the velocity along its direction, never to rest - THPS3's
+// career only (THPS4's are PartyMod's doubles, THUG1's rate first)
+test("withEngineFacts: friction_along_direction for THPS3 only", () => {
+    assert.ok(withEngineFacts("thps3").includes("friction_along_direction"));
+    assert.ok(!withEngineFacts("thps4").includes("friction_along_direction"));
+    assert.ok(!withEngineFacts("thug1").includes("friction_along_direction"));
+});
+
+// (round TWINTH13) THPS4's vector align sums its dot y, z, x - THPS4's career only (THPS3's 0x0040FA90 calls its flatten,
+// x, z, y as THUG2's)
+test("withEngineFacts: align_dot_sums_y_z_x for THPS4 only", () => {
+    assert.ok(withEngineFacts("thps4").includes("align_dot_sums_y_z_x"));
+    assert.ok(!withEngineFacts("thps3").includes("align_dot_sums_y_z_x"));
+    assert.ok(!withEngineFacts("thug1").includes("align_dot_sums_y_z_x"));
+});
+
+// (round TWINTH13) THPS3 / THPS4 align the ground step's velocity at any speed
+test("withEngineFacts: align_velocity_at_any_speed for THPS3 and THPS4", () => {
+    assert.ok(withEngineFacts("thps3").includes("align_velocity_at_any_speed"));
+    assert.ok(withEngineFacts("thps4").includes("align_velocity_at_any_speed"));
+    assert.ok(!withEngineFacts("thug1").includes("align_velocity_at_any_speed"));
+});
+
+// (round TWINTH13) THPS3 / THPS4 turn a wall's deflection with a float sine
+test("withEngineFacts: wall_deflect_float_sine for THPS3 and THPS4", () => {
+    assert.ok(withEngineFacts("thps3").includes("wall_deflect_float_sine"));
+    assert.ok(withEngineFacts("thps4").includes("wall_deflect_float_sine"));
+    assert.ok(!withEngineFacts("thug1").includes("wall_deflect_float_sine"));
+});
+
+// (round TWINTH13) THPS3 / THPS4 step the drawn normal's blend by speed x (frame x 60)
+test("withEngineFacts: normal_blend_frames_first for THPS3 and THPS4", () => {
+    assert.ok(withEngineFacts("thps3").includes("normal_blend_frames_first"));
+    assert.ok(withEngineFacts("thps4").includes("normal_blend_frames_first"));
+    assert.ok(!withEngineFacts("thug1").includes("normal_blend_frames_first"));
+});
+
+// (round TWINTH14) THPS3 / THPS4 take a turn's last step through the rate; THPS4 sums the turn angle's dot x, y, z
+test("withEngineFacts: turn_last_step_through_rate for THPS3 and THPS4, turn_angle_dot_x_y_z for THPS4", () => {
+    assert.ok(withEngineFacts("thps3").includes("turn_last_step_through_rate"));
+    assert.ok(withEngineFacts("thps4").includes("turn_last_step_through_rate"));
+    assert.ok(!withEngineFacts("thug1").includes("turn_last_step_through_rate"));
+    assert.ok(withEngineFacts("thps4").includes("turn_angle_dot_x_y_z"));
+    assert.ok(!withEngineFacts("thps3").includes("turn_angle_dot_x_y_z"));
+    assert.ok(!withEngineFacts("thug1").includes("turn_angle_dot_x_y_z"));
+});
+
+// (round TWINTH14) THPS3's side collision tests no state
+test("withEngineFacts: side_collision_any_state for THPS3", () => {
+    assert.ok(withEngineFacts("thps3").includes("side_collision_any_state"));
+    assert.ok(!withEngineFacts("thps4").includes("side_collision_any_state"));
+    assert.ok(!withEngineFacts("thug1").includes("side_collision_any_state"));
+});
+
+// (round TWINTH15) THPS4's side push distance summed x, y, z
+test("withEngineFacts: side_push_distance_x_y_z for THPS4", () => {
+    assert.ok(withEngineFacts("thps4").includes("side_push_distance_x_y_z"));
+    assert.ok(!withEngineFacts("thps3").includes("side_push_distance_x_y_z"));
+    assert.ok(!withEngineFacts("thug1").includes("side_push_distance_x_y_z"));
+});
+
+// (round TWINTH16) THPS4's path follower: lengths by its helper (x, y, z), the arc radius short of the node first
+test("withEngineFacts: path_lengths_x_y_z and path_arc_radius_short_first for THPS4", () => {
+    for (const name of ["path_lengths_x_y_z", "path_arc_radius_short_first"]) {
+        assert.ok(withEngineFacts("thps4").includes(name));
+        assert.ok(!withEngineFacts("thps3").includes(name));
+        assert.ok(!withEngineFacts("thug1").includes(name));
+    }
+});
+
+// (round TWINTH16) THPS3's skater at a node turned about z, x, y
+test("withEngineFacts: node_angles_z_x_y for THPS3", () => {
+    assert.ok(withEngineFacts("thps3").includes("node_angles_z_x_y"));
+    assert.ok(!withEngineFacts("thps4").includes("node_angles_z_x_y"));
+    assert.ok(!withEngineFacts("thug1").includes("node_angles_z_x_y"));
+});
