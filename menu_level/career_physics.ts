@@ -191,6 +191,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "preselect_by_redraw",
     "square_up_while_paused",
     "suspend_as_source",
+    "random_part_by_redraw",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -479,7 +480,16 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
         THPS4:
             "moving objects' and peds' updates suspended by the camera's distance: set-up 0x004A01D1-0x004A0358 (a " +
             "Pedestrian or a node with SuspendDistance; DefaultMovingObjectSuspendDistance x 12; 0: lod_dist1 x 12; " +
-            "NeverSuspend / NoLOD never), test 0x004A16E0 (x, z, y squared) - THUG2 suspends only in a net game",
+            "NeverSuspend / NoLOD never), test 0x004A16E0 (x, z, y squared) - THUG2 suspends only in a net game; " +
+            "(round TWINTH20) nothing suspended while the skater's camera animation plays (0x004F9280 +0x8D8), and " +
+            "a far object keeps its base update (0x004A1840(0): radii, exception step, sounds, model, shadow)",
+    },
+    // (round TWINTH20)
+    random_part_by_redraw: {
+        THPS4:
+            "a random ped's randomized part (0x0045E130, from 0x0045FDBA / 0x0045FE78): no random_set filter, " +
+            "Rnd(the list's size) drawn again until the part is allow_random and not already_selected - THUG2's " +
+            "0x00485E20 draws Rnd(the fresh allowed parts)",
     },
     // THPS4's converter states wait_whole_ms but not this, which round PHYS6 keyed on wait_whole_ms
     wait_frame_sync: {
@@ -521,6 +531,10 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
     },
     ground_snap_acos_unclamped: {
         THUG1: "kept to the ground 0x00568C80: acos 0x005F88D0 at 0x00569081 of the turn unclamped",
+        // (round TWINTH20) as the vanilla exe: PartyMod's clamp of that call is its bug (THUG1's precedent), not ported
+        THPS4:
+            "kept to the ground 0x004BBD40: the static CRT acos 0x00574AD0 at 0x004BC32B of the turn unclamped " +
+            "(past 1 the indefinite, _matherr 0x005697E7 returning 0)",
     },
     frame_end_feeler_plumb: {
         THUG1:

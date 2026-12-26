@@ -352,7 +352,11 @@ test("the skater model scripts: the model file's scripts that build from the par
         "process_cas_command",
     );
     assert.deepEqual(names(modelScripts(files)), want);
-    assert.deepEqual(names(skaterLayerScripts(files)), want);
+    // (round TWINTH20: the layer brings the file's preselect scripts too - pedPreselectScripts)
+    assert.deepEqual(
+        names(skaterLayerScripts(files)),
+        [...want, ...ids("preselect_random_parts", "PreSelectRandomPedMHeads")].sort((a, b) => a - b),
+    );
 });
 
 test("the engine particles' members: a script each running the engine's command, under THUG2's name (round T3PARTICLES)", () => {

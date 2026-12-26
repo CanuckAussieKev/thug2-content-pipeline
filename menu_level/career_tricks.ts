@@ -542,7 +542,7 @@ const MODEL_ROOTS = new Set(["master_editable_list", "master_scaling_list"].map(
 // (round SKINDARK) The source game's skater model scripts: every script of its model file that builds from the skater's
 // part lists - names one, or names another of the file's scripts that does - and the file's scripts those name (the
 // commands they hand process_cas_command: model_hide_geom). Not the file's ped scripts (preselect_random_parts and its
-// PreSelectRandomPed*: THUG2's people keep THUG2's). From the scripts' bodies - no script is named. In the layer, the
+// PreSelectRandomPed*: pedPreselectScripts). From the scripts' bodies - no script is named. In the layer, the
 // career's skater is built by its game's own steps: THUG2's create_model_from_appearance adds ModelPropagateHeadColor
 // (THUG2's skin colour: the head's colour put on the body), which colours a THPS4 body black - THPS4's heads carry no
 // colour, its skin tone is the body's texture.
@@ -565,6 +565,30 @@ export function modelScripts(files: readonly qb.QbFile[]): Set<number> {
             if (own.has(n) && !out.has(n)) {
                 out.add(n);
                 todo.push(n);
+            }
+    }
+    return out;
+}
+
+// (round TWINTH20) The source game's random people's preselect scripts: every script of its model file that runs the
+// engine's PreselectRandomPedestrians or calls one of the file's scripts that does (THPS4's preselect_random_parts and
+// its PreSelectRandomPed*). In the career's layer (skaterLayerScripts): load_level's `preselect_random_parts <...>`
+// runs the source game's - its parts and nums (THPS4: men's and women's heads, torsos and legs, 3 3 3 3 3 2; THUG2's
+// adds the accessories, 8 and 3) - so the level's people's parts are drawn as the source drew them (its people draw
+// from its own lists - thps4_peds.ts randomList - preselected by the engine's drawn_from). Before, THUG2's people kept
+// THUG2's preselect; THPS4's people are THPS4's now.
+const PRESELECT_COMMAND = qb.checksum("PreselectRandomPedestrians");
+export function pedPreselectScripts(files: readonly qb.QbFile[]): Set<number> {
+    const own = new Map<number, Set<number>>();
+    for (const f of files)
+        if (MODEL_FILES.test(path.basename(f.name))) for (const [k, v] of f.scripts) own.set(k, scriptNames(v));
+    const out = new Set<number>();
+    for (let grew = true; grew; ) {
+        grew = false;
+        for (const [k, names] of own)
+            if (!out.has(k) && [...names].some((n) => n === PRESELECT_COMMAND || out.has(n))) {
+                out.add(k);
+                grew = true;
             }
     }
     return out;
@@ -653,6 +677,7 @@ export function levelOwnScripts(files: readonly qb.QbFile[], levelScripts: Reado
 export function skaterLayerScripts(files: readonly qb.QbFile[]): Set<number> {
     const out = killScripts(files);
     for (const k of modelScripts(files)) out.add(k);
+    for (const k of pedPreselectScripts(files)) out.add(k); // (round TWINTH20)
     for (const f of files) {
         const name = path.basename(f.name);
         if (SKATER_LAYER_FILES.test(name) || SKATER_FILES_OFF_BOARD.test(name))
