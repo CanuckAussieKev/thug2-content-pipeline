@@ -24,99 +24,39 @@
         "why": "THUG2's GoalFlagSet reads a goal it hasn't through null (0x005597C0), so it can't be kept where the goal is absent. Every one is a goal's own script in free skate - HI_Goal_Trickspot3_GotTrick1-3 (from HI_Wedding_TrickFinish: the goal's intro / deactivate / trick checks), NY_Goal_BanksLine_ContinueGap and SJ_Goal_TS4_GotGap1 (inside `if GoalManager_GoalIsActive`, kept: false in free skate), VC_Goal_Gaps_HitSpine1-3 (inside `if GoalManager_GoalExists` / `GoalIsActive`), VC_Goal_Collect6_BusScript / BusGone (the goal's bus, created by VC_Goal_Collect6_Start) - free skate loads no THUG1 story goals, so THUG1's free skate never ran them either."
     },
     {
-        "game": "thaw",
-        "command": "iscreated",
-        "max": 28,
-        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
-    },
-    {
-        "game": "thaw",
-        "command": "tod_manager_is_night",
-        "max": 1,
-        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
-    },
-    {
-        "game": "thp8",
-        "command": "GMan_GoalExists",
-        "max": 15,
-        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
-    },
-    {
-        "game": "thp8",
-        "command": "GMan_GoalIsActive",
-        "max": 15,
-        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
-    },
-    {
         "game": "thp8",
         "command": "GMan_GoalIsLocked",
         "max": 3,
-        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
-    },
-    {
-        "game": "thp8",
-        "command": "GMan_HasActiveGoals",
-        "max": 33,
-        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
-    },
-    {
-        "game": "thp8",
-        "command": "GMan_HasWonGoal",
-        "max": 6,
-        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
+        "why": "m_unlock_citypark_initialize (net beavervalley, industrial, slums): the test is in the `else` of `if NOT GMan_GoalExists goal=m_unlock_citypark`, which the port answers as THP8's goal manager with no goal (thug2-thp8-level-converter thp8_levels DECIDED_TESTS: none is added - GMan_AddGoal / AddGoals / InitializeGoal not in THUG2): `if NOT GoalExists` is true, its printf runs and the `else` holding the test never does. THP8's answer for a goal that isn't there is not known (no readable THP8 build), so the command is not answered - it is never reached."
     },
     {
         "game": "thp8",
         "command": "IsCreated",
-        "max": 45,
-        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
+        "max": 3,
+        "why": "Z_Ghetto_Pipe_Box_Launch (net beavervalley, industrial, slums): `IsCreated (<boxes>[<box_index>])`, a name made at run time from the script's own list of havok boxes, can't be answered when converting. The script is emptied anyway (thp8_levels endlessLoop: its endless `while` has its only waits under this test - THUG2 hung loading on it), so nothing of it runs whatever the test would say."
     },
     {
         "game": "thp8",
         "command": "ScreenFX_FXInstanceExists",
         "max": 15,
-        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
-    },
-    {
-        "game": "thpg",
-        "command": "GMan_GetActivatedGoalId",
-        "max": 10,
-        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
-    },
-    {
-        "game": "thpg",
-        "command": "GMan_GoalIsActive",
-        "max": 13,
-        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
-    },
-    {
-        "game": "thpg",
-        "command": "GetNodeFlag",
-        "max": 4,
-        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
+        "why": "Z_Factory_Create_Launch_ScreenFX (2 each) and z_factory_chaplin_screen_effect (3 each) in net beavervalley, factory, industrial: `if NOT ScreenFX_FXInstanceExists ... ScreenFX_AddFXInstance ... else ScreenFX_UpdateFXInstanceParams` - both branches are THP8's screen-effect commands, which THUG2 hasn't (left out, as AddFXInstance is: no instance can ever exist in the port), so either answer runs nothing."
     },
     {
         "game": "thpg",
         "command": "IsCreated",
-        "max": 41,
-        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
+        "max": 1,
+        "why": "z_fdr_super_occlusion_hack (net wholeworld): `IsCreated <occluder_name>` over its own list hack_occluders = [z_fdr_occluder_huge_hack_01 .. 07], none of them a node of the converted level: THPG's IsCreated is false for each and its `create name=` runs - in the port that create would find no node, and Occlude_EnableQuad (THUG2 hasn't it) is left out: either answer, nothing runs."
     },
     {
         "game": "thpg",
         "command": "IsSoundEventPlaying",
         "max": 2,
-        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
+        "why": "Z_Slums_Train_start1 (net philly, wholeworld): the branch is only `SoundEvent event=sk9_Z_Slums_Train_Loop`, THPG's sound events, which THUG2 hasn't (SoundEvent left out everywhere, so no event ever plays in the port): either answer runs nothing."
     },
     {
         "game": "thpg",
         "command": "ve_can_do_teleport_zone",
         "max": 2,
-        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
-    },
-    {
-        "game": "thpg",
-        "command": "ve_is_recording",
-        "max": 2,
-        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
+        "why": "WP_Bridge_Secret_Enter / WP_Sewers_Exit (net wholeworld): `if NOT ve_can_do_teleport_zone return` guards THPG's change to another zone (PauseGame, do_autosave, change_level to Load_Z_Secret / Load_Z_WP_Bridge - all left out: the port's level is one world, it changes to no other). After the test the port has only a `wait 5 frames` and an empty `if`: either answer, nothing runs."
     }
 ]
