@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as levelPause from "thug2-level-converter-core/level_port/level_pause.ts";
+import * as qb from "thug2-level-converter-core/level_port/qb.ts";
+import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import {
     addCareerPauseMenu,
     addCompetitionEnd,
@@ -12,7 +14,7 @@ import {
     pauseScreens,
     pauseScripts,
 } from "./career_pause.ts";
-import { readHosts } from "./career_resolution.ts";
+import { emptyDefinitions, LEVEL_MENU_HOST, levelMenuHosts, pauseMenuScripts, readHosts } from "./career_resolution.ts";
 import { type Career, careersGlobal } from "./ported_careers.ts";
 
 // (round THPS3PAUSE) a ported career's pause menu is its source game's list
@@ -173,6 +175,40 @@ test("(round FSPAUSE) the pause menu and its items' screens stay THUG2's", () =>
         files: new Map(),
     } as never);
     for (const name of screens) assert.ok(hosts.get(name) !== undefined, `${name} is a host`);
+});
+
+// (round FSMENUS, D-189) The level layer keeps THUG2's pause menu and the screens it opens: create_pause_menu's closure
+// over the scripts THUG2's menu files define - not past a script of another file.
+test("THUG2's pause menu's scripts: its closure over THUG2's menu files; hosts of the level layer (round FSMENUS)", () => {
+    const thug2 = emptyDefinitions();
+    const define = (name: string, file: string, calls: string[]): void => {
+        const k = qb.checksum(name);
+        thug2.scripts.set(k, name);
+        thug2.files.set(k, file);
+        thug2.names.set(k, name);
+        thug2.bodies.set(
+            k,
+            calls.map((c, i) => scriptPort.nameTok(qb.checksum(c), i)),
+        );
+    };
+    define("create_pause_menu", "scripts\\game\\menu\\gamemenu_pause.qb", ["create_options_menu", "helper"]);
+    define("create_options_menu", "scripts\\game\\menu\\optionsmenu.qb", ["create_sound_options_menu"]);
+    define("create_sound_options_menu", "scripts\\engine\\menu\\sound.qb", []);
+    define("helper", "scripts\\game\\goals\\goal_utils.qb", ["deep"]);
+    define("deep", "scripts\\game\\menu\\deep.qb", []);
+    define("unrelated", "scripts\\game\\menu\\other.qb", []);
+    const menus = pauseMenuScripts(thug2);
+    assert.deepEqual([...menus].map((k) => thug2.names.get(k)).sort(), [
+        "create_options_menu",
+        "create_pause_menu",
+        "create_sound_options_menu",
+    ]);
+    const lookup = levelMenuHosts({ get: (n) => (n === "hosted" ? "a host" : undefined), follows: () => true }, menus);
+    assert.equal(lookup.get("create_options_menu"), LEVEL_MENU_HOST);
+    assert.equal(lookup.get("hosted"), "a host");
+    assert.equal(lookup.get("helper"), undefined);
+    assert.equal(lookup.follows?.("create_options_menu"), false);
+    assert.equal(lookup.follows?.("hosted"), true);
 });
 
 test("(round T3CEND3) the initials keyboard takes THPS3's characters: 0-9, A-Z, a-z (alphanumeric_charset)", () => {
