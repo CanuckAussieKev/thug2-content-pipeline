@@ -330,7 +330,10 @@ const STATS_REMINDER_ITEM = String.raw`script ported_career_stats_reminder_item 
 //     UpdateInitials, then Records_screen's "Level Records" until X. (round T3CEND2, D-185) In the career the new front
 //     end draws the two screens (Kind::Records - ported_statistics_anchor / ported_records_anchor up with a CONTINUE
 //     dialog; their words the career's records, PortedCareer_* in the engine, GetRecordText's texts) and the keyboard
-//     (create_onscreen_keyboard); not in a competition level. The source's screen outside a career;
+//     (create_onscreen_keyboard); not in a competition level. (round FSMENUS2, D-189: outside a career no screen - the
+//     end of a run shows THUG2's own, the pause menu without CONTINUE that follows; before, THPS3's statistics_screen
+//     and its records screens ran in a THPS3 level's single session. The rest of the source's flow - once_on_exit,
+//     the records kept - runs as before);
 //   LEVEL_PAUSE_GAME_FLOW / LEVEL_UNPAUSE_GAME_FLOW - THPS3's PauseGameFlow / UnpauseGameFlow (0x00421CC0 / 0x00421D30:
 //     the game flow script held until a screen lets it go): held while one of these screens is up (FLOW_HELD).
 export const LEVEL_UPDATE_RECORDS = "ported_level_update_records";
@@ -414,7 +417,6 @@ script ported_level_new_record_done {
 }
 script ${LEVEL_STATISTICS_SCREEN} {
     if ! GameModeEquals is_ported_career {
-        statistics_screen
         return
     }
     if ${IN_CAREER_COMPETITION} {

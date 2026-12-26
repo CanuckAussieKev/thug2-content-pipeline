@@ -33,6 +33,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import * as menuScreens from "thug2-level-converter-core/level_port/menu_screens.ts";
 import { particleTextureStrings } from "thug2-level-converter-core/level_port/particle_textures.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
@@ -53,6 +54,8 @@ import {
     type HostList,
     levelMenuHosts,
     mentions,
+    ownNameCalls,
+    pauseMenuScreens,
     pauseMenuScripts,
     type Row,
     readEngineGlobals,
@@ -80,7 +83,8 @@ import {
 
 export const layerGlobal = (id: string): string => `${id}_source_layer`;
 export const globalsGlobal = (id: string): string => `${id}_source_globals`;
-export const sourceName = (id: string, name: string): string => `${id}_src_${name}`;
+// (round FSMENUS2: core's ownHelperName - the converters call a helper of THUG2's pause menu by it)
+export const sourceName = (id: string, name: string): string => menuScreens.ownHelperName(id, name);
 // (round TWIN7) the part of the source layer the game's levels reach in every mode but a career's (the engine's
 // career_moves.h place_level_layer)
 export const levelLayerGlobal = (id: string): string => `${id}_level_layer`;
@@ -147,6 +151,12 @@ export interface SourceDefinitions {
     levelGlobals: string[];
     levelMissing?: string[]; // (round DROPROWS) rows its levels reach the level layer doesn't install (`<kind> <name>`)
     levelOwn?: string[]; // (round DROPROWS) its levels' plain rows the career's rows don't bring (`<kind> <name>`)
+    // (round FSMENUS2) the helpers of THUG2's pause menu its levels call by the source's own name (`<id>_src_<name>`,
+    // not installed); those a career host keeps THUG2's, whose level calls stay THUG2's; those the translation couldn't
+    // bring (their calls would run nothing)
+    levelHelpers?: string[];
+    unseparated?: string[];
+    helpersNotBrought?: string[];
     globals: string[]; // THUG2's names (and the source's own data) the globals install
     leftOut: [string, number][]; // the translation's
     notBrought: string[]; // names to bring the translator couldn't (a source script it has no way to take)
@@ -322,6 +332,9 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     const weights = sourceWeights(input.game);
     const source = readSource(input.scripts, weights, input.game);
     const code = stagedCareerCode(input);
+    // (round FSMENUS2) the scripts the career's levels call by the source's own name (a converter's call of a helper of
+    // THUG2's pause menu - career_resolution.ts ownNameCalls): followed as calls of the source's script
+    const ownCalled = ownNameCalls(code, id, source, thug2);
     // (round SRCDEFS2) the scripts the engine starts by name are roots too: the career brings the source's own
     const engine = engineRoots(input.engine ?? readEngineScripts(), hosts, code, careerPrefix(input.staging, id));
     // (round TWIN7) and the globals it reads by name (TWIN6CAM: walk_camera_parameters - THUG1's flush_slerp_factor 12,
@@ -368,9 +381,17 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     const levelCode = emptyCode();
     addFreeSkateCode(levelCode, input.levels ?? path.join(input.staging, "levels"), input.staging);
     const unwanted = (r: Row): boolean => !r.alike && r.host === null;
+    for (const n of ownNameCalls(levelCode, id, source, thug2)) ownCalled.add(n);
     // (round FSMENUS, D-189) THUG2's pause menu and the screens it opens stay THUG2's in the level layer
-    // (career_resolution.ts pauseMenuScripts): hosts of the layer's lookup, and the layer's closure stops at them
-    const levelMenus = pauseMenuScripts(thug2);
+    // (career_resolution.ts pauseMenuScripts): hosts of the layer's lookup, and the layer's closure stops at them.
+    // (round FSMENUS2) Only its SCREENS (pauseMenuScreens: what a player navigates). Its HELPERS a level's own code
+    // reaches (a panel, a fade, a speech box's close...) are the source's for the level's calls: brought under the
+    // source's own name `<id>_src_<name>`, the level layer's scripts' calls renamed to it (as the converters rename
+    // their levels' - core menu_screens.ts ownHelperRenames), and NOT installed over THUG2's name - THUG2's pause menu
+    // keeps calling THUG2's.
+    const allMenus = pauseMenuScripts(thug2);
+    const levelMenus = pauseMenuScreens(thug2, allMenus);
+    const menuHelpers = new Set([...allMenus].filter((n) => !levelMenus.has(n)));
     const levelLookup = levelMenuHosts(lookup, levelMenus);
     const levelPlain = thug2Resolved(levelCode, source, thug2, levelLookup, engineScripts).filter(unwanted);
     const plainKeys = new Set(levelPlain.map(key));
@@ -386,6 +407,22 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     // nightvision_hud, reached in free skate only, were silently left out of it.
     const levelOwnRows = levelOwnRowsOf(levelWanted, wanted);
     const levelOnlyGlobals = new Set(levelOwnRows.filter((r) => r.kind === "global").map(key));
+    // (round FSMENUS2) the helpers the levels' code reaches, and the scripts it calls by the source's own name: called
+    // by `<id>_src_<name>`, never installed by the level layer. A helper a host entry keeps THUG2's in the career can't
+    // be renamed in the scripts both layers share (the career's would call the source's): its level calls stay THUG2's,
+    // named in the report (`unseparated`).
+    const levelHelpers = new Set<number>(ownCalled);
+    for (const r of levelWanted) if (r.kind === "script" && menuHelpers.has(key(r))) levelHelpers.add(key(r));
+    const unseparated: string[] = [];
+    const helperRenames: Record<string, string> = {};
+    for (const h of [...levelHelpers].sort((a, b) => a - b)) {
+        const text = source.names.get(h) ?? thug2.names.get(h);
+        if (text === undefined) continue;
+        if (careerLookup.get(text, source.files.get(h)) !== undefined && !ownCalled.has(h)) {
+            unseparated.push(text);
+            levelHelpers.delete(h);
+        } else helperRenames[text] = sourceName(id, text);
+    }
 
     const { files, sources } = readSources(input.scripts, weights, input.game);
     const names = new Map<number, string>();
@@ -473,6 +510,8 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     // (round T3TUT4) the level layer's own scripts, translated with the career's
     const careerRoots = new Set(bringScripts);
     for (const r of levelOwnRows) if (r.kind === "script") bringScripts.add(key(r));
+    // (round FSMENUS2: and every script the levels call by the source's own name - alike or not, the name is called)
+    for (const h of levelHelpers) bringScripts.add(h);
     // the scripts: translated with THUG2 seen without them, so the translator takes the source's
     const levelOwn = new Set(code.scripts);
     for (const n of input.taken.scripts) levelOwn.add(n);
@@ -504,7 +543,8 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
                 ...(input.provided ?? []),
             ],
             ...(input.rewrites === undefined ? {} : { rewrites: input.rewrites }),
-            ...(input.renames == null ? {} : { renames: input.renames }),
+            // (round FSMENUS2: and the level helpers' calls by the source's own name - helperRenames)
+            renames: menuScreens.addedRenames(input.renames, helperRenames),
             auditPart: "career source layer",
             full: true,
             // (a skater state by its own name: the career's skater layer, or this layer, installs the source's)
@@ -557,6 +597,8 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     const bodies = bodiesOf(new Map([...installs].map(([k, to]) => [k, out.get(to)!])));
     // (round T3TUT4) each layer the closure of its roots over the translated scripts (the level layer's below): the
     // career's source layer what the career's rows reach
+    // (round FSMENUS2: a call by the source's own name - helperRenames - followed into that script)
+    const renamedBack = new Map(Object.entries(helperRenames).map(([a, b]) => [qb.checksum(b), qb.checksum(a)]));
     const closure = (roots: Iterable<number>, globalsOut?: Set<number>, stop?: ReadonlySet<number>): Set<number> => {
         const reached = new Set<number>();
         const todo = [...roots];
@@ -564,7 +606,8 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
             const k = todo.pop()!;
             if (!installed.has(k) || reached.has(k) || stop?.has(k)) continue;
             reached.add(k);
-            for (const m of mentions(bodies.get(k) ?? [])) {
+            for (const called of mentions(bodies.get(k) ?? [])) {
+                const m = renamedBack.get(called) ?? called;
                 if (installed.has(m)) todo.push(m);
                 else if (globalsOut !== undefined && values.has(m)) globalsOut.add(m);
             }
@@ -621,8 +664,10 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     };
     // (round TWIN7) the level layer closed over the layer's own scripts, with the globals those read
     const levelGlobals = new Set<number>(levelWanted.filter((r) => r.kind === "global").map(key));
-    const levelScripts = closure(levelWanted.map(key), levelGlobals, levelMenus);
-    let levelLayer = installs.filter(([k]) => levelScripts.has(k));
+    const levelScripts = closure([...levelWanted.map(key), ...levelHelpers], levelGlobals, levelMenus);
+    // (round FSMENUS2: not the helpers - defined under the source's own name, THUG2's stays under THUG2's)
+    let levelLayer = installs.filter(([k]) => levelScripts.has(k) && !levelHelpers.has(k));
+    const helpersNotBrought = [...levelHelpers].filter((h) => !installed.has(h)).map((h) => names.get(h) ?? String(h));
     // (round DROPROWS) a row of the levels' that the level layer still doesn't install - named in the report, never
     // silently left out
     const levelMissing = levelWanted
@@ -690,6 +735,9 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
         levelLayerGlobal: levelLayerGlobal(id),
         levelGlobalsGlobal: levelGlobalsGlobal(id),
         levelScripts: levelLayer.map(([k]) => names.get(k) ?? String(k)).sort(),
+        levelHelpers: [...levelHelpers].map((k) => names.get(k) ?? String(k)).sort(),
+        unseparated: unseparated.sort(),
+        helpersNotBrought: helpersNotBrought.sort(),
         levelGlobals: levelValues.map(([k]) => names.get(k) ?? String(k)).sort(),
         levelMissing,
         levelOwn: levelOwnRows
@@ -728,6 +776,9 @@ export function report(id: string, d: SourceDefinitions): string {
         `the source layer installs ${d.scripts.length} scripts, ${d.globals.length} globals; its levels' layer (every other mode) ${d.levelScripts.length} scripts, ${d.levelGlobals.length} globals${d.notBrought.length ? `; not brought: ${d.notBrought.join(" ")}` : ""}` +
         `${d.levelOwn?.length ? `; its levels' own rows (not the career's): ${d.levelOwn.length} - ${d.levelOwn.join(" ")}` : ""}` +
         `${d.levelMissing?.length ? `; its levels' layer doesn't install: ${d.levelMissing.join(" ")}` : ""}` +
+        `${d.levelHelpers?.length ? `; its levels' calls of THUG2's pause-menu helpers by the source's own name: ${d.levelHelpers.length} - ${d.levelHelpers.join(" ")}` : ""}` +
+        `${d.unseparated?.length ? `; helpers a career host keeps THUG2's (the levels' calls THUG2's too): ${d.unseparated.join(" ")}` : ""}` +
+        `${d.helpersNotBrought?.length ? `; ERROR helpers not brought (their calls run nothing): ${d.helpersNotBrought.join(" ")}` : ""}` +
         `${d.leftOut.length ? `; left out ${d.leftOut.map(([k, v]) => `${k} x${v}`).join(", ")}` : ""}` +
         `${d.specialItems?.items.length ? `; special items ${d.specialItems.items.join(" ")}` : ""}` +
         `${d.injectedOnly?.length ? `; reached only by its injected scripts: ${d.injectedOnly.join(", ")}` : ""}`
