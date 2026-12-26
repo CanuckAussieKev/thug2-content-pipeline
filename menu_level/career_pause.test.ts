@@ -14,7 +14,14 @@ import {
     pauseScreens,
     pauseScripts,
 } from "./career_pause.ts";
-import { emptyDefinitions, LEVEL_MENU_HOST, levelMenuHosts, pauseMenuScripts, readHosts } from "./career_resolution.ts";
+import {
+    emptyDefinitions,
+    LEVEL_MENU_HOST,
+    levelMenuHosts,
+    pauseMenuScreens,
+    pauseMenuScripts,
+    readHosts,
+} from "./career_resolution.ts";
 import { type Career, careersGlobal } from "./ported_careers.ts";
 
 // (round THPS3PAUSE) a ported career's pause menu is its source game's list
@@ -155,11 +162,11 @@ test("outside a career the pause menu is THUG2's: no level list, End Run or tool
         "ported_pause_level_end_run",
     ])
         assert.ok(!text.includes(gone), gone);
-    // (a source script's SwitchToMenu still shows the pause menu: the career's list, else THUG2's)
-    assert.match(
-        text,
-        new RegExp(`^script ${levelPause.LEVEL_SWITCH_TO_MENU} \\{[\\s\\S]*?\\n {4}create_pause_menu\\n\\}`, "m"),
-    );
+    // (a source script's SwitchToMenu shows the career's list in a career - round FSMENUS3: nothing elsewhere)
+    const switched = new RegExp(`^script ${levelPause.LEVEL_SWITCH_TO_MENU} \\{[\\s\\S]*?\\n\\}`, "m").exec(text)?.[0];
+    assert.ok(switched);
+    assert.match(switched, /^script \S+ \{\n {4}if ! GameModeEquals is_ported_career \{\n {8}return\n {4}\}\n/);
+    assert.match(switched, /\n {4}create_pause_menu\n\}$/);
 });
 
 test("(round FSPAUSE) the pause menu and its items' screens stay THUG2's", () => {
@@ -228,4 +235,36 @@ test("(round T3CEND3) the STATISTICS / LEVEL RECORDS screens take no X for a sec
     const screen = /^script ported_level_records_screen \{[\s\S]*?\n\}/m.exec(pauseScripts())?.[0];
     assert.ok(screen);
     assert.match(screen, /create_snazzy_dialog_box \{[^\n]* delay_input delay_input_time=1000 /);
+});
+
+test("(round FSMENUS2, D-189) outside a career a run's end shows no source statistics / records screen", () => {
+    const screen = /^script ported_level_statistics_screen \{[\s\S]*?\n\}/m.exec(pauseScripts())?.[0];
+    assert.ok(screen);
+    assert.match(screen, /if ! GameModeEquals is_ported_career \{\n {8}return\n {4}\}/);
+    assert.doesNotMatch(screen, /^ +statistics_screen$/m);
+});
+
+test("(round FSMENUS2) the pause menu's screens: what makes a menu, runs one or works on what only screens make", () => {
+    const thug2 = emptyDefinitions();
+    const define = (name: string, body: scriptPort.Tok[]): void => {
+        const k = qb.checksum(name);
+        thug2.scripts.set(k, name);
+        thug2.files.set(k, "scripts\\game\\menu\\gamemenu_pause.qb");
+        thug2.names.set(k, name);
+        thug2.bodies.set(k, body);
+    };
+    const n = (w: string, i: number): scriptPort.Tok => {
+        thug2.names.set(qb.checksum(w), w);
+        return scriptPort.nameTok(qb.checksum(w), i);
+    };
+    const t = (k: number, i: number): scriptPort.Tok => new scriptPort.Tok(k, Buffer.alloc(0), i);
+    define("create_pause_menu", [n("make_menu", 0), t(0x01, 1), n("create_panel_block", 2)]);
+    define("make_menu", [n("CreateScreenElement", 0), n("type", 1), t(0x07, 2), n("VMenu", 3)]);
+    define("create_panel_block", [n("CreateScreenElement", 0), n("type", 1), t(0x07, 2), n("TextBlockElement", 3)]);
+    const menus = pauseMenuScripts(thug2);
+    assert.equal(menus.size, 3);
+    assert.deepEqual([...pauseMenuScreens(thug2, menus)].map((k) => thug2.names.get(k)).sort(), [
+        "create_pause_menu",
+        "make_menu",
+    ]);
 });

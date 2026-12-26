@@ -37,6 +37,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import * as menuScreens from "thug2-level-converter-core/level_port/menu_screens.ts";
 import { type LevelEntry, loadOf, structName } from "thug2-level-converter-core/level_port/ported_levels.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
@@ -45,7 +46,7 @@ import * as scriptPort from "thug2-level-converter-core/level_port/script_port.t
 import { exitWith, isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { installPath } from "../install_path.ts";
 import { ownCheatsOf, ownGlobalFlags, sharedFlags } from "./career_flags.ts";
-import { PAUSE_MENU, pauseScreens } from "./career_pause.ts";
+import { pauseScreens } from "./career_pause.ts";
 
 // A game's definitions as the audit compares them: a script by its shape, a global by its value's text - and the bodies
 // and values themselves (the closure follows them).
@@ -223,29 +224,63 @@ export function careerFlowHosts(hosts: HostLookup, thug2: Definitions, flow: str
 // reaches through the scripts THUG2 defines in its menu files (Data\pre qb_scripts.prx scripts\game\menu\ and
 // scripts\engine\menu\ - its options, end-of-run, quit, memory-card, keyboard, cheats... screens, with their helpers),
 // a fact of THUG2's data. The level layer (career_definitions.ts, outside a career) installs none of the source's
-// definitions over them: free skate's menus run THUG2's, whatever the level's own scripts also call. Before, a THPS4 /
+// definitions over them: free skate's menus run THUG2's (round FSMENUS2: and a level's own call of one of their helpers
+// runs the source's by its own name - pauseMenuScreens below). Before, a THPS4 /
 // THUG1 level's layer put 173 / 289 of them in THUG2's place (THUG2's QUIT opened THPS4's menu_confirm_quit, OPTIONS'
 // Game options THUG1's create_options_menu...), reached through the game flow's frames (StandardGameFlowBody's
 // create_end_run_menu > create_split_menu > create_options_menu) and the levels' own scripts.
-export const MENU_FILES = /^scripts\\(?:game|engine)\\menu\\/i;
+// (round FSMENUS2) The rule is core's (level_port/menu_screens.ts pauseMenuScripts), which the converters read too.
+export const MENU_FILES = menuScreens.MENU_FILES;
 export function pauseMenuScripts(thug2: Definitions): Set<number> {
-    const out = new Set<number>();
-    const todo = [qb.checksum(PAUSE_MENU)];
-    while (todo.length) {
-        const n = todo.pop()!;
-        if (out.has(n) || !thug2.scripts.has(n) || !MENU_FILES.test(thug2.files.get(n) ?? "")) continue;
-        out.add(n);
-        for (const m of mentions(thug2.bodies.get(n) ?? [])) todo.push(m);
-    }
-    return out;
+    return menuScreens.pauseMenuScripts(thug2);
+}
+// (round FSMENUS2, D-189) Of them, the SCREENS - what a player navigates: a script that makes a menu (an element of the
+// engine's menu types, or a focusable one), runs a screen, or works on an element only screens make (core
+// menu_screens.ts menuScreens). They stay THUG2's in the level layer whoever calls them. The rest are the pause menu's
+// HELPERS (a panel, a fade, a speech box's close, a sound): a level's own call of one is the source's definition under
+// its own name (core ownHelperName, `<id>_src_<name>` - the converters rename their levels' calls, career_definitions.ts
+// the level layer's scripts'), while THUG2's pause menu keeps THUG2's under THUG2's name.
+export function pauseMenuScreens(
+    thug2: Definitions,
+    menus: ReadonlySet<number> = pauseMenuScripts(thug2),
+): Set<number> {
+    return new Set(menuScreens.menuScreens(thug2, menus).keys());
 }
 export const LEVEL_MENU_HOST =
-    "THUG2's pause menu and the screens it opens - outside a career, menus are THUG2's (D-189)";
+    "a screen of THUG2's pause menu - outside a career, menus are THUG2's (D-189: a level's own call of one opens THUG2's)";
 export function levelMenuHosts(hosts: HostLookup, menus: ReadonlySet<number>): HostLookup {
     return {
         get: (name, file) => hosts.get(name, file) ?? (menus.has(qb.checksum(name)) ? LEVEL_MENU_HOST : undefined),
         follows: (name, file) => !menus.has(qb.checksum(name)) && hosts.follows?.(name, file) === true,
     };
+}
+// (round FSMENUS2) A level's calls of a source script by the source's own name (`<id>_src_<name>` - core ownHelperName:
+// a converter's renamed call of a helper of THUG2's pause menu) as calls of that script: `code`'s bodies with each such
+// name put back (so the rule follows the source's definition the call runs). Returns the scripts so called (the level
+// layer brings each under that name, alike or not: the name is called).
+export function ownNameCalls(code: CareerCode, id: string, source: Definitions, thug2: Definitions): Set<number> {
+    const back = new Map<number, number>();
+    for (const k of source.scripts.keys()) {
+        const text = source.names.get(k) ?? thug2.names.get(k);
+        if (text !== undefined) back.set(qb.checksum(menuScreens.ownHelperName(id, text)), k);
+    }
+    const out = new Set<number>();
+    for (const [file, scripts] of code.bodies)
+        code.bodies.set(
+            file,
+            new Map(
+                [...scripts].map(([k, body]) => [
+                    k,
+                    body.map((t) => {
+                        const to = t.t === 0x16 ? back.get(t.name()!) : undefined;
+                        if (to === undefined) return t;
+                        out.add(to);
+                        return scriptPort.nameTok(to, t.i);
+                    }),
+                ]),
+            ),
+        );
+    return out;
 }
 
 // (round T3CEND) A converted career's flow (careers/<id>.json `flow`: career, classic, story), if it names one.
