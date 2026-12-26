@@ -45,7 +45,7 @@ import * as scriptPort from "thug2-level-converter-core/level_port/script_port.t
 import { exitWith, isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { installPath } from "../install_path.ts";
 import { ownCheatsOf, ownGlobalFlags, sharedFlags } from "./career_flags.ts";
-import { pauseScreens } from "./career_pause.ts";
+import { PAUSE_MENU, pauseScreens } from "./career_pause.ts";
 
 // A game's definitions as the audit compares them: a script by its shape, a global by its value's text - and the bodies
 // and values themselves (the closure follows them).
@@ -218,6 +218,36 @@ export function careerFlowHosts(hosts: HostLookup, thug2: Definitions, flow: str
         follows: (name, file) => hosts.follows?.(name, file) === true,
     };
 }
+// (round FSMENUS, port decision D-189 - the user, 2026-12-26: all menus in free skate are THUG2's, unchanged; menu
+// changes are only for the careers) THUG2's pause menu and every screen it opens: the scripts its create_pause_menu
+// reaches through the scripts THUG2 defines in its menu files (Data\pre qb_scripts.prx scripts\game\menu\ and
+// scripts\engine\menu\ - its options, end-of-run, quit, memory-card, keyboard, cheats... screens, with their helpers),
+// a fact of THUG2's data. The level layer (career_definitions.ts, outside a career) installs none of the source's
+// definitions over them: free skate's menus run THUG2's, whatever the level's own scripts also call. Before, a THPS4 /
+// THUG1 level's layer put 173 / 289 of them in THUG2's place (THUG2's QUIT opened THPS4's menu_confirm_quit, OPTIONS'
+// Game options THUG1's create_options_menu...), reached through the game flow's frames (StandardGameFlowBody's
+// create_end_run_menu > create_split_menu > create_options_menu) and the levels' own scripts.
+export const MENU_FILES = /^scripts\\(?:game|engine)\\menu\\/i;
+export function pauseMenuScripts(thug2: Definitions): Set<number> {
+    const out = new Set<number>();
+    const todo = [qb.checksum(PAUSE_MENU)];
+    while (todo.length) {
+        const n = todo.pop()!;
+        if (out.has(n) || !thug2.scripts.has(n) || !MENU_FILES.test(thug2.files.get(n) ?? "")) continue;
+        out.add(n);
+        for (const m of mentions(thug2.bodies.get(n) ?? [])) todo.push(m);
+    }
+    return out;
+}
+export const LEVEL_MENU_HOST =
+    "THUG2's pause menu and the screens it opens - outside a career, menus are THUG2's (D-189)";
+export function levelMenuHosts(hosts: HostLookup, menus: ReadonlySet<number>): HostLookup {
+    return {
+        get: (name, file) => hosts.get(name, file) ?? (menus.has(qb.checksum(name)) ? LEVEL_MENU_HOST : undefined),
+        follows: (name, file) => !menus.has(qb.checksum(name)) && hosts.follows?.(name, file) === true,
+    };
+}
+
 // (round T3CEND) A converted career's flow (careers/<id>.json `flow`: career, classic, story), if it names one.
 export function careerFlow(root: string, id: string): string | undefined {
     const json = path.join(root, `thug2-decomp-${id}`, "careers", `${id}.json`);

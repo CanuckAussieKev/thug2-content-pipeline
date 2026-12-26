@@ -24,13 +24,7 @@ import {
     thawPositionScaleFlags,
 } from "./level_select.ts";
 import { coverage, PICTOGRAMS, readImg, strayInk, writeImg } from "./level_select_icons.ts";
-import {
-    addLevelEditor,
-    addNewFrontendMain,
-    LEVEL_EDITOR_SCRIPTS,
-    MAIN_MENU_START_LEVEL,
-    mainMenuLevels,
-} from "./make_menu_level.ts";
+import { addLevelEditor, addNewFrontendMain, LEVEL_EDITOR_SCRIPTS } from "./make_menu_level.ts";
 import { addPhotoMenu } from "./photo_menu.ts";
 import { parseArguments, skipStatement } from "./qb_walk.ts";
 
@@ -273,29 +267,14 @@ test("the level editor hides the HUD as the pause menu does, however it's entere
     assert.match(LEVEL_EDITOR_SCRIPTS, /script level_editor_exit \{[^}]*\n {4}create_pause_menu\n\}/);
 });
 
-// (round T3TUT2) A ported level its game's main menu started in free skate: our main menu's item, where the source had
-// it (before the first later item ours has).
-test("the main menu's item of a ported level started from its game's main menu", () => {
-    const levels = mainMenuLevels([
-        {
-            level: "thps3_tut",
-            display: "",
-            name: "",
-            level_num: 0,
-            default_stats: 6,
-            lighting: {},
-            main_menu: { text: "Tutorials", later: ["Options", "Quit"] },
-        },
-        { level: "thps3_can", display: "", name: "", level_num: 0, default_stats: 6, lighting: {} },
-    ]);
-    assert.deepEqual(levels, [{ text: "Tutorials", load: "Load_thps3_tut", later: ["Options", "Quit"] }]);
+// (round FSMENUS, D-189) The main menu is THUG2's in every mode: no item of a ported level (round T3TUT2's TUTORIALS is
+// gone - the tutorials stay in the level select).
+test("the main menu has no item of a ported level", () => {
     const text = addNewFrontendMain(
         "script add_main_menu_list_items {\n}\nscript create_gamemode_options_menu {\n    x pad_back_params={callback=create_main_menu} vmenu_id=career_options_vmenu\n}\n" +
             "script create_createamodes_menu {\n    x\n    draw_menu_background create_mode \n}\n",
-        levels,
     );
-    const tutorials = text.indexOf('text="TUTORIALS"');
-    assert.ok(tutorials > text.indexOf('text="CREATE"') && tutorials < text.indexOf('text="OPTIONS"'));
-    assert.match(text, new RegExp(`new_menu_script=${MAIN_MENU_START_LEVEL} level=Load_thps3_tut`));
-    assert.match(text, new RegExp(`script ${MAIN_MENU_START_LEVEL} \\{`));
+    assert.doesNotMatch(text, /TUTORIALS|newfe_main_menu_start_level|level=Load_/);
+    const items = [...text.matchAll(/main_menu_list_item \{\n {8}text="([^"]+)"/g)].map((m) => m[1]);
+    assert.deepEqual(items, ["CAREER", "FREE SKATE", "ONLINE", "CREATE", "OPTIONS", "QUIT"]);
 });

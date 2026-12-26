@@ -15,6 +15,10 @@
 // the career's own (RESET LEVEL GOALS) is made, under the same `! CD` test.
 // YOUR OPTIONS is the one item of ours in the lists (`your_options`): the shared hub with the career's progress, stats,
 // gaps and restarts, which neither source menu has a place for.
+// (round FSMENUS, port decision D-189 - the user, 2026-12-26: all menus in free skate are THUG2's, unchanged; menu
+// changes are only for the careers) Only a ported career has a list. A ported level outside its career - free skate and
+// every other mode - has THUG2's create_pause_menu as THUG2 builds it: the levels' own free-skate lists (rounds T3TUT2,
+// T3TUT3, FSPAUSE: LEVEL_PAUSE_BUILDER, the level's ported_level_pause_list, its End Run, its tools item) are gone.
 
 import * as levelPause from "thug2-level-converter-core/level_port/level_pause.ts";
 import { exitWith } from "thug2-level-converter-core/lib/cli.ts";
@@ -26,8 +30,6 @@ export const END_COMPETITION_SCRIPT = "ported_career_comp_end_competition";
 // An item: its script's body (the menu item(s) it adds, under the tests its source game made).
 const COMPETITION_LEVEL = "(ported_career_level_competition = 1)";
 const END_OF_RUN = "root_window:GetSingleTag no_exit_pause_menu";
-// (round T3TUT3) a ported level's End Run in free skate (ITEMS level_end_run)
-const LEVEL_END_RUN = "ported_level_end_run";
 
 const ITEMS: Readonly<Record<string, string>> = {
     // (the way back into the run: not in the end-of-run menu, which has no exit)
@@ -109,17 +111,6 @@ const ITEMS: Readonly<Record<string, string>> = {
         add_roundbar_menu_item text="END RUN" id=menu_classic_endrun pad_choose_script=classic_mode_choose_end_run
     }
 `,
-    // (round T3TUT3) THPS3's End Run in free skate (a ported level's own list, core level_pause.ts): (round T3INTRO3) the
-    // run ended through the game flow (LEVEL_END_RUN), whose end shows the level's end-of-run list - no way back into
-    // the run -, as THPS3's End Run went to its end-of-run menu
-    level_end_run: `    if ! ${END_OF_RUN} {
-        add_roundbar_menu_item text="END RUN" id=menu_level_endrun pad_choose_script=${LEVEL_END_RUN}
-    }
-`,
-    // (round T3TUT3) THPS3's Edit stats at the end of a free-skate run (Refresh_EndofRunMenu's stats_menu): the skater's
-    // stats screen, back to this menu
-    skater_stats: `    add_roundbar_menu_item text="EDIT STATS" id=menu_level_stats pad_choose_script=create_stats_menu pad_choose_params={done_button_pad_choose_script=create_pause_menu}
-`,
     // THPS3's End Competition (Refresh's IsCompetition): while the competition is on
     end_competition: `    if ! ${END_OF_RUN} {
         if GoalManager_IsInCompetition {
@@ -161,16 +152,15 @@ const ITEMS: Readonly<Record<string, string>> = {
 };
 
 // (round FSPAUSE) The pause menu the new front end draws and the screens its items open: THUG2's create_pause_menu (the
-// one the hook in addCareerPauseMenu builds a career's list, a ported level's list or THUG2's own in) and every script
-// an item chooses (pad_choose_script= / callback= of ITEMS and the stats reminder, the level item's choose, the end of a
-// run's). A source game
+// one the hook in addCareerPauseMenu builds a career's list or THUG2's own in) and every script an item chooses
+// (pad_choose_script= / callback= of ITEMS and the stats reminder), with LEVEL_SWITCH_TO_MENU. A source game
 // that defines one of these names too - THPS4's and THUG1's gamemenu.qb create_pause_menu (their sprite menus, with their
 // own Save Game / Instant Replay / Debug Menu and pictures the port doesn't bring), THPS4's launch_level_select_menu /
 // launch_gap_menu, THUG1's handle_pause_continue - never has its own installed over THUG2's: career_resolution.ts's host
 // set `pause_menu` (career_resolution_hosts.json) keeps THUG2's in a career's source layer and in a level layer alike.
 export const PAUSE_MENU = "create_pause_menu";
 export function pauseScreens(): Set<string> {
-    const out = new Set<string>([PAUSE_MENU, LEVEL_PAUSE_CHOOSE, LEVEL_END_RUN, levelPause.LEVEL_SWITCH_TO_MENU]);
+    const out = new Set<string>([PAUSE_MENU, levelPause.LEVEL_SWITCH_TO_MENU]);
     for (const body of [...Object.values(ITEMS), STATS_REMINDER_ITEM])
         for (const m of body.matchAll(/\b(?:pad_choose_script|callback)=([A-Za-z_][A-Za-z0-9_]*)/g)) out.add(m[1]!);
     return out;
@@ -315,21 +305,12 @@ const STATS_REMINDER_ITEM = String.raw`script ported_career_stats_reminder_item 
 }
 `;
 
-// (round T3INTRO2) A source script's SwitchToMenu of a menu the level's lists are (core LEVEL_SWITCH_TO_MENU - THPS3's
+// (round T3INTRO2) A source script's SwitchToMenu of a menu the port shows (core LEVEL_SWITCH_TO_MENU - THPS3's
 // game_menu / end_run_menu, which its SwitchToMenu 0x00421A40 showed with the game paused): paused as Start pauses
 // (gamemenu_helpers.qb handle_start_pressed: PauseGame, the goals paused - not in a network game), then the pause menu
-// with the level's list, or with `end_run` its end-of-run list (no way back into the run, as LEVEL_END_RUN).
-// (round T3TUT2) A ported level's own pause menu in free skate (core level_port/level_pause.ts): the list script its
-// .qb has, built item by item as a career's; its own items close the pause menu and run their level script, as the
-// source's kill_menu items ran their target. (round T3TUT3) Once its End Run has ended the run (the pause menu without
-// CONTINUE - set_pause_menu_allow_continue off, as THUG2's classic end of run - until a pause is opened again, whose
-// handle_start_pressed takes the tag away) the level's end-of-run list instead, where it has one.
-// (round T3INTRO3) LEVEL_END_RUN is THPS3's End Run (game.qb do_backend_end_run, a kill_menu item: the menu closed, then
-// EndRun 0x004216F0 - the run's end flag, skater +0xF2): the run loop ends through the game flow as THPS3's -
-// GameFlow_PlayRun's ShouldEndRun (0x00422040), GameFlow_WaitEnd's EndRunSelected (0x00422470), then GameFlow_End
-// (CalculateFinalScores, the level's once_on_exit - EndRunScript -, and its `SwitchToMenu menu=end_run_menu`: the
-// layer's LEVEL_SWITCH_TO_MENU end_run, the end-of-run list). Before, it only reopened the pause list, and the run
-// never ended.
+// - with `end_run` without CONTINUE (set_pause_menu_allow_continue off, as THUG2's classic end of run, until a pause is
+// opened again, whose handle_start_pressed takes the tag away): in a ported career the career's list (its end-of-run
+// list for `end_run`); (round FSMENUS, D-189) elsewhere THUG2's own pause menu, as THUG2 builds it.
 // (round T3CEND) THPS3's end of a run in its career (gameflow.qb GameFlow_End, the career's step - ported_careers.ts
 // LAYER_REWRITES THPS3), its screens and state as ours:
 //   LEVEL_SWITCH_TO_MENU `stats` - THPS3's `SwitchToMenu menu=stats_menu` (a stat point got this run:
@@ -468,39 +449,8 @@ script ported_level_save_choose {
 `;
 }
 
-export const LEVEL_PAUSE_BUILDER = "ported_level_pause_menu";
-const LEVEL_PAUSE_CHOOSE = "ported_level_pause_choose";
-export function levelPauseScripts(): string {
-    return `script ${LEVEL_PAUSE_BUILDER} {
-    ${levelPause.LEVEL_PAUSE_LIST}
-    if ${END_OF_RUN} {
-        if ScriptExists ${levelPause.LEVEL_END_RUN_LIST} {
-            ${levelPause.LEVEL_END_RUN_LIST}
-        }
-    }
-    GetArraySize <items>
-    if (<array_size> > 0) {
-        i = 0
-        while {
-            item = (<items> [<i>])
-            <item>
-            i = (<i> + 1)
-        } repeat <array_size>
-    }
-    return made=1
-}
-script ${levelPause.LEVEL_PAUSE_ITEM} {
-    add_roundbar_menu_item text=<text> id=<id> pad_choose_script=${LEVEL_PAUSE_CHOOSE} pad_choose_params={target=<target>}
-}
-script ${LEVEL_PAUSE_CHOOSE} {
-    exit_pause_menu
-    SpawnScript <target>
-}
-script ${LEVEL_END_RUN} {
-    exit_pause_menu
-    EndRun
-}
-script ${levelPause.LEVEL_SWITCH_TO_MENU} {
+export function switchToMenuScripts(): string {
+    return `script ${levelPause.LEVEL_SWITCH_TO_MENU} {
     if GotParam stats {
         if GameModeEquals is_ported_career {
             printf "ported level: a stat point got this run - the career's stats (stats_menu)"
@@ -533,32 +483,6 @@ script ${levelPause.LEVEL_SWITCH_TO_MENU} {
     create_pause_menu
 }
 `;
-}
-
-// (round T3TUT3) The pause menu's tools (DEBUG OPTIONS, and DEMOS / STOP RECORDING, PHOTO MODE, RIDE BMX - make_menu_level's
-// addLevelEditor block under Tools_Allowed, with what demo_menu / photo_menu / thaw_bmx put in it) as a script of their
-// own, PAUSE_TOOLS, called in their place: a ported level's free-skate list carries them as the shared item `tools`
-// (core level_pause.ts OUR_ITEMS - every free-skate pause menu has them; careers never: their lists don't name it).
-export const PAUSE_TOOLS = levelPause.pauseItemScript("tools");
-const TOOLS_BLOCK = /^( *)if Tools_Allowed \{ *\n/m;
-export function extractPauseTools(text: string): string {
-    const found = [...text.matchAll(new RegExp(TOOLS_BLOCK.source, "gm"))];
-    if (found.length !== 1) exitWith("gamemenu_pause.qb: the pause menu's tools (if Tools_Allowed) not found once");
-    const m = found[0]!;
-    const indent = m[1]!;
-    const close = new RegExp(`^${indent}\\} *\\n`, "m");
-    const rest = text.slice(m.index + m[0].length);
-    const end = close.exec(rest);
-    if (end === null) exitWith("gamemenu_pause.qb: the end of the pause menu's tools not found");
-    const block = text.slice(m.index, m.index + m[0].length + end.index + end[0].length);
-    const body = block
-        .split("\n")
-        .map((l) => (l.startsWith(indent) ? `    ${l.slice(indent.length)}` : l))
-        .join("\n");
-    const replaced = text.slice(0, m.index) + `${indent}${PAUSE_TOOLS}\n` + text.slice(m.index + block.length);
-    const register = replaced.indexOf("\n__register_checksums__");
-    const at = register >= 0 ? register + 1 : replaced.length;
-    return `${replaced.slice(0, at)}script ${PAUSE_TOOLS} {\n${body}}\n${replaced.slice(at)}`;
 }
 
 // The scripts: the builder, every item, End Competition. (round PHYS24, D-113b) The builder first gives the career's HUD
@@ -614,7 +538,7 @@ export function pauseScripts(): string {
 ` +
         items +
         STATS_REMINDER_ITEM +
-        levelPauseScripts() +
+        switchToMenuScripts() +
         flowEndScripts() +
         `script ${END_COMPETITION_SCRIPT} {
     if GoalManager_IsInCompetition {
@@ -633,8 +557,7 @@ export function pauseScripts(): string {
 // CHANGE LEVEL asks for on coming back (highlight_change_level) is dropped: the list's first item is focused - (round
 // T3CEND2, D-187) or, at the end of a run, CHANGE LEVEL while the career's end_run_focus_flag is set (the builder's
 // focus_data: the item's tag_grid_x).
-// (round T3TUT2) Outside a ported career and a network game, a level with its own list (LEVEL_PAUSE_BUILDER) builds it
-// the same way.
+// (round FSMENUS, D-189) Outside a ported career THUG2's own menu, unchanged (round T3TUT2's level lists are gone).
 const FRAME_END = /^( {4})add_music_track_text pos=\(575\.0, 320\.0\) *\n/gm;
 export function addCareerPauseMenu(text: string, required = true): string {
     const at = [...text.matchAll(FRAME_END)];
@@ -649,17 +572,13 @@ export function addCareerPauseMenu(text: string, required = true): string {
     const hook =
         `    if GameModeEquals is_ported_career {\n        ${PAUSE_BUILDER}\n        if GotParam made {\n` +
         finish +
-        `        }\n    } else {\n        if ! InNetGame {\n            if ScriptExists ${levelPause.LEVEL_PAUSE_LIST} {\n` +
-        `                ${LEVEL_PAUSE_BUILDER}\n` +
-        finish.replace(/^ {12}/gm, "                ") +
-        `            }\n        }\n    }\n`;
+        `        }\n    }\n`;
     const register = text.indexOf("\n__register_checksums__");
     const scripts = pauseScripts();
     const tail = register >= 0 ? register + 1 : text.length;
     const withHook = text.slice(0, end) + hook + text.slice(end);
     const shifted = tail + hook.length;
-    // (round T3TUT3: the tools as a script of their own - extractPauseTools - for the levels' lists)
-    return extractPauseTools(withHook.slice(0, shifted) + scripts + withHook.slice(shifted));
+    return withHook.slice(0, shifted) + scripts + withHook.slice(shifted);
 }
 
 // A competition ended by the pause menu's END COMPETITION (a deliberate difference from THPS3's, which scored nothing for

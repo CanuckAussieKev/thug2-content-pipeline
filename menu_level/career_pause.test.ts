@@ -1,14 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as levelPause from "thug2-level-converter-core/level_port/level_pause.ts";
-import * as thps3Pause from "thug2-thps3-level-converter/thps3_levels/thps3_pause.ts";
-import * as thps4Pause from "thug2-thps4-level-converter/thps4_levels/thps4_pause.ts";
-import * as thug1Pause from "thug2-thug1-level-converter/thug1_levels/thug1_pause.ts";
 import {
     addCareerPauseMenu,
     addCompetitionEnd,
     addEditTricksMidRun,
-    LEVEL_PAUSE_BUILDER,
     PAUSE_LISTS,
     PAUSE_MISSING,
     pauseArray,
@@ -137,50 +133,34 @@ test("the builder gives the HUD what the career's game's pause left of it (PHYS2
     );
 });
 
-// (round T3TUT2) A ported level's own list in free skate: built outside a ported career and a network game when the
-// level's .qb has it; every shared item a converter names is one of ours.
-test("a ported level's own pause list", () => {
-    const text = addCareerPauseMenu(
-        `script create_pause_menu {\n    add_music_track_text pos=(575.0, 320.0) \n${TOOLS}}\n`,
-    );
-    assert.match(text, new RegExp(`if ScriptExists ${levelPause.LEVEL_PAUSE_LIST} \\{\\n +${LEVEL_PAUSE_BUILDER}\\n`));
-    assert.match(text, new RegExp(`script ${levelPause.LEVEL_PAUSE_ITEM} \\{`));
-    for (const item of thps3Pause.SHARED_ITEMS.values())
-        assert.equal(pauseArray([item]), levelPause.pauseItemScript(item));
-    // (round T3TUT3: our own items - YOUR OPTIONS an item, the tools the pause menu's own block made a script)
-    for (const item of levelPause.OUR_ITEMS)
-        assert.match(text, new RegExp(`^script ${levelPause.pauseItemScript(item)} \\{`, "m"));
-});
-
-// (round T3TUT3) The tools in their own script, called where they were; End Run's list once the run is ended.
-test("the pause menu's tools as a script; a level's End Run list (round T3TUT3)", () => {
-    const text = addCareerPauseMenu(
-        `script create_pause_menu {\n    add_music_track_text pos=(575.0, 320.0) \n${TOOLS}    add_roundbar_menu_item text="GAME OPTIONS" \n}\n`,
-    );
-    assert.match(text, /\n {4}ported_pause_tools\n {4}add_roundbar_menu_item text="GAME OPTIONS"/);
-    assert.match(
-        text,
-        /^script ported_pause_tools \{\n {4}if Tools_Allowed \{\n {8}if ! CD \{\n {12}add_roundbar_menu_item text="DEBUG OPTIONS"/m,
-    );
+// (round FSMENUS, D-189) Outside a ported career the pause menu is THUG2's, unchanged: the hook builds only a career's
+// list, the tools stay in THUG2's menu where they were, and no level list, End Run or tools script is made.
+test("outside a career the pause menu is THUG2's: no level list, End Run or tools script (round FSMENUS)", () => {
+    const frame = `script create_pause_menu {\n    add_music_track_text pos=(575.0, 320.0) \n${TOOLS}    add_roundbar_menu_item text="GAME OPTIONS" \n}\n`;
+    const text = addCareerPauseMenu(frame);
+    const menu = text.slice(0, text.indexOf("\n}\n") + 3);
+    assert.match(menu, /if GameModeEquals is_ported_career \{\n {8}ported_career_pause_menu\n {8}if GotParam made \{/);
+    assert.doesNotMatch(menu, /\} else \{/);
+    assert.ok(menu.endsWith(`${TOOLS}    add_roundbar_menu_item text="GAME OPTIONS" \n}\n`));
     assert.equal(text.match(/if Tools_Allowed/g)?.length, 1);
+    for (const gone of [
+        "ported_level_pause_menu",
+        "ported_level_pause_item",
+        "ported_level_pause_list",
+        "ported_level_pause_choose",
+        "ported_pause_tools",
+        "ported_level_end_run",
+        "ported_pause_level_end_run",
+    ])
+        assert.ok(!text.includes(gone), gone);
+    // (a source script's SwitchToMenu still shows the pause menu: the career's list, else THUG2's)
     assert.match(
         text,
-        new RegExp(`if ScriptExists ${levelPause.LEVEL_END_RUN_LIST} \\{\\n +${levelPause.LEVEL_END_RUN_LIST}\\n`),
-    );
-    assert.match(
-        text,
-        // (round T3INTRO3: THPS3's do_backend_end_run - the menu closed, EndRun: the game flow ends the run)
-        /^script ported_level_end_run \{\n {4}exit_pause_menu\n {4}EndRun\n\}/m,
-    );
-    assert.match(
-        text,
-        /^script ported_pause_level_end_run \{\n {4}if ! root_window:GetSingleTag no_exit_pause_menu \{/m,
+        new RegExp(`^script ${levelPause.LEVEL_SWITCH_TO_MENU} \\{[\\s\\S]*?\\n {4}create_pause_menu\\n\\}`, "m"),
     );
 });
 
-test("(round FSPAUSE) THPS4's and THUG1's free-skate lists name only the pause menu's items; the pause menu and its items' screens stay THUG2's", () => {
-    for (const shared of [thps4Pause.FREE_SKATE_SHARED, thug1Pause.FREE_SKATE_SHARED])
-        for (const item of shared.values()) assert.equal(pauseArray([item]), levelPause.pauseItemScript(item));
+test("(round FSPAUSE) the pause menu and its items' screens stay THUG2's", () => {
     const screens = pauseScreens();
     for (const name of ["create_pause_menu", "launch_level_select_menu", "launch_gap_menu", "handle_pause_continue"])
         assert.ok(screens.has(name), name);
