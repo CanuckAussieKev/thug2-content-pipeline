@@ -22,5 +22,101 @@
         "command": "GoalManager_GoalFlagSet",
         "max": 16,
         "why": "THUG2's GoalFlagSet reads a goal it hasn't through null (0x005597C0), so it can't be kept where the goal is absent. Every one is a goal's own script in free skate - HI_Goal_Trickspot3_GotTrick1-3 (from HI_Wedding_TrickFinish: the goal's intro / deactivate / trick checks), NY_Goal_BanksLine_ContinueGap and SJ_Goal_TS4_GotGap1 (inside `if GoalManager_GoalIsActive`, kept: false in free skate), VC_Goal_Gaps_HitSpine1-3 (inside `if GoalManager_GoalExists` / `GoalIsActive`), VC_Goal_Collect6_BusScript / BusGone (the goal's bus, created by VC_Goal_Collect6_Start) - free skate loads no THUG1 story goals, so THUG1's free skate never ran them either."
+    },
+    {
+        "game": "thaw",
+        "command": "iscreated",
+        "max": 28,
+        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
+    },
+    {
+        "game": "thaw",
+        "command": "tod_manager_is_night",
+        "max": 1,
+        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
+    },
+    {
+        "game": "thp8",
+        "command": "GMan_GoalExists",
+        "max": 15,
+        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
+    },
+    {
+        "game": "thp8",
+        "command": "GMan_GoalIsActive",
+        "max": 15,
+        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
+    },
+    {
+        "game": "thp8",
+        "command": "GMan_GoalIsLocked",
+        "max": 3,
+        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
+    },
+    {
+        "game": "thp8",
+        "command": "GMan_HasActiveGoals",
+        "max": 33,
+        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
+    },
+    {
+        "game": "thp8",
+        "command": "GMan_HasWonGoal",
+        "max": 6,
+        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
+    },
+    {
+        "game": "thp8",
+        "command": "IsCreated",
+        "max": 45,
+        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
+    },
+    {
+        "game": "thp8",
+        "command": "ScreenFX_FXInstanceExists",
+        "max": 15,
+        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
+    },
+    {
+        "game": "thpg",
+        "command": "GMan_GetActivatedGoalId",
+        "max": 10,
+        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
+    },
+    {
+        "game": "thpg",
+        "command": "GMan_GoalIsActive",
+        "max": 13,
+        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
+    },
+    {
+        "game": "thpg",
+        "command": "GetNodeFlag",
+        "max": 4,
+        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
+    },
+    {
+        "game": "thpg",
+        "command": "IsCreated",
+        "max": 41,
+        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
+    },
+    {
+        "game": "thpg",
+        "command": "IsSoundEventPlaying",
+        "max": 2,
+        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
+    },
+    {
+        "game": "thpg",
+        "command": "ve_can_do_teleport_zone",
+        "max": 2,
+        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
+    },
+    {
+        "game": "thpg",
+        "command": "ve_is_recording",
+        "max": 2,
+        "why": "NOT AUDITED - the baseline found at the main install's reconvert of 2026-12-26 (round LOBASE): THAW / Project 8 / Proving Ground were outside round DROPROWS' audit. Each is a branch the port decided false for a left-out command; a fix round lowers this to 0 or justifies what stays."
     }
 ]

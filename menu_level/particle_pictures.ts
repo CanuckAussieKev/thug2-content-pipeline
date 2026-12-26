@@ -21,6 +21,7 @@ import { checksum, Name, type QbValue, Struct } from "thug2-level-converter-core
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import { isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
+import { reconvertCommand } from "./stale_levels.ts";
 
 // A picture the overlay's scripts name that a level of its game hasn't.
 export interface MissingPicture {
@@ -162,16 +163,14 @@ export function missingParticlePictures(
 }
 
 // The failure's text: the pictures by game, and what to do.
-export function missingPicturesText(missing: readonly MissingPicture[]): string {
+export function missingPicturesText(missing: readonly MissingPicture[], gameFolder = "<game folder>"): string {
     const lines = ["the overlay's scripts name particle pictures its converted levels haven't (a stale convert):"];
     for (const m of missing)
         lines.push(
             `  ${m.name}: not in ${m.levels.length} ${m.game} level(s) (${m.levels.slice(0, 8).join(", ")}${m.levels.length > 8 ? ", ..." : ""}) - named in ${m.scripts.slice(0, 3).join(", ")}`,
         );
     for (const game of [...new Set(missing.map((m) => m.game))])
-        lines.push(
-            `reconvert ${game} (node tools/pipeline/run.ts ${game}_levels/${game}_levels.ts convert --thug2 <game folder>), then run make_menu_level again`,
-        );
+        lines.push(`reconvert ${game} (${reconvertCommand(game, gameFolder)}), then run make_menu_level again`);
     return lines.join("\n");
 }
 

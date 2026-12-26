@@ -51,7 +51,9 @@ import {
     engineGlobalRoots,
     engineRoots,
     type HostList,
+    levelMenuHosts,
     mentions,
+    pauseMenuScripts,
     type Row,
     readEngineGlobals,
     readEngineScripts,
@@ -366,10 +368,14 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     const levelCode = emptyCode();
     addFreeSkateCode(levelCode, input.levels ?? path.join(input.staging, "levels"), input.staging);
     const unwanted = (r: Row): boolean => !r.alike && r.host === null;
-    const levelPlain = thug2Resolved(levelCode, source, thug2, lookup, engineScripts).filter(unwanted);
+    // (round FSMENUS, D-189) THUG2's pause menu and the screens it opens stay THUG2's in the level layer
+    // (career_resolution.ts pauseMenuScripts): hosts of the layer's lookup, and the layer's closure stops at them
+    const levelMenus = pauseMenuScripts(thug2);
+    const levelLookup = levelMenuHosts(lookup, levelMenus);
+    const levelPlain = thug2Resolved(levelCode, source, thug2, levelLookup, engineScripts).filter(unwanted);
     const plainKeys = new Set(levelPlain.map(key));
     // (round T3CEND: the frame steps the career brings too stay the level layer's - levelFrame)
-    const levelFrame = thug2Resolved(levelCode, source, thug2, lookup, engineScripts, true)
+    const levelFrame = thug2Resolved(levelCode, source, thug2, levelLookup, engineScripts, true)
         .filter(unwanted)
         .filter((r) => !plainKeys.has(key(r)));
     const levelWanted = [...levelPlain, ...levelFrame];
@@ -551,12 +557,12 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     const bodies = bodiesOf(new Map([...installs].map(([k, to]) => [k, out.get(to)!])));
     // (round T3TUT4) each layer the closure of its roots over the translated scripts (the level layer's below): the
     // career's source layer what the career's rows reach
-    const closure = (roots: Iterable<number>, globalsOut?: Set<number>): Set<number> => {
+    const closure = (roots: Iterable<number>, globalsOut?: Set<number>, stop?: ReadonlySet<number>): Set<number> => {
         const reached = new Set<number>();
         const todo = [...roots];
         while (todo.length) {
             const k = todo.pop()!;
-            if (!installed.has(k) || reached.has(k)) continue;
+            if (!installed.has(k) || reached.has(k) || stop?.has(k)) continue;
             reached.add(k);
             for (const m of mentions(bodies.get(k) ?? [])) {
                 if (installed.has(m)) todo.push(m);
@@ -615,7 +621,7 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
     };
     // (round TWIN7) the level layer closed over the layer's own scripts, with the globals those read
     const levelGlobals = new Set<number>(levelWanted.filter((r) => r.kind === "global").map(key));
-    const levelScripts = closure(levelWanted.map(key), levelGlobals);
+    const levelScripts = closure(levelWanted.map(key), levelGlobals, levelMenus);
     let levelLayer = installs.filter(([k]) => levelScripts.has(k));
     // (round DROPROWS) a row of the levels' that the level layer still doesn't install - named in the report, never
     // silently left out
