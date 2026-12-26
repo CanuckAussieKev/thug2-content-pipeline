@@ -392,3 +392,19 @@ test("withEngineFacts: side_push_distance_x_y_z for THPS4", () => {
     assert.ok(!withEngineFacts("thps3").includes("side_push_distance_x_y_z"));
     assert.ok(!withEngineFacts("thug1").includes("side_push_distance_x_y_z"));
 });
+
+// (round TWINTH16) THPS4's path follower: lengths by its helper (x, y, z), the arc radius short of the node first
+test("withEngineFacts: path_lengths_x_y_z and path_arc_radius_short_first for THPS4", () => {
+    for (const name of ["path_lengths_x_y_z", "path_arc_radius_short_first"]) {
+        assert.ok(withEngineFacts("thps4").includes(name));
+        assert.ok(!withEngineFacts("thps3").includes(name));
+        assert.ok(!withEngineFacts("thug1").includes(name));
+    }
+});
+
+// (round TWINTH16) THPS3's skater at a node turned about z, x, y
+test("withEngineFacts: node_angles_z_x_y for THPS3", () => {
+    assert.ok(withEngineFacts("thps3").includes("node_angles_z_x_y"));
+    assert.ok(!withEngineFacts("thps4").includes("node_angles_z_x_y"));
+    assert.ok(!withEngineFacts("thug1").includes("node_angles_z_x_y"));
+});

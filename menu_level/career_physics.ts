@@ -184,6 +184,9 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "turn_angle_dot_x_y_z",
     "side_collision_any_state",
     "side_push_distance_x_y_z",
+    "path_lengths_x_y_z",
+    "path_arc_radius_short_first",
+    "node_angles_z_x_y",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -424,6 +427,27 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
             "the side collision 0x004BF240's push out of a wall in the air measures the hit's distance from the " +
             "feeler's start with its squared length 0x00403940 (x, y, z - at 0x004BF4BB); THUG2's 0x0050A2C0 sums " +
             "the squares z, y, x (0x0050A504-0x0050A51E); the rest of THPS4's side collision is THUG2's",
+    },
+    // (round TWINTH16)
+    path_lengths_x_y_z: {
+        THPS4:
+            "the path follower (0x004AB2F0-0x004AC91D) measures the segment and the distance along it where its tick " +
+            "0x004ABF60 and corner 0x004ABD20 start a segment, and the arc's four lengths (0x004AB450), with its " +
+            "squared length 0x00403940 (x, y, z), and the distance left to the node in its corner test 0x004AB930 " +
+            "z, x, y (0x004AB9F7-0x004ABA05) - THUG2's 0x00469B00-0x0046AA9F sums them inline z, y, x or x, z, y",
+    },
+    // (round TWINTH16)
+    path_arc_radius_short_first: {
+        THPS4:
+            "the path follower's arc radius is (short of the node / the bisector) x the half chord (0x004AB450 at " +
+            "0x004AB718-0x004AB71C) - THUG2's 0x00469B80 (half chord / bisector) x short of",
+    },
+    // (round TWINTH16)
+    node_angles_z_x_y: {
+        THPS3:
+            "the skater put at a node 0x0049BCC0 turns its matrix by the node's Angles about z, then x, then y " +
+            "(0x0040F090, 0x0040EFE0, 0x0040F030, each times 0x0040F7A0) - as its moving objects 0x0048A7B0 - " +
+            "THUG2's 0x0041A730 x, y, z",
     },
     // THPS4's converter states wait_whole_ms but not this, which round PHYS6 keyed on wait_whole_ms
     wait_frame_sync: {
