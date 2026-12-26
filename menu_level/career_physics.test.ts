@@ -421,6 +421,12 @@ test("withEngineFacts: square_up_while_paused for THPS4 (round TWINTH19)", () =>
     assert.ok(!withEngineFacts("thug1").includes("square_up_while_paused"));
 });
 
+test("withEngineFacts: suspend_as_source for THPS4 only (round TWINTH19)", () => {
+    assert.ok(withEngineFacts("thps4").includes("suspend_as_source"));
+    assert.ok(!withEngineFacts("thps3").includes("suspend_as_source"));
+    assert.ok(!withEngineFacts("thug1").includes("suspend_as_source"));
+});
+
 test("withEngineFacts: node_angles_z_x_y for THPS3", () => {
     assert.ok(withEngineFacts("thps3").includes("node_angles_z_x_y"));
     assert.ok(!withEngineFacts("thps4").includes("node_angles_z_x_y"));

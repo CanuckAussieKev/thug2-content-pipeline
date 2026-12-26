@@ -190,6 +190,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "hover_spread_fixed",
     "preselect_by_redraw",
     "square_up_while_paused",
+    "suspend_as_source",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -471,6 +472,14 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
             "the skater update 0x004C8ED0, paused (+0x3258, PausePhysics 0x004CF8E2), only updates the camera " +
             "(0x004C948F-0x004C958D), then squares both physics matrices up about up at its end (0x00403370 at " +
             "0x004C9EB6 / 0x004C9EC9) - THUG2's PausePhysics 0x00517A80 holds the finalize component that does it",
+    },
+    // (round TWINTH19, the user's decision) THPS3.exe has no suspension by distance: no SuspendDistance,
+    // DefaultMovingObjectSuspendDistance or NeverSuspend name or checksum in it
+    suspend_as_source: {
+        THPS4:
+            "moving objects' and peds' updates suspended by the camera's distance: set-up 0x004A01D1-0x004A0358 (a " +
+            "Pedestrian or a node with SuspendDistance; DefaultMovingObjectSuspendDistance x 12; 0: lod_dist1 x 12; " +
+            "NeverSuspend / NoLOD never), test 0x004A16E0 (x, z, y squared) - THUG2 suspends only in a net game",
     },
     // THPS4's converter states wait_whole_ms but not this, which round PHYS6 keyed on wait_whole_ms
     wait_frame_sync: {
