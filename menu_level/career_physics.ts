@@ -198,6 +198,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "first_update_by_class",
     "hover_on_ms_clock",
     "profile_equals_as_source",
+    "skater_after_level_nodes",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -234,8 +235,8 @@ export const SPARKS_END = "sparks_end_off_the_rail";
 // for (goal_clock_is_run_clock), stepped after them (round TWINTH23).
 export const GOALS_AFTER_OBJECTS: Readonly<Record<string, string>> = {
     THPS3:
-        "one task list, every task at priority 0, the newest first (0x004107E0): the objects (0x00484790 / 0x00494ED0 / " +
-        "0x00485020) and the " +
+        "one task list, every task at priority 0, the newest first (0x004107E0): the objects (0x00484790 / 0x00489410 / " +
+        "0x00494ED0 / 0x00485020) and the " +
         "skater, then the skate module's (0x00436920: the time left's beeps) and the clock module's made at start-up " +
         "(0x0044A1A0: the run clock stepped at 0x0044A38F, then the spawned scripts 0x00428360 - ShouldEndRun)",
     THPS4:
@@ -364,6 +365,14 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
             "the path follower each frame, 0x004A0D3F): the right row up x at, a line from |DistAbove| x 12 over to " +
             "|DistBelow| x 12 under, the cached triangle (0x0041CFA0) else the world (0x005061B0), the position the hit",
     },
+    // (round TWINTH27) the skater updated before the level's node objects
+    skater_after_level_nodes: {
+        THPS3:
+            "every object's task is at priority 0 (0x00410520's argument) and the task list puts a new one before the " +
+            "others of its priority (0x004107E0): the skater's (0x00472A00, made at 0x00475D23), made after the level's " +
+            "node objects', runs before theirs - a bouncy object (0x004843D0) or a vehicle (0x00484C00) meets the " +
+            "skater where he is this frame; THUG2's skater runs at priority -500, after every object",
+    },
     // (round TWINTH24) Obj_Hover's bob phased by the vblank ms clock, not the game clock
     hover_on_ms_clock: {
         THPS4:
@@ -383,8 +392,8 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
     // (round TWINTH23) a node object's first update cut short by its class
     first_update_by_class: {
         THPS3:
-            "each node object's task marks its first un-suspended call and does less in it: a game object's (0x00484790) " +
-            "runs its script (0x00427940) but not the base update 0x0048B630 (+0x41E), a pedestrian's (0x00494ED0) " +
+            "each node object's task marks its first un-suspended call and does less in it: a game object's (0x00489410) " +
+            "runs its script (0x00427940) but not the base update 0x0048B630 (+0x3CC), a pedestrian's (0x00494ED0) " +
             "neither (+0x428), a vehicle's (0x00485020 -> 0x00484DB0) its motion 0x00484C00 but no script (+0x3CC)",
     },
     // (round TWINTH23) the goals' time limit is the run clock: exact, beeping as the game mode's clock
@@ -406,7 +415,8 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
     // (round TWINTH9)
     new_objects_update_same_frame: {
         THPS3:
-            "each object its own task (a game object's 0x00484790 made in 0x00483320, a pedestrian's 0x00494ED0 in " +
+            "each object its own task (a bouncy object's 0x00484790 made in 0x00483320, a game object's 0x00489410 in " +
+            "0x00489230, a pedestrian's 0x00494ED0 in " +
             "0x00494480, a vehicle's 0x00485020 in 0x004849E0); a task added while the list runs " +
             "(0x004107E0: stamped one pass back, the list marked changed) runs in that pass, the walk 0x004106F0 starting " +
             "again from the front (0x004107A0)",

@@ -463,6 +463,12 @@ test("withEngineFacts: profile_equals_as_source for THPS3 only (round TWINTH25)"
     assert.ok(!withEngineFacts("thug1").includes("profile_equals_as_source"));
 });
 
+test("withEngineFacts: skater_after_level_nodes for THPS3 only (round TWINTH27)", () => {
+    assert.ok(withEngineFacts("thps3").includes("skater_after_level_nodes"));
+    assert.ok(!withEngineFacts("thps4").includes("skater_after_level_nodes"));
+    assert.ok(!withEngineFacts("thug1").includes("skater_after_level_nodes"));
+});
+
 test("withEngineFacts: first_update_by_class for THPS3 only (round TWINTH23)", () => {
     assert.ok(withEngineFacts("thps3").includes("first_update_by_class"));
     assert.ok(!withEngineFacts("thps4").includes("first_update_by_class"));
