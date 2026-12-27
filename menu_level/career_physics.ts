@@ -194,6 +194,8 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "random_part_by_redraw",
     "level_reset_at_run_start",
     "stick_to_ground_at_once",
+    "goal_clock_is_run_clock",
+    "first_update_by_class",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -226,8 +228,14 @@ export const SPARKS_END_OFF_RAIL: Readonly<Record<string, string>> = {
 };
 export const SPARKS_END = "sparks_end_off_the_rail";
 // Which source games' engines updated the goals after the objects and the skater each frame (THUG2: before them) - where;
-// made the engine difference goals_after_objects. THPS3 had no goal manager.
+// made the engine difference goals_after_objects. THPS3 had no goal manager: its run clock, which the goals stand in
+// for (goal_clock_is_run_clock), stepped after them (round TWINTH23).
 export const GOALS_AFTER_OBJECTS: Readonly<Record<string, string>> = {
+    THPS3:
+        "one task list, every task at priority 0, the newest first (0x004107E0): the objects (0x00484790 / 0x00494ED0 / " +
+        "0x00485020) and the " +
+        "skater, then the skate module's (0x00436920: the time left's beeps) and the clock module's made at start-up " +
+        "(0x0044A1A0: the run clock stepped at 0x0044A38F, then the spawned scripts 0x00428360 - ShouldEndRun)",
     THPS4:
         "one task list, every task at priority 0, the newest first (0x00405DF0): the objects and the skater (0x004B4EA0), " +
         "then the skate module made at start-up (0x004F7BB0 -> 0x004F9280: Game_Update)",
@@ -354,6 +362,21 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
             "the path follower each frame, 0x004A0D3F): the right row up x at, a line from |DistAbove| x 12 over to " +
             "|DistBelow| x 12 under, the cached triangle (0x0041CFA0) else the world (0x005061B0), the position the hit",
     },
+    // (round TWINTH23) a node object's first update cut short by its class
+    first_update_by_class: {
+        THPS3:
+            "each node object's task marks its first un-suspended call and does less in it: a game object's (0x00484790) " +
+            "runs its script (0x00427940) but not the base update 0x0048B630 (+0x41E), a pedestrian's (0x00494ED0) " +
+            "neither (+0x428), a vehicle's (0x00485020 -> 0x00484DB0) its motion 0x00484C00 but no script (+0x3CC)",
+    },
+    // (round TWINTH23) the goals' time limit is the run clock: exact, beeping as the game mode's clock
+    goal_clock_is_run_clock: {
+        THPS3:
+            "no goal manager: the run's time is the game mode's clock - ResetClock (0x0041EBB0 -> 0x00449CE0) and " +
+            "UnpauseClock in GameFlow_StartRun, stepped by ftol(frame x 1000) (0x0044A38F), the run over when its whole " +
+            "seconds reach the limit (ShouldEndRun 0x00422040 -> 0x00433D40: no 20 ms over, THUG2's 0x00553EA0); the " +
+            "time left (the limit - ms x 0.001F) beeps before the step (0x00437D10 -> 0x00437C80: from 10 s, rate 10)",
+    },
     // (round TWINTH22) the level reset at every run's start - THPS4.exe's and THUG.exe's GameFlow_StartRun run none
     level_reset_at_run_start: {
         THPS3:
@@ -365,7 +388,8 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
     // (round TWINTH9)
     new_objects_update_same_frame: {
         THPS3:
-            "each object its own task (0x00472A00, made at 0x00475D23 / 0x0047666E); a task added while the list runs " +
+            "each object its own task (a game object's 0x00484790 made in 0x00483320, a pedestrian's 0x00494ED0 in " +
+            "0x00494480, a vehicle's 0x00485020 in 0x004849E0); a task added while the list runs " +
             "(0x004107E0: stamped one pass back, the list marked changed) runs in that pass, the walk 0x004106F0 starting " +
             "again from the front (0x004107A0)",
         THPS4:

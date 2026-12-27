@@ -180,6 +180,7 @@ test("withEngineFacts: what a career's game's engine did added, once", () => {
         "no_robot_rail",
         RUN_START_RESEED,
         SPARKS_END,
+        GOALS_LATE,
         LANDING_GAPS,
         OBJECT_SOUND_RANGE,
         ...thps3Facts,
@@ -187,6 +188,7 @@ test("withEngineFacts: what a career's game's engine did added, once", () => {
     assert.deepEqual(withEngineFacts("THPS3", [RUN_START_RESEED]), [
         RUN_START_RESEED,
         SPARKS_END,
+        GOALS_LATE,
         LANDING_GAPS,
         OBJECT_SOUND_RANGE,
         ...thps3Facts,
@@ -441,4 +443,16 @@ test("withEngineFacts: node_angles_z_x_y for THPS3", () => {
     assert.ok(withEngineFacts("thps3").includes("node_angles_z_x_y"));
     assert.ok(!withEngineFacts("thps4").includes("node_angles_z_x_y"));
     assert.ok(!withEngineFacts("thug1").includes("node_angles_z_x_y"));
+});
+test("withEngineFacts: goal_clock_is_run_clock and goals_after_objects for THPS3 (round TWINTH23)", () => {
+    assert.ok(withEngineFacts("thps3").includes("goal_clock_is_run_clock"));
+    assert.ok(!withEngineFacts("thps4").includes("goal_clock_is_run_clock"));
+    assert.ok(!withEngineFacts("thug1").includes("goal_clock_is_run_clock"));
+    assert.ok(withEngineFacts("thps3").includes(GOALS_LATE));
+    assert.ok(!withEngineFacts("thug1").includes(GOALS_LATE));
+});
+test("withEngineFacts: first_update_by_class for THPS3 only (round TWINTH23)", () => {
+    assert.ok(withEngineFacts("thps3").includes("first_update_by_class"));
+    assert.ok(!withEngineFacts("thps4").includes("first_update_by_class"));
+    assert.ok(!withEngineFacts("thug1").includes("first_update_by_class"));
 });

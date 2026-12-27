@@ -2607,16 +2607,21 @@ script ported_career_level_goals {
 }
 script ported_career_own_run_start {
     GoalManager_PauseAllGoals
-    SpawnScript ported_career_own_run_start_spawned
+    if ShouldRunIntroScript {
+        SpawnScript ported_career_own_run_start_spawned
+    } else {
+        ported_career_own_run
+    }
 }
 script ported_career_own_run_start_spawned {
-    if ShouldRunIntroScript {
-        start_run = (ported_career_level_start_run)
-        if ScriptExists <start_run> {
-            printf "ported career: the level's start-of-run script"
-            <start_run>
-        }
+    start_run = (ported_career_level_start_run)
+    if ScriptExists <start_run> {
+        printf "ported career: the level's start-of-run script"
+        <start_run>
     }
+    ported_career_own_run
+}
+script ported_career_own_run {
     run = (ported_career_level_run)
     if ScriptExists <run> {
         printf "ported career: the level's run script"
@@ -4906,7 +4911,9 @@ const PROCESS_INTRO_ANCHOR = "script classic_mode_process_intro_cameras ";
 // (round REACH-T3GOALS, port decision D-146) A ported career's level with its own run (its entry's run_script - THPS3's)
 // runs it in place of classic's intro and end-of-run goal cameras: at the run's start (classic_mode_play_intro_cams, after
 // the goals are activated) ported_career_own_run_start - the goals paused, its start_run_script when due, its
-// run_script, then classic's done-with-intro (the goals unpaused: the clock runs) -; (round T3INTRO3) "due" is THPS3's
+// run_script, then classic's done-with-intro (the goals unpaused: the clock runs) - spawned only when the start_run_script
+// is due (it waits on its cameras), else at once (round TWINTH23: THPS3's GameFlow_StartRun runs its career block and
+// ResetClock / UnpauseClock in the run's first frame; spawned, they ran a frame late, the clock with them); (round T3INTRO3) "due" is THPS3's
 // ShouldRunIntroScript (THPS3.exe 0x00422AD0, the engine's - level_intro_script.h): its flag is set only by a level load
 // that changes level (0x00438BA0) and ReinsertSkaters (0x00422880), so StartRunScript (its goal intro, GameStart's
 // cameras, the score goals) runs once per level load - THPS3's career asked it in GameFlow_Startup, which a retry runs
