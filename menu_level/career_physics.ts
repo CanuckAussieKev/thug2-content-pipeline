@@ -541,7 +541,11 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
             "Pedestrian or a node with SuspendDistance; DefaultMovingObjectSuspendDistance x 12; 0: lod_dist1 x 12; " +
             "NeverSuspend / NoLOD never), test 0x004A16E0 (x, z, y squared) - THUG2 suspends only in a net game; " +
             "(round TWINTH20) nothing suspended while the skater's camera animation plays (0x004F9280 +0x8D8), and " +
-            "a far object keeps its base update (0x004A1840(0): radii, exception step, sounds, model, shadow)",
+            "a far object keeps its base update (0x004A1840(0): radii, exception step, sounds, model, shadow); " +
+            "(round TWINTH25) the test is the object's own, first thing in its task (0x00496A60, 0x004981A0, " +
+            "0x004992E0, 0x0049B2E0, 0x004AE290), so a far object doesn't move that frame, and is refused while its " +
+            "first-frames counter +0x2A4 isn't 0 (3 from 0x0049F721, 3 and one off from vtable +0x4C 0x004A2240; one " +
+            "off per update proper, 0x004A2260 at 0x004A2469)",
     },
     // (round TWINTH20)
     random_part_by_redraw: {
