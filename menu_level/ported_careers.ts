@@ -869,6 +869,10 @@ const LAYER_REWRITES: Readonly<Record<string, () => ReadonlyMap<number, Rewrite>
             renameRewrite("PauseGameFlow", LEVEL_PAUSE_GAME_FLOW),
             renameRewrite("UnpauseGameFlow", LEVEL_UNPAUSE_GAME_FLOW),
         ]),
+    // (round T1STATS) No SwitchToMenu rewrite for THPS4 / THUG1: neither engine shows a menu for it - THPS4's command only
+    // answers true (its GameFlow_End's stats_menu / savegame_yesno_menu / end_run_menu statements are left out, the same),
+    // THUG1 has no such command and its layer runs THUG1's own SwitchToMenu script (a printf) - core level_pause.ts
+    // switchToMenuRewrite.
     THPS4: () => new Map([careerLevelRewrite()]),
     THUG1: () => new Map([careerLevelRewrite()]),
 };
