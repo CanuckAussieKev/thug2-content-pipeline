@@ -1,0 +1,680 @@
+[
+    {
+        "game": "anteara",
+        "name": "Anteara_ExitVehicle_Working",
+        "max": 1,
+        "why": "Anteara Mod's own: the mod's file makes the use and neither the mod nor THUG2 defines the name as used - as the mod has it, the user's own mod (anteara/scripts/game/Levels.qb request_level)"
+    },
+    {
+        "game": "anteara",
+        "name": "ObjectExists",
+        "max": 1,
+        "why": "Anteara Mod's own: the mod's file makes the use and neither the mod nor THUG2 defines the name as used - as the mod has it, the user's own mod (anteara/scripts/game/menu/Anteara_Stuff/Anteara_Menus.qb anteara_failsafe)"
+    },
+    {
+        "game": "anteara",
+        "name": "ped_chase_count",
+        "max": 1,
+        "why": "Anteara Mod's own: the mod's file makes the use and neither the mod nor THUG2 defines the name as used - as the mod has it, the user's own mod (anteara/scripts/game/ped/Sk6Ped_StateLogic.qb STATECONTROL_chasecatch)"
+    },
+    {
+        "game": "anteara",
+        "name": "TrickLand",
+        "max": 1,
+        "why": "Anteara Mod's own: the mod's file makes the use and neither the mod nor THUG2 defines the name as used - as the mod has it, the user's own mod (anteara/scripts/game/skater/manualtricks.qb OneButtonTest)"
+    },
+    {
+        "game": "overlay",
+        "name": "#4917d1e6",
+        "max": 1,
+        "why": "THUG2's own model script (a model file no level's strings name: never loaded): the name is one THUG2's data spells only by checksum and defines nowhere (models/Obj_Bucket/Obj_Bucket.qb #e2308ffb)"
+    },
+    {
+        "game": "overlay",
+        "name": "#a972042c",
+        "max": 1,
+        "why": "THUG2's own model script (a model file no level's strings name: never loaded): the name is one THUG2's data spells only by checksum and defines nowhere (models/light_airplane01/light_airplane01.qb #4a2ff819)"
+    },
+    {
+        "game": "overlay",
+        "name": "#c653ccb8",
+        "max": 1,
+        "why": "THUG2's own model script (a model file no level's strings name: never loaded): the name is one THUG2's data spells only by checksum and defines nowhere (models/light_airplane01/light_airplane01.qb #47cc9aa6)"
+    },
+    {
+        "game": "overlay",
+        "name": "null_script",
+        "max": 1,
+        "why": "null_script as a \"no handler\" event script: defined by neither THUG2 nor the source game (THUG2's own mainmenu_cas.qb uses it so too) - the event runs nothing, as in the original (scripts/game/menu/gamemenu_pause.qb level_editor_enter)"
+    },
+    {
+        "game": "overlay",
+        "name": "ShadowSkaterOptionsTricks",
+        "max": 1,
+        "why": "never run: TRGP_shadowtriggerScript's trigger is taken off the skate shop's node (make_menu_level SHOP_FRONT_END_TRIGGERS: the front end's shadow skater) - its call of the main menu's ShadowSkaterOptionsTricks is never reached (levels/skateshop/skateshop.qb TRGP_shadowtriggerScript)"
+    },
+    {
+        "game": "overlay",
+        "name": "SkateShopDummyAI",
+        "max": 1,
+        "why": "OPEN (this round): THPS3's boardselect.qb LookAtBoard, brought under its own name, goes to SkateShopDummyAI (mainmenu.qb), which the career installs as its shop skater's idle (career_tricks.ts) and not under its own name (scripts/game/Levels.qb LookAtBoard)"
+    },
+    {
+        "game": "overlay",
+        "name": "TR_Electrical_Smash",
+        "max": 1,
+        "why": "THUG2's own: the skate shop level's nodes are THUG2's mainmenu.qb node array (make_menu_level skateshopNodes); this node's script calls a script of another THUG2 level (Training) that the main menu never loads - THUG2's main menu runs nothing for it either (levels/skateshop/skateshop.qb TB_Electrical_Upper_02Script)"
+    },
+    {
+        "game": "thaw",
+        "name": "ChangeNodeFlag",
+        "max": 2,
+        "why": "TP-73 (the user, 2026-12-08): THUGPRO's goal / level scripts call it; neither THUGPRO nor THUG2 defines it (THUGPRO's installed archives searched: used, never defined) - a no-op in both (levels/z_sr/z_sr.qb Z_SR_Start_Crane_setup; levels/z_sr/z_sr.qb Z_SR_Gaps6_Deactivate)"
+    },
+    {
+        "game": "thaw",
+        "name": "CinematicCamera_DoMorph",
+        "max": 30,
+        "why": "TP-73 (the user, 2026-12-08): THUGPRO's goal / level scripts call it; neither THUGPRO nor THUG2 defines it (THUGPRO's installed archives searched: used, never defined) - a no-op in both (levels/z_dn/z_dn.qb Z_DN_HighScore; levels/z_dn/z_dn.qb Z_DN_ProScore; levels/z_dn/z_dn.qb Z_DN_SickScore)"
+    },
+    {
+        "game": "thaw",
+        "name": "DisableAbility",
+        "max": 3,
+        "why": "TP-73 (the user, 2026-12-08): THUGPRO's goal / level scripts call it; neither THUGPRO nor THUG2 defines it (THUGPRO's installed archives searched: used, never defined) - a no-op in both (levels/z_sr/z_sr.qb Z_SR_Disable_BertSlide1; levels/z_sr/z_sr.qb Z_SR_Disable_BertSlide2; levels/z_sr/z_sr.qb Z_SR_Disable_BertSlide3)"
+    },
+    {
+        "game": "thaw",
+        "name": "DT_Wallplant_Slomo",
+        "max": 2,
+        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/z_dt/z_dt.qb Z_DT_DT_graf_tunnel_closed01Script; levels/z_dt/z_dt.qb Z_DT_DT_Underground_Walls03Script)"
+    },
+    {
+        "game": "thaw",
+        "name": "EnableAbility",
+        "max": 2,
+        "why": "TP-73 (the user, 2026-12-08): THUGPRO's goal / level scripts call it; neither THUGPRO nor THUG2 defines it (THUGPRO's installed archives searched: used, never defined) - a no-op in both (levels/z_sr/z_sr.qb Z_SR_Enable_Skitch; levels/z_sr/z_sr.qb Z_SR_Enable_BertSlide)"
+    },
+    {
+        "game": "thaw",
+        "name": "exit_telescope_cam",
+        "max": 1,
+        "why": "TP-73 (the user, 2026-12-08): THUGPRO's goal / level scripts call it; neither THUGPRO nor THUG2 defines it (THUGPRO's installed archives searched: used, never defined) - a no-op in both (levels/z_sr/z_sr.qb Z_SR_Gaps5_Deactivate)"
+    },
+    {
+        "game": "thaw",
+        "name": "goal_piece_goals_add_goals",
+        "max": 1,
+        "why": "TP-73 (the user, 2026-12-08): THUGPRO's goal / level scripts call it; neither THUGPRO nor THUG2 defines it (THUGPRO's installed archives searched: used, never defined) - a no-op in both (levels/z_sr/z_sr.qb Z_SR_Goals)"
+    },
+    {
+        "game": "thaw",
+        "name": "GoalManager_SetFloatTipVisibility",
+        "max": 1,
+        "why": "TP-73 (the user, 2026-12-08): THUGPRO's goal / level scripts call it; neither THUGPRO nor THUG2 defines it (THUGPRO's installed archives searched: used, never defined) - a no-op in both (levels/z_sr/z_sr.qb Z_SR_Gaps6_Deactivate)"
+    },
+    {
+        "game": "thaw",
+        "name": "GoalManager_UnHideFloatTips",
+        "max": 1,
+        "why": "TP-73 (the user, 2026-12-08): THUGPRO's goal / level scripts call it; neither THUGPRO nor THUG2 defines it (THUGPRO's installed archives searched: used, never defined) - a no-op in both (levels/z_sr/z_sr.qb Z_SR_Start_Crane_setup)"
+    },
+    {
+        "game": "thaw",
+        "name": "iscreated",
+        "max": 4,
+        "why": "TP-73 (the user, 2026-12-08): THUGPRO's goal / level scripts call it; neither THUGPRO nor THUG2 defines it (THUGPRO's installed archives searched: used, never defined) - a no-op in both (levels/z_dn/z_dn.qb Z_DN_Barrier_Start_Create; levels/z_sr/z_sr.qb Z_SR_Gaps5_Deactivate; levels/z_sr/z_sr.qb Z_SR_Start_Crane_setup)"
+    },
+    {
+        "game": "thaw",
+        "name": "LV_TRG_BreakTheBank",
+        "max": 1,
+        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/z_lv/z_lv.qb Z_LV_event_01Script)"
+    },
+    {
+        "game": "thaw",
+        "name": "m_zdtgaps23_gameplay_tag_EndGap2",
+        "max": 1,
+        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/z_dt/z_dt.qb Z_DT_CT_CornerRamp_HJScript)"
+    },
+    {
+        "game": "thaw",
+        "name": "m_zdtgaps23_gameplay_tag_EndGap3",
+        "max": 1,
+        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/z_dt/z_dt.qb Z_DT_DT_LoadingDock_BuildingA04_TAGScript)"
+    },
+    {
+        "game": "thaw",
+        "name": "SM_FerrisCarBalanceReset",
+        "max": 1,
+        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (models/thaw/veh/veh_sm_ferriscar/thaw_veh_sm_ferriscar.qb thaw_veh_sm_ferriscar_TRG_Rail01Script)"
+    },
+    {
+        "game": "thaw",
+        "name": "SR_derrick_ring_go",
+        "max": 1,
+        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (models/thaw/veh/sr/veh_derrick_ring/thaw_veh_derrick_ring.qb thaw_veh_derrick_ring_rail_derrickring_06Script)"
+    },
+    {
+        "game": "thaw",
+        "name": "SZ_EnterSand",
+        "max": 3,
+        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/sz/sz.qb Z_SZ_Beach_TopScript; levels/sz/sz.qb Z_SZ_Beach_Top02Script; levels/sz/sz.qb Z_SZ_Beach_West01Script)"
+    },
+    {
+        "game": "thaw",
+        "name": "SZ_Natas_Meters_Check",
+        "max": 8,
+        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/sz/sz.qb TRG_SingleNode_Meter04Script; levels/sz/sz.qb TRG_SingleNode_Meter03Script; levels/sz/sz.qb TRG_SingleNode_Meter02Script)"
+    },
+    {
+        "game": "thaw",
+        "name": "Z_DT_Bike_ContinueGap10",
+        "max": 1,
+        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/z_dt/z_dt.qb Z_DT_DT_graf_tunnel_closed01Script)"
+    },
+    {
+        "game": "thaw",
+        "name": "Z_HO_BowlingPin",
+        "max": 1,
+        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/z_ho/z_ho.qb Z_HO_TRGP_BowlingPinScript)"
+    },
+    {
+        "game": "thaw",
+        "name": "Z_HO_CavemanCombo_Gap_Start",
+        "max": 2,
+        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/z_ho/z_ho.qb Z_HO_TRG_Rail_VelvetRope37Script; levels/z_ho/z_ho.qb Z_HO_TRG_Rail_Bleacher39Script)"
+    },
+    {
+        "game": "thaw",
+        "name": "Z_HO_CavemanSeriesEasy_Check",
+        "max": 1,
+        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/z_ho/z_ho.qb Z_HO_TRG_Rail_VelvetRope37Script)"
+    },
+    {
+        "game": "thaw",
+        "name": "Z_SV2_Hydrant",
+        "max": 1,
+        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/z_sv2/z_sv2.qb Z_SV2_TRG_Railnode_652Script)"
+    },
+    {
+        "game": "thaw",
+        "name": "Z_SV2_Hydrant2",
+        "max": 1,
+        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/z_sv2/z_sv2.qb Z_SV2_TRG_Railnode_757Script)"
+    },
+    {
+        "game": "thaw",
+        "name": "Z_SV2_Hydrant3",
+        "max": 1,
+        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/z_sv2/z_sv2.qb Z_SV2_TRG_Railnode_756Script)"
+    },
+    {
+        "game": "thp8",
+        "name": "Z_Inschool_Ditch_block",
+        "max": 6,
+        "why": "OPEN (this round): THP8's level script calls a script of the source game's that the converter doesn't bring (not in the level's own files nor THUGPRO's) - a bring gap to trace in the thp8 converter (levels/thp8_net_beavervalley/thp8_net_beavervalley.qb Z_Inschool_g_school_ghetto_ditch_waterScript; levels/thp8_net_beavervalley/thp8_net_beavervalley.qb Z_Inschool_g_school_ghetto_ditch_water02Script; levels/thp8_net_beavervalley/thp8_net_beavervalley.qb Z_Inschool_TRGP_lock_ghetto_ditch_block01Script)"
+    },
+    {
+        "game": "thpg",
+        "name": "z_bw_bridge_kill_dirt_offline",
+        "max": 1,
+        "why": "OPEN (this round): THPG's level script calls a script of the source game's that the converter doesn't bring (not in the level's own files nor THUGPRO's) - a bring gap to trace in the thpg converter (levels/thpg_net_wholeworld/thpg_net_wholeworld.qb z_bw_bridge_kill)"
+    },
+    {
+        "game": "thpg",
+        "name": "Z_Slums_Bldg_Int_Kill",
+        "max": 2,
+        "why": "OPEN (this round): THPG's level script calls a script of the source game's that the converter doesn't bring (not in the level's own files nor THUGPRO's) - a bring gap to trace in the thpg converter (levels/thpg_net_philly/thpg_net_philly.qb Z_Slums_Bldg_Int_Kill_Proxim; levels/thpg_net_wholeworld/thpg_net_wholeworld.qb Z_Slums_Bldg_Int_Kill_Proxim)"
+    },
+    {
+        "game": "thps4",
+        "name": "#ee19d1b8",
+        "max": 2,
+        "why": "OPEN (this round): THPS4's specialitems_bmx.qb bmx_collision_details is copied as data into Kona's files, the TriggerScript it names (Bmx_Collision_Script, specialitems_bmx.qb) isn't brought - a bring gap in the THPS4 converter's data globals (levels/kon/kon.qb global bmx_collision_details)"
+    },
+    {
+        "game": "thps4",
+        "name": "Alc_Goal_Race3_DeactivateSpawn",
+        "max": 1,
+        "why": "the source's own: THPS4's alc level script Alc_Goal_Race3_Deactivate spawns Alc_Goal_Race3_DeactivateSpawn, which THPS4 defines nowhere (every staged THPS4 file searched; core script_port round NODROP keeps the statement: THPS4's lookup found nothing, THUG2's QbScript::bind_script 0x00474540 the same) - as per the original, nothing runs (levels/alc/alc_career.qb Alc_Goal_Race3_Deactivate)"
+    },
+    {
+        "game": "thps4",
+        "name": "Bmx_Collision_Script",
+        "max": 1,
+        "why": "OPEN (this round): THPS4's specialitems_bmx.qb bmx_collision_details is copied as data into Kona's files, the TriggerScript it names (Bmx_Collision_Script, specialitems_bmx.qb) isn't brought - a bring gap in the THPS4 converter's data globals (levels/kon/kon_career.qb global bmx_collision_details)"
+    },
+    {
+        "game": "thps4",
+        "name": "PlaySkaterStream",
+        "max": 1,
+        "why": "OPEN (this round): THPS4's SkateshopGO runs `Skater:PlaySkaterStream` - a member of THPS4's skater (THPS4.exe 0x004D5184, thps4_voice.ts), a C function in THUG2 (0x005B4AF0), which THUG2 runs on no object (run_command_on: false) - the career's skater-select 'go' line isn't played; THUG2's PlaySkaterStream is the command of the same meaning, the translation to make (scripts/game/Levels.qb thps4_set_SkateshopGO)"
+    },
+    {
+        "game": "thps4",
+        "name": "sch_horse_spot01",
+        "max": 4,
+        "why": "the source's own data: THPS4's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/kon/kon_career.qb global thps4_goal_horse_genericParams; levels/lon/lon_career.qb global thps4_goal_horse_genericParams; levels/sf2/sf2_career.qb global thps4_goal_horse_genericParams) - as per the original"
+    },
+    {
+        "game": "thps4",
+        "name": "sch_horse_spot02",
+        "max": 4,
+        "why": "the source's own data: THPS4's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/kon/kon_career.qb global thps4_goal_horse_genericParams; levels/lon/lon_career.qb global thps4_goal_horse_genericParams; levels/sf2/sf2_career.qb global thps4_goal_horse_genericParams) - as per the original"
+    },
+    {
+        "game": "thps4",
+        "name": "sch_horse_spot03",
+        "max": 4,
+        "why": "the source's own data: THPS4's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/kon/kon_career.qb global thps4_goal_horse_genericParams; levels/lon/lon_career.qb global thps4_goal_horse_genericParams; levels/sf2/sf2_career.qb global thps4_goal_horse_genericParams) - as per the original"
+    },
+    {
+        "game": "thps4",
+        "name": "sch_race2_waypoint_1",
+        "max": 3,
+        "why": "the source's own data: THPS4's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/alc/alc_career.qb global thps4_Goal_Race2_GenericParams; levels/jnk/jnk_career.qb global thps4_Goal_Race2_GenericParams; levels/sf2/sf2_career.qb global thps4_Goal_Race2_GenericParams) - as per the original"
+    },
+    {
+        "game": "thps4",
+        "name": "sch_race2_waypoint_2",
+        "max": 3,
+        "why": "the source's own data: THPS4's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/alc/alc_career.qb global thps4_Goal_Race2_GenericParams; levels/jnk/jnk_career.qb global thps4_Goal_Race2_GenericParams; levels/sf2/sf2_career.qb global thps4_Goal_Race2_GenericParams) - as per the original"
+    },
+    {
+        "game": "thps4",
+        "name": "sch_race2_waypoint_3",
+        "max": 3,
+        "why": "the source's own data: THPS4's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/alc/alc_career.qb global thps4_Goal_Race2_GenericParams; levels/jnk/jnk_career.qb global thps4_Goal_Race2_GenericParams; levels/sf2/sf2_career.qb global thps4_Goal_Race2_GenericParams) - as per the original"
+    },
+    {
+        "game": "thps4",
+        "name": "sch_race2_waypoint_4",
+        "max": 3,
+        "why": "the source's own data: THPS4's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/alc/alc_career.qb global thps4_Goal_Race2_GenericParams; levels/jnk/jnk_career.qb global thps4_Goal_Race2_GenericParams; levels/sf2/sf2_career.qb global thps4_Goal_Race2_GenericParams) - as per the original"
+    },
+    {
+        "game": "thps4",
+        "name": "sch_race3_waypoint_1",
+        "max": 2,
+        "why": "the source's own data: THPS4's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/alc/alc_career.qb global thps4_Goal_Race3_GenericParams; levels/sch/sch_career.qb global thps4_Goal_Race3_GenericParams) - as per the original"
+    },
+    {
+        "game": "thps4",
+        "name": "sch_race3_waypoint_2",
+        "max": 2,
+        "why": "the source's own data: THPS4's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/alc/alc_career.qb global thps4_Goal_Race3_GenericParams; levels/sch/sch_career.qb global thps4_Goal_Race3_GenericParams) - as per the original"
+    },
+    {
+        "game": "thps4",
+        "name": "sch_race3_waypoint_3",
+        "max": 2,
+        "why": "the source's own data: THPS4's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/alc/alc_career.qb global thps4_Goal_Race3_GenericParams; levels/sch/sch_career.qb global thps4_Goal_Race3_GenericParams) - as per the original"
+    },
+    {
+        "game": "thps4",
+        "name": "sch_race3_waypoint_4",
+        "max": 2,
+        "why": "the source's own data: THPS4's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/alc/alc_career.qb global thps4_Goal_Race3_GenericParams; levels/sch/sch_career.qb global thps4_Goal_Race3_GenericParams) - as per the original"
+    },
+    {
+        "game": "thps4",
+        "name": "sch_race_waypoint_1",
+        "max": 7,
+        "why": "the source's own data: THPS4's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/alc/alc_career.qb global thps4_Goal_Race_GenericParams; levels/cnv/cnv_career.qb global thps4_Goal_Race_GenericParams; levels/hof/hof_career.qb global thps4_Goal_Race_GenericParams) - as per the original"
+    },
+    {
+        "game": "thps4",
+        "name": "sch_race_waypoint_2",
+        "max": 7,
+        "why": "the source's own data: THPS4's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/alc/alc_career.qb global thps4_Goal_Race_GenericParams; levels/cnv/cnv_career.qb global thps4_Goal_Race_GenericParams; levels/hof/hof_career.qb global thps4_Goal_Race_GenericParams) - as per the original"
+    },
+    {
+        "game": "thps4",
+        "name": "sch_race_waypoint_3",
+        "max": 7,
+        "why": "the source's own data: THPS4's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/alc/alc_career.qb global thps4_Goal_Race_GenericParams; levels/cnv/cnv_career.qb global thps4_Goal_Race_GenericParams; levels/hof/hof_career.qb global thps4_Goal_Race_GenericParams) - as per the original"
+    },
+    {
+        "game": "thps4",
+        "name": "sch_race_waypoint_4",
+        "max": 7,
+        "why": "the source's own data: THPS4's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/alc/alc_career.qb global thps4_Goal_Race_GenericParams; levels/cnv/cnv_career.qb global thps4_Goal_Race_GenericParams; levels/hof/hof_career.qb global thps4_Goal_Race_GenericParams) - as per the original"
+    },
+    {
+        "game": "thug1",
+        "name": "FlipGrabBlend",
+        "max": 1,
+        "why": "the source's own: THUG1's trick set (its airtricks) names FlipGrabBlend as a trick's script, which THUG1 defines nowhere (THPS3 / THPS4 have it) - as per the original (scripts/game/Levels.qb global thug1_trick_set)"
+    },
+    {
+        "game": "thug1",
+        "name": "instant_tod_change",
+        "max": 1,
+        "why": "TP-73 (the user, 2026-12-08): THUGPRO's goal / level scripts call it; neither THUGPRO nor THUG2 defines it (THUGPRO's installed archives searched: used, never defined) - a no-op in both (levels/sj/sj.qb SJ_Goal_Comp_Deactivate)"
+    },
+    {
+        "game": "thug1",
+        "name": "NJ_Goal_Race2_GotThere",
+        "max": 2,
+        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/nj/nj.qb THUGPRO_TRG_G_RACE2_RaceNav01Script)"
+    },
+    {
+        "game": "thug1",
+        "name": "sch_horse_spot01",
+        "max": 2,
+        "why": "the source's own data: THUG1's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/fl/fl_career.qb global thug1_goal_horse_genericParams; levels/vc/vc_career.qb global thug1_goal_horse_genericParams) - as per the original"
+    },
+    {
+        "game": "thug1",
+        "name": "sch_horse_spot02",
+        "max": 2,
+        "why": "the source's own data: THUG1's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/fl/fl_career.qb global thug1_goal_horse_genericParams; levels/vc/vc_career.qb global thug1_goal_horse_genericParams) - as per the original"
+    },
+    {
+        "game": "thug1",
+        "name": "sch_horse_spot03",
+        "max": 2,
+        "why": "the source's own data: THUG1's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/fl/fl_career.qb global thug1_goal_horse_genericParams; levels/vc/vc_career.qb global thug1_goal_horse_genericParams) - as per the original"
+    },
+    {
+        "game": "thug1",
+        "name": "sch_race2_waypoint_1",
+        "max": 1,
+        "why": "the source's own data: THUG1's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/ru/ru_career.qb global thug1_Goal_Race2_GenericParams) - as per the original"
+    },
+    {
+        "game": "thug1",
+        "name": "sch_race2_waypoint_2",
+        "max": 1,
+        "why": "the source's own data: THUG1's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/ru/ru_career.qb global thug1_Goal_Race2_GenericParams) - as per the original"
+    },
+    {
+        "game": "thug1",
+        "name": "sch_race2_waypoint_3",
+        "max": 1,
+        "why": "the source's own data: THUG1's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/ru/ru_career.qb global thug1_Goal_Race2_GenericParams) - as per the original"
+    },
+    {
+        "game": "thug1",
+        "name": "sch_race2_waypoint_4",
+        "max": 1,
+        "why": "the source's own data: THUG1's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/ru/ru_career.qb global thug1_Goal_Race2_GenericParams) - as per the original"
+    },
+    {
+        "game": "thug1",
+        "name": "sch_race3_waypoint_1",
+        "max": 1,
+        "why": "the source's own data: THUG1's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/ru/ru_career.qb global thug1_Goal_Race3_GenericParams) - as per the original"
+    },
+    {
+        "game": "thug1",
+        "name": "sch_race3_waypoint_2",
+        "max": 1,
+        "why": "the source's own data: THUG1's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/ru/ru_career.qb global thug1_Goal_Race3_GenericParams) - as per the original"
+    },
+    {
+        "game": "thug1",
+        "name": "sch_race3_waypoint_3",
+        "max": 1,
+        "why": "the source's own data: THUG1's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/ru/ru_career.qb global thug1_Goal_Race3_GenericParams) - as per the original"
+    },
+    {
+        "game": "thug1",
+        "name": "sch_race3_waypoint_4",
+        "max": 1,
+        "why": "the source's own data: THUG1's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/ru/ru_career.qb global thug1_Goal_Race3_GenericParams) - as per the original"
+    },
+    {
+        "game": "thug1",
+        "name": "sch_race4_waypoint_1",
+        "max": 1,
+        "why": "the source's own data: THUG1's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/ru/ru_career.qb global thug1_Goal_Race4_GenericParams) - as per the original"
+    },
+    {
+        "game": "thug1",
+        "name": "sch_race4_waypoint_2",
+        "max": 1,
+        "why": "the source's own data: THUG1's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/ru/ru_career.qb global thug1_Goal_Race4_GenericParams) - as per the original"
+    },
+    {
+        "game": "thug1",
+        "name": "sch_race4_waypoint_3",
+        "max": 1,
+        "why": "the source's own data: THUG1's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/ru/ru_career.qb global thug1_Goal_Race4_GenericParams) - as per the original"
+    },
+    {
+        "game": "thug1",
+        "name": "sch_race4_waypoint_4",
+        "max": 1,
+        "why": "the source's own data: THUG1's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/ru/ru_career.qb global thug1_Goal_Race4_GenericParams) - as per the original"
+    },
+    {
+        "game": "thug1",
+        "name": "sch_Race5_waypoint_1",
+        "max": 1,
+        "why": "the source's own data: THUG1's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/ru/ru_career.qb global thug1_Goal_Race5_GenericParams) - as per the original"
+    },
+    {
+        "game": "thug1",
+        "name": "sch_Race5_waypoint_2",
+        "max": 1,
+        "why": "the source's own data: THUG1's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/ru/ru_career.qb global thug1_Goal_Race5_GenericParams) - as per the original"
+    },
+    {
+        "game": "thug1",
+        "name": "sch_Race5_waypoint_3",
+        "max": 1,
+        "why": "the source's own data: THUG1's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/ru/ru_career.qb global thug1_Goal_Race5_GenericParams) - as per the original"
+    },
+    {
+        "game": "thug1",
+        "name": "sch_Race5_waypoint_4",
+        "max": 1,
+        "why": "the source's own data: THUG1's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/ru/ru_career.qb global thug1_Goal_Race5_GenericParams) - as per the original"
+    },
+    {
+        "game": "thug1",
+        "name": "sch_race_waypoint_1",
+        "max": 6,
+        "why": "the source's own data: THUG1's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/fl/fl_career.qb global thug1_Goal_Race_GenericParams; levels/nj/nj_career.qb global thug1_Goal_Race_GenericParams; levels/ny/ny_career.qb global thug1_Goal_Race_GenericParams) - as per the original"
+    },
+    {
+        "game": "thug1",
+        "name": "sch_race_waypoint_2",
+        "max": 6,
+        "why": "the source's own data: THUG1's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/fl/fl_career.qb global thug1_Goal_Race_GenericParams; levels/nj/nj_career.qb global thug1_Goal_Race_GenericParams; levels/ny/ny_career.qb global thug1_Goal_Race_GenericParams) - as per the original"
+    },
+    {
+        "game": "thug1",
+        "name": "sch_race_waypoint_3",
+        "max": 6,
+        "why": "the source's own data: THUG1's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/fl/fl_career.qb global thug1_Goal_Race_GenericParams; levels/nj/nj_career.qb global thug1_Goal_Race_GenericParams; levels/ny/ny_career.qb global thug1_Goal_Race_GenericParams) - as per the original"
+    },
+    {
+        "game": "thug1",
+        "name": "sch_race_waypoint_4",
+        "max": 6,
+        "why": "the source's own data: THUG1's goal_race.qb / goal_horse.qb Goal_Race*_GenericParams / goal_horse_genericParams default race_waypoints / spots name College's (sch) scripts, defined only in College's level file; each level's goal passes its own list (the copies in levels/fl/fl_career.qb global thug1_Goal_Race_GenericParams; levels/nj/nj_career.qb global thug1_Goal_Race_GenericParams; levels/ny/ny_career.qb global thug1_Goal_Race_GenericParams) - as per the original"
+    },
+    {
+        "game": "thug1",
+        "name": "script_change_tod",
+        "max": 1,
+        "why": "TP-73 (the user, 2026-12-08): THUGPRO's goal / level scripts call it; neither THUGPRO nor THUG2 defines it (THUGPRO's installed archives searched: used, never defined) - a no-op in both (levels/sj/sj.qb SCJ_Goal_Comp_Intro)"
+    },
+    {
+        "game": "thug1",
+        "name": "TeleportSkaterToNodeAndScatter",
+        "max": 8,
+        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/fl/fl_thugpro.qb FL_LEVEL_AREA_01_SETUP; levels/fl/fl_thugpro.qb FL_LEVEL_AREA_02_SETUP; levels/fl/fl_thugpro.qb FL_LEVEL_AREA_03_SETUP)"
+    },
+    {
+        "game": "thug1",
+        "name": "THUGPRO_Skater_BoardOnFire",
+        "max": 2,
+        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/ny/ny_thugpro.qb global NY_LevelChanges)"
+    },
+    {
+        "game": "thug1",
+        "name": "THUGPRO_Televator",
+        "max": 4,
+        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/hi/hi_thugpro.qb thugpro_HI_teleport1; levels/hi/hi_thugpro.qb thugpro_HI_teleport2)"
+    },
+    {
+        "game": "thug2",
+        "name": "ALC_Televator02",
+        "max": 1,
+        "why": "THUG2's own: THUG2's file of the same path makes the same use and THUG2 defines the name nowhere (levels/PH/PH.qb dt_tunnel04Script) - as per the original, THUG2 runs nothing for it (QbScript::run_command: \"script not found\", false)"
+    },
+    {
+        "game": "thug2",
+        "name": "AuthenticateClient",
+        "max": 1,
+        "why": "THUG2's own: THUG2's file of the same path makes the same use and THUG2 defines the name nowhere (scripts/game/net/net.qb spawn_dnas_authentication) - as per the original, THUG2 runs nothing for it (QbScript::run_command: \"script not found\", false)"
+    },
+    {
+        "game": "thug2",
+        "name": "BE_PaulieGrind",
+        "max": 1,
+        "why": "THUG2's own: THUG2's file of the same path makes the same use and THUG2 defines the name nowhere (levels/BE/BE_scripts.qb BE_Gap20_Goal_Intro) - as per the original, THUG2 runs nothing for it (QbScript::run_command: \"script not found\", false)"
+    },
+    {
+        "game": "thug2",
+        "name": "BE_WallDrop01b",
+        "max": 3,
+        "why": "THUG2's own: THUG2's file of the same path makes the same use and THUG2 defines the name nowhere (levels/TestLevel/TestLevel.qb g_wall05Script; levels/TestLevel/TestLevel.qb g_wall06Script; levels/TestLevel/TestLevel.qb g_wall07Script) - as per the original, THUG2 runs nothing for it (QbScript::run_command: \"script not found\", false)"
+    },
+    {
+        "game": "thug2",
+        "name": "BO_Ped_Music_Off",
+        "max": 1,
+        "why": "THUG2's own: THUG2's file of the same path makes the same use and THUG2 defines the name nowhere (levels/BO/BO.qb TRG_MusicPed_OffScript) - as per the original, THUG2 runs nothing for it (QbScript::run_command: \"script not found\", false)"
+    },
+    {
+        "game": "thug2",
+        "name": "BO_Shatter_Barrels",
+        "max": 1,
+        "why": "THUG2's own: THUG2's file of the same path makes the same use and THUG2 defines the name nowhere (levels/CA/CA.qb BO_Classic_Barrel_02Script) - as per the original, THUG2 runs nothing for it (QbScript::run_command: \"script not found\", false)"
+    },
+    {
+        "game": "thug2",
+        "name": "BO_Trickin",
+        "max": 1,
+        "why": "THUG2's own: THUG2's file of the same path makes the same use and THUG2 defines the name nowhere (levels/BO/BO.qb TRG_TrickinScript) - as per the original, THUG2 runs nothing for it (QbScript::run_command: \"script not found\", false)"
+    },
+    {
+        "game": "thug2",
+        "name": "BO_Trickin_Wait",
+        "max": 1,
+        "why": "THUG2's own: THUG2's file of the same path makes the same use and THUG2 defines the name nowhere (levels/BO/BO.qb TRG_Trickin_CheckScript) - as per the original, THUG2 runs nothing for it (QbScript::run_command: \"script not found\", false)"
+    },
+    {
+        "game": "thug2",
+        "name": "create_secrets_menu",
+        "max": 1,
+        "why": "THUG2's own: THUG2's file of the same path makes the same use and THUG2 defines the name nowhere (levels/mainmenu/mainmenu_cas.qb edit_skater_menu_exit) - as per the original, THUG2 runs nothing for it (QbScript::run_command: \"script not found\", false)"
+    },
+    {
+        "game": "thug2",
+        "name": "DownloadFace",
+        "max": 1,
+        "why": "THUG2's own: THUG2's file of the same path makes the same use and THUG2 defines the name nowhere (scripts/game/net/net.qb launch_face_download) - as per the original, THUG2 runs nothing for it (QbScript::run_command: \"script not found\", false)"
+    },
+    {
+        "game": "thug2",
+        "name": "goal_cat_create_menu",
+        "max": 1,
+        "why": "THUG2's own: THUG2's file of the same path makes the same use and THUG2 defines the name nowhere (scripts/game/goal_utilities.qb goal_cam_anim_post_success) - as per the original, THUG2 runs nothing for it (QbScript::run_command: \"script not found\", false)"
+    },
+    {
+        "game": "thug2",
+        "name": "goal_get_last_name",
+        "max": 1,
+        "why": "THUG2's own: THUG2's file of the same path makes the same use and THUG2 defines the name nowhere (scripts/game/goal_utilities.qb goal_cam_anim_play_single_element) - as per the original, THUG2 runs nothing for it (QbScript::run_command: \"script not found\", false)"
+    },
+    {
+        "game": "thug2",
+        "name": "goal_highcombo_exit_area",
+        "max": 1,
+        "why": "THUG2's own: THUG2's file of the same path makes the same use and THUG2 defines the name nowhere (levels/BO/BO_scripts.qb BO_RVCombo_Out) - as per the original, THUG2 runs nothing for it (QbScript::run_command: \"script not found\", false)"
+    },
+    {
+        "game": "thug2",
+        "name": "LA_Wheel_Spin",
+        "max": 1,
+        "why": "THUG2's own: THUG2's file of the same path makes the same use and THUG2 defines the name nowhere (levels/LA/LA.qb TRGP_Wheel_SpinScript) - as per the original, THUG2 runs nothing for it (QbScript::run_command: \"script not found\", false)"
+    },
+    {
+        "game": "thug2",
+        "name": "next_level_script",
+        "max": 1,
+        "why": "THUG2's own: THUG2's file of the same path makes the same use and THUG2 defines the name nowhere (scripts/game/gameflow.qb GameFlow_StartRun) - as per the original, THUG2 runs nothing for it (QbScript::run_command: \"script not found\", false)"
+    },
+    {
+        "game": "thug2",
+        "name": "null_script",
+        "max": 2,
+        "why": "THUG2's own: THUG2's file of the same path makes the same use and THUG2 defines the name nowhere (levels/mainmenu/mainmenu_cas.qb edit_skater_add_sticker_menu_item; levels/mainmenu/mainmenu_cas.qb create_cas_modifier_menu) - as per the original, THUG2 runs nothing for it (QbScript::run_command: \"script not found\", false)"
+    },
+    {
+        "game": "thug2",
+        "name": "Ped_M_Cheer_Sitting1",
+        "max": 1,
+        "why": "THUG2's own: THUG2's file of the same path makes the same use and THUG2 defines the name nowhere (levels/AU/AU_scripts.qb AU_Ped_BeachGuy) - as per the original, THUG2 runs nothing for it (QbScript::run_command: \"script not found\", false)"
+    },
+    {
+        "game": "thug2",
+        "name": "Ped_M_Cheer_SittingIdle2",
+        "max": 1,
+        "why": "THUG2's own: THUG2's file of the same path makes the same use and THUG2 defines the name nowhere (levels/AU/AU_scripts.qb AU_Ped_BeachGuy) - as per the original, THUG2 runs nothing for it (QbScript::run_command: \"script not found\", false)"
+    },
+    {
+        "game": "thug2",
+        "name": "Ped_M_Cheer_SittingIdle3",
+        "max": 1,
+        "why": "THUG2's own: THUG2's file of the same path makes the same use and THUG2 defines the name nowhere (levels/AU/AU_scripts.qb AU_Ped_BeachGuy) - as per the original, THUG2 runs nothing for it (QbScript::run_command: \"script not found\", false)"
+    },
+    {
+        "game": "thug2",
+        "name": "PH_BonkBush",
+        "max": 1,
+        "why": "THUG2's own: THUG2's file of the same path makes the same use and THUG2 defines the name nowhere (levels/PH/PH.qb Obj_Love_TrashcanScript) - as per the original, THUG2 runs nothing for it (QbScript::run_command: \"script not found\", false)"
+    },
+    {
+        "game": "thug2",
+        "name": "SC_School_Books1",
+        "max": 1,
+        "why": "THUG2's own: THUG2's file of the same path makes the same use and THUG2 defines the name nowhere (levels/SC/SC.qb SC_School_Books_Pile01Script) - as per the original, THUG2 runs nothing for it (QbScript::run_command: \"script not found\", false)"
+    },
+    {
+        "game": "thug2",
+        "name": "SC_School_Books2",
+        "max": 1,
+        "why": "THUG2's own: THUG2's file of the same path makes the same use and THUG2 defines the name nowhere (levels/SC/SC.qb SC_School_Books_Pile02Script) - as per the original, THUG2 runs nothing for it (QbScript::run_command: \"script not found\", false)"
+    },
+    {
+        "game": "thug2",
+        "name": "SC_School_Books3",
+        "max": 1,
+        "why": "THUG2's own: THUG2's file of the same path makes the same use and THUG2 defines the name nowhere (levels/SC/SC.qb SC_School_Books_Pile03Script) - as per the original, THUG2 runs nothing for it (QbScript::run_command: \"script not found\", false)"
+    },
+    {
+        "game": "thug2",
+        "name": "SC_School_Books4",
+        "max": 1,
+        "why": "THUG2's own: THUG2's file of the same path makes the same use and THUG2 defines the name nowhere (levels/SC/SC.qb SC_School_Books_Pile04Script) - as per the original, THUG2 runs nothing for it (QbScript::run_command: \"script not found\", false)"
+    },
+    {
+        "game": "thug2",
+        "name": "SC_School_Books5",
+        "max": 1,
+        "why": "THUG2's own: THUG2's file of the same path makes the same use and THUG2 defines the name nowhere (levels/SC/SC.qb SC_School_Books_Pile05Script) - as per the original, THUG2 runs nothing for it (QbScript::run_command: \"script not found\", false)"
+    },
+    {
+        "game": "thug2",
+        "name": "UnloadCaptureDeviceLibraries",
+        "max": 1,
+        "why": "THUG2's own: THUG2's file of the same path makes the same use and THUG2 defines the name nowhere (scripts/game/net/net.qb return_to_main_dnas) - as per the original, THUG2 runs nothing for it (QbScript::run_command: \"script not found\", false)"
+    }
+]
