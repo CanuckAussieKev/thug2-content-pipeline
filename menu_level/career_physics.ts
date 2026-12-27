@@ -197,6 +197,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "goal_clock_is_run_clock",
     "first_update_by_class",
     "hover_on_ms_clock",
+    "profile_equals_as_source",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -369,6 +370,15 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
             "the moving object update's bob (0x004A1C60-0x004A1CA9) takes its phase from the ms clock 0x00543E40 (the " +
             "vblank count 0x00B1F368 x 1000 / 60) modulo the period - THUG2's 0x00423740 from the game clock " +
             "(0x0044ECE0 + its offset 0x00696D60)",
+    },
+    // (round TWINTH25, port decision D-29) ProfileEquals asks the current profile when no skater runs the script, and
+    // knows trickstyle - the career's pros take their own pick-up sets (SetUpSkaterDefaults)
+    profile_equals_as_source: {
+        THPS3:
+            "ProfileEquals (0x00421440) with no skater object asks profile 0 (0x004385D0(0)) in a game of one player or " +
+            "the front end (0x0043A060, is_frontend 0x004342A0), else false - THUG2's 0x005AEF60 is false in a game of " +
+            "one player; its test 0x004AD590 knows is_pro, is_custom, trickstyle (the profile's +0x594), is_named, " +
+            "stance and body_type - THUG2's 0x0057FED0 no trickstyle",
     },
     // (round TWINTH23) a node object's first update cut short by its class
     first_update_by_class: {
