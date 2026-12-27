@@ -152,12 +152,30 @@ export function catalogue(game: Sources, out: string, only: readonly string[] | 
     print(`catalogue ${file}`);
 }
 
-// A file written under the props folder and, when the overlay is there, the same into it.
+// A file written under the props folder and, when the overlay is there, the same into it. (round PROPLINK) The
+// overlay's copy may be a link of the props folder's (sync): written there already, it is left; another file there is
+// replaced, never written through (it may be linked from elsewhere).
 function writeBoth(out: string, relative: string, data: Buffer): void {
-    for (const root of [path.join(out, PROPS_FOLDER), ...overlayRoot(out)]) {
+    const own = path.join(out, PROPS_FOLDER, ...relative.split("/"));
+    fs.mkdirSync(path.dirname(own), { recursive: true });
+    fs.writeFileSync(own, data);
+    for (const root of overlayRoot(out)) {
         const target = path.join(root, ...relative.split("/"));
+        if (sameFileOnDisk(own, target)) continue;
         fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.rmSync(target, { force: true });
         fs.writeFileSync(target, data);
+    }
+}
+
+// Whether two paths are one file on disk (hard links of it): its volume and file id.
+export function sameFileOnDisk(a: string, b: string): boolean {
+    try {
+        const x = fs.statSync(a, { bigint: true });
+        const y = fs.statSync(b, { bigint: true });
+        return x.dev === y.dev && x.ino === y.ino;
+    } catch {
+        return false;
     }
 }
 
@@ -297,17 +315,26 @@ export function objectsCensus(game: Sources, overlay: string | null, only: reado
     return total;
 }
 
-function copyTree(from: string, to: string): number {
+// Links `from` to `to` (a new file); false when it can't - then the file is copied (round PROPLINK: make_menu_level's
+// LinkGuard, overlay_build.ts).
+export type Link = (from: string, to: string) => boolean;
+
+// The props folder's files under `from` into `to`: each linked when `link` can, else copied. A file there already is
+// left when it is the same file on disk, else replaced - never written through: it may be a link of another folder's.
+function copyTree(from: string, to: string, link: Link | null = null): number {
     if (!fs.existsSync(from)) return 0;
     let n = 0;
     for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
         const a = path.join(from, entry.name);
         const b = path.join(to, entry.name);
-        if (entry.isDirectory()) n += copyTree(a, b);
+        if (entry.isDirectory()) n += copyTree(a, b, link);
         else if (entry.isFile() && entry.name !== "source.txt" && entry.name !== THUMB_STAMP) {
-            fs.mkdirSync(to, { recursive: true });
-            fs.copyFileSync(a, b);
             n += 1;
+            if (sameFileOnDisk(a, b)) continue;
+            fs.mkdirSync(to, { recursive: true });
+            fs.rmSync(b, { force: true });
+            if (link?.(a, b)) continue;
+            fs.copyFileSync(a, b);
         }
     }
     return n;
@@ -318,13 +345,15 @@ function syncPack(out: string, id: string): void {
         copyTree(path.join(out, PROPS_FOLDER, "levels", id), path.join(overlayDir, "levels", id));
 }
 
-// The packs and the pictures copied into an overlay folder (make_menu_level calls this after making it again).
-export function sync(out: string, overlay = path.join(out, OVERLAY)): number {
+// The packs and the pictures into an overlay folder (make_menu_level calls this after making it again): linked from
+// the props folder by `link` when it can (round PROPLINK: 6,203 files were copied on every level-editor add), else
+// copied. The count of files.
+export function sync(out: string, overlay = path.join(out, OVERLAY), link: Link | null = null): number {
     const props = path.join(out, PROPS_FOLDER);
     if (!fs.existsSync(props) || !fs.existsSync(overlay)) return 0;
     return (
-        copyTree(path.join(props, "levels"), path.join(overlay, "levels")) +
-        copyTree(path.join(props, "images"), path.join(overlay, "images"))
+        copyTree(path.join(props, "levels"), path.join(overlay, "levels"), link) +
+        copyTree(path.join(props, "images"), path.join(overlay, "images"), link)
     );
 }
 

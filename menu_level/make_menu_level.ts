@@ -1625,8 +1625,24 @@ async function main(): Promise<number> {
 
         // The level editor's prop packs and their pictures (prop_packs/prop_packs.ts: <game>\thug2-decomp-props), back
         // in the overlay made again.
-        const props = propPacks.sync(game, out);
-        if (props) print(`prop packs: ${props} file(s) copied from ${propPacks.PROPS_FOLDER}`);
+        // (round PROPLINK) Linked from it through the guard (read-only until the swap, as the overlay in use's links), else
+        // copied.
+        let propLinks = 0;
+        const props = propPacks.sync(
+            game,
+            out,
+            guard
+                ? (from, to) => {
+                      const linked = guard.link(from, to);
+                      if (linked) propLinks += 1;
+                      return linked;
+                  }
+                : null,
+        );
+        if (props)
+            print(
+                `prop packs: ${props} file(s) from ${propPacks.PROPS_FOLDER}, ${propLinks} linked, ${props - propLinks} copied`,
+            );
         // Last: the online level table (net_levels.ts) - every level's files are in the overlay now (the fingerprints).
         print(
             netLevels.writeNetLevels(
