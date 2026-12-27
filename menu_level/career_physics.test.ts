@@ -451,6 +451,12 @@ test("withEngineFacts: goal_clock_is_run_clock and goals_after_objects for THPS3
     assert.ok(withEngineFacts("thps3").includes(GOALS_LATE));
     assert.ok(!withEngineFacts("thug1").includes(GOALS_LATE));
 });
+test("withEngineFacts: hover_on_ms_clock for THPS4 only (round TWINTH24)", () => {
+    assert.ok(withEngineFacts("thps4").includes("hover_on_ms_clock"));
+    assert.ok(!withEngineFacts("thps3").includes("hover_on_ms_clock"));
+    assert.ok(!withEngineFacts("thug1").includes("hover_on_ms_clock"));
+});
+
 test("withEngineFacts: first_update_by_class for THPS3 only (round TWINTH23)", () => {
     assert.ok(withEngineFacts("thps3").includes("first_update_by_class"));
     assert.ok(!withEngineFacts("thps4").includes("first_update_by_class"));

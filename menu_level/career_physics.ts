@@ -196,6 +196,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "stick_to_ground_at_once",
     "goal_clock_is_run_clock",
     "first_update_by_class",
+    "hover_on_ms_clock",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -361,6 +362,13 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
             "every moving object class's vtable +0x54 is 0x004A8600 (Obj_StickToGround calls it at once, 0x004A7237; " +
             "the path follower each frame, 0x004A0D3F): the right row up x at, a line from |DistAbove| x 12 over to " +
             "|DistBelow| x 12 under, the cached triangle (0x0041CFA0) else the world (0x005061B0), the position the hit",
+    },
+    // (round TWINTH24) Obj_Hover's bob phased by the vblank ms clock, not the game clock
+    hover_on_ms_clock: {
+        THPS4:
+            "the moving object update's bob (0x004A1C60-0x004A1CA9) takes its phase from the ms clock 0x00543E40 (the " +
+            "vblank count 0x00B1F368 x 1000 / 60) modulo the period - THUG2's 0x00423740 from the game clock " +
+            "(0x0044ECE0 + its offset 0x00696D60)",
     },
     // (round TWINTH23) a node object's first update cut short by its class
     first_update_by_class: {
