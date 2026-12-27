@@ -1641,6 +1641,8 @@ async function main(): Promise<number> {
                 ),
             ),
         );
+        // (round TWINTH22) the career framework's scripts' source names, for the twin
+        print(portedCareers.writeSourceNames(out));
         // And the script values only the overlay has (net_values.ts): what the game never sends to THUG2's and
         // THUGPRO's players.
         // (round OVERLAYADD: the game's own values kept by its Data folder's stamp, each overlay file's by its stamp)

@@ -192,6 +192,8 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "square_up_while_paused",
     "suspend_as_source",
     "random_part_by_redraw",
+    "level_reset_at_run_start",
+    "stick_to_ground_at_once",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -345,6 +347,21 @@ export const WAIT_FRAMES_SIXTIETHS = "wait_frames_in_sixtieths";
 // (round T1DIFFS1) Engine differences the engine already had (for THPS3 / THPS4, stated in their converters), each with
 // the source games now known from their code to have worked so too - where. withEngineFacts adds them.
 export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+    // (round TWINTH22) a moving object stuck to the ground put at the ground's point at once
+    stick_to_ground_at_once: {
+        THPS4:
+            "every moving object class's vtable +0x54 is 0x004A8600 (Obj_StickToGround calls it at once, 0x004A7237; " +
+            "the path follower each frame, 0x004A0D3F): the right row up x at, a line from |DistAbove| x 12 over to " +
+            "|DistBelow| x 12 under, the cached triangle (0x0041CFA0) else the world (0x005061B0), the position the hit",
+    },
+    // (round TWINTH22) the level reset at every run's start - THPS4.exe's and THUG.exe's GameFlow_StartRun run none
+    level_reset_at_run_start: {
+        THPS3:
+            "gameflow.qb GameFlow_StartRun runs ResetLevel (0x0043A690 -> 0x004397A0) after ReplayInit in every mode but " +
+            "the park editor: the clean-up keeping the skaters 0x00438880(1) (every other object deleted, the spawned " +
+            "scripts killed 0x00428270), the node array parsed again 0x00419870(0, 0), +0xF2 = 0, the skaters' graffiti " +
+            "0x004BFB00",
+    },
     // (round TWINTH9)
     new_objects_update_same_frame: {
         THPS3:

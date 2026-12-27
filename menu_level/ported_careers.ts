@@ -2319,6 +2319,26 @@ export function careersGlobal(careers: readonly Career[]): string {
     return `${lines.join("\n")}\n`;
 }
 
+// (round TWINTH22) The career framework's scripts that run in a source game's script's place - the source's name of
+// each: `<ours> <source>` lines in the overlay's SOURCE_NAMES_FILE (writeSourceNames), as the converters' InNetGame
+// dispatches are named for the twin (tools/game/twin.ts sourceNamesText): it keys their random draws by the source's
+// name - THPS4's cash icon hovers in cash_icons.qb init_cash_icon (each icon's trigger script calls it), ours in
+// ported_career_cash_icon, which the THPS4 converter calls in its place (thps4_cash.ts iconInitCalls).
+export const SOURCE_NAMES_FILE = "source_names.txt";
+export const FRAMEWORK_SOURCE_SCRIPTS: Readonly<Record<string, string>> = {
+    ported_career_cash_icon: "init_cash_icon",
+};
+export function sourceNamesText(): string {
+    return Object.entries(FRAMEWORK_SOURCE_SCRIPTS)
+        .map(([ours, source]) => `${ours} ${source}\r\n`)
+        .join("");
+}
+export function writeSourceNames(overlay: string): string {
+    const file = path.join(overlay, SOURCE_NAMES_FILE);
+    fs.writeFileSync(file, sourceNamesText());
+    return `the framework's source names: ${file} (${Object.keys(FRAMEWORK_SOURCE_SCRIPTS).length})`;
+}
+
 // The scripts every game mode can reach (Levels.qb). ported_career_level: the active career's entry of a level (by its
 // load script) - `career` (its index), `level_info`. ported_career_level_open: whether a level of a career is open (its
 // flag, or a rule that holds now - start; goals / all, CAREER3's R1: the goals won over the listed levels'

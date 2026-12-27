@@ -34,6 +34,7 @@ import {
     casFilesText,
     DECK_LOCKED_TEXT,
     DECK_REFUSED_SCRIPT,
+    FRAMEWORK_SOURCE_SCRIPTS,
     FRONT_END_LEVEL_SCRIPTS,
     foreignBindings,
     gapMenuChanged,
@@ -44,8 +45,10 @@ import {
     PAUSE_EXIT_MUSIC_SCRIPT,
     perSkaterNs,
     REPLAY_SCRIPTS,
+    SOURCE_NAMES_FILE,
     saveImportText,
     shopGlobalScripts,
+    sourceNamesText,
     storyCasNextScript,
     storyEntryText,
     streamPacksBeside,
@@ -53,6 +56,7 @@ import {
     withFrontEndMenus,
     withLevelFlowKept,
     withStoryGoalManager,
+    writeSourceNames,
 } from "./ported_careers.ts";
 
 const CAREER: Career = {
@@ -877,6 +881,19 @@ test("cash: the career's goal_cash, the goal points bar shown for it", () => {
     );
     assert.match(panel, /font_face=small/);
     assert.throws(() => addToPanelStuff("script other {\n}\n", [cash]));
+});
+
+test("the framework's source names: each a script the overlay defines, with its source's name (round TWINTH22)", () => {
+    const levels = addToLevels(LEVELS, [CAREER]);
+    for (const [ours, source] of Object.entries(FRAMEWORK_SOURCE_SCRIPTS)) {
+        assert.match(levels, new RegExp(`^script ${ours} \\{`, "m"));
+        assert.match(sourceNamesText(), new RegExp(`^${ours} ${source}\r$`, "m"));
+    }
+    assert.equal(FRAMEWORK_SOURCE_SCRIPTS.ported_career_cash_icon, "init_cash_icon");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "srcnames-"));
+    writeSourceNames(dir);
+    assert.equal(fs.readFileSync(path.join(dir, SOURCE_NAMES_FILE), "utf8"), sourceNamesText());
+    fs.rmSync(dir, { recursive: true });
 });
 
 test("cash icons and the new level dialog: the overlay's scripts (round C4PROPTS)", () => {
