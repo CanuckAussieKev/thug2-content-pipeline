@@ -1452,7 +1452,11 @@ export const sourceDefinitionsOf = (career: Career): careerDefinitions.SourceDef
 // (round FSPAUSE2) The career's own NeverScript the pipeline injects into levels.qb (addToLevels) besides its source
 // layer: its trick set's, its Create-a-Skater set's, its cheats' and its front-end layer's - one list, which addToLevels
 // writes and addSourceDefinitions takes as the career's code (careerInjected).
-const injectedTricks = (c: Career): string | undefined => careerTricks.get(c)?.ns; // (round CAREERMOVES)
+// (round CAREERMOVES; round UNDEFHEADS: with its messages' scripts as every layer has used them by now - messagesNs)
+const injectedTricks = (c: Career): string | undefined => {
+    const tricks = careerTricks.get(c);
+    return tricks === undefined ? undefined : tricks.ns + tricks.messagesNs();
+};
 const injectedCas = (c: Career): string | undefined => careerCas.get(c)?.ns; // (round CAREERCAS)
 const injectedCheats = (c: Career): string | undefined => careerCheatsOf.get(c)?.ns; // (round T3CHEATS)
 const injectedFrontEnd = (c: Career): string | undefined => careerFrontEnd.get(c)?.ns; // (round CAREERSHOP2)

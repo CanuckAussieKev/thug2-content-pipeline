@@ -119,6 +119,7 @@ import * as scenicArt from "./scenic_art.ts"; // (pictures of the levels themsel
 import * as sourceNames from "./source_names.ts";
 import * as staleLevels from "./stale_levels.ts"; // (round STALEMSG: the game to reconvert for a level a check fails)
 import * as thugproNet from "./thugpro_net.ts"; // (THUGPRO's host flags and host scripts: TP-R17)
+import * as undefinedHeads from "./undefined_heads.ts"; // (round UNDEFHEADS: names called that nothing defines)
 
 const USAGE =
     "usage: make_menu_level.ts [--game GAME] [--out OUT] [--ns NS] [--frontend-fonts DIR] [--scenic-style a|b|c|off] [--art-choices FILE] [--compat thugpro|none]";
@@ -1625,8 +1626,24 @@ async function main(): Promise<number> {
 
         // The level editor's prop packs and their pictures (prop_packs/prop_packs.ts: <game>\thug2-decomp-props), back
         // in the overlay made again.
-        const props = propPacks.sync(game, out);
-        if (props) print(`prop packs: ${props} file(s) copied from ${propPacks.PROPS_FOLDER}`);
+        // (round PROPLINK) Linked from it through the guard (read-only until the swap, as the overlay in use's links), else
+        // copied.
+        let propLinks = 0;
+        const props = propPacks.sync(
+            game,
+            out,
+            guard
+                ? (from, to) => {
+                      const linked = guard.link(from, to);
+                      if (linked) propLinks += 1;
+                      return linked;
+                  }
+                : null,
+        );
+        if (props)
+            print(
+                `prop packs: ${props} file(s) from ${propPacks.PROPS_FOLDER}, ${propLinks} linked, ${props - propLinks} copied`,
+            );
         // Last: the online level table (net_levels.ts) - every level's files are in the overlay now (the fingerprints).
         print(
             netLevels.writeNetLevels(
@@ -1666,6 +1683,14 @@ async function main(): Promise<number> {
         for (const p of testProblems) print(`${values.add ? "WARNING" : "ERROR"} - negated left-out test: ${p}`);
         print(`negated left-out tests: ${leftOutTests.length}, ${testProblems.length} problem(s)`);
         if (testProblems.length > 0 && !values.add) return 1;
+        // (round UNDEFHEADS) And the names the overlay's scripts run that nothing defines where they run
+        // (undefined_heads.ts): statements, object calls, the scripts commands hand on, event handlers and node scripts,
+        // per scope - each listed with its reason; the same rule as the left-out tests.
+        const undefinedAudit = undefinedHeads.auditOverlayFull(game, out);
+        const undefinedProblems = undefinedHeads.gate(undefinedAudit.findings, undefinedHeads.readAllow());
+        for (const p of undefinedProblems) print(`${values.add ? "WARNING" : "ERROR"} - undefined name: ${p}`);
+        print(undefinedHeads.undefinedSummary(undefinedAudit.findings, undefinedProblems, undefinedAudit.notRun));
+        if (undefinedProblems.length > 0 && !values.add) return 1;
         // The checks on the overlay made (overlay_checks.ts): the level files' global names against the start files',
         // the waits the port made endless, the particle pictures the scripts name, the proximity nodes that kill each
         // other. A full run fails on any problem; the level editor's add (--add) on those the overlay in use hasn't.

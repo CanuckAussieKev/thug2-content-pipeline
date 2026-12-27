@@ -103,6 +103,12 @@ export interface TrickSet {
     // {<THUG2's name>=<the set's script> ...} (the engine's career_moves.h)
     layerGlobal: string;
     ns: string; // `<global> = {...}` and the scripts, NeverScript
+    // (round UNDEFHEADS) its messages' scripts (LayerMessages: the panel message, KillMessages' and ChangeLocalMessage's
+    // and the styles), as NeverScript - read when the overlay is written: the career's other layers translate with the
+    // set's rewrites (`rewrites`) after the set is made, and what they use is written then too. Before, only what the
+    // set's own scripts used was: THPS3's source layer's GameFlow_StartRun / _End / WaitForPanelDone called
+    // thps3_layer_kill_messages, defined nowhere - the run's messages were never taken away
+    messagesNs: () => string;
     // (round T4SEL) its special items made its game's own (career_special_items.ts)
     specialItems?: CareerSpecialItems;
     // (round SRCDEFS) the set's translated scripts, by their names in the overlay - the career's code
@@ -1614,7 +1620,6 @@ export function buildTrickSet(
     const soundNs = madeSounds === undefined ? "" : loaderNs(id, madeSounds, names);
     const scriptsNs =
         (translatedOut.size ? compileScripts(translatedOut, names) : "") +
-        (written?.ns() ?? "") +
         blood.ns +
         (engineParticles?.ns ?? "") +
         (shopRuns ? `script ${noInit} {\n}\n` : "") +
@@ -1664,6 +1669,7 @@ export function buildTrickSet(
         fields,
         layerGlobal,
         ns,
+        messagesNs: () => written?.ns() ?? "",
         translated: translatedOut,
         layerNames: installs.map(([k]) => k),
         rewrites,
