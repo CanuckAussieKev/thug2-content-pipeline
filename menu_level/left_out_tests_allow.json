@@ -58,5 +58,17 @@
         "command": "ve_can_do_teleport_zone",
         "max": 2,
         "why": "WP_Bridge_Secret_Enter / WP_Sewers_Exit (net wholeworld): `if NOT ve_can_do_teleport_zone return` guards THPG's change to another zone (PauseGame, do_autosave, change_level to Load_Z_Secret / Load_Z_WP_Bridge - all left out: the port's level is one world, it changes to no other). After the test the port has only a `wait 5 frames` and an empty `if`: either answer, nothing runs."
+    },
+    {
+        "game": "thaw",
+        "command": "GoalManager_GoalFlagSet",
+        "max": 1,
+        "why": "LV_TRG_BreakTheBank (z_lv free skate): THAW's own script, run outside net games since round TPCALLEES 2 (TPN-THAW-4: THUGPRO's copy in net games only). The test sits inside `if GoalManager_GoalExists name=LV_Goal_Gaps12` - a goal of THAW's classic mode, which the port's free skate never adds (no AddGoal of it in the converted level): the outer test is false there and the branch never runs."
+    },
+    {
+        "game": "thaw",
+        "command": "iscreated",
+        "max": 2,
+        "why": "m_zdtgaps23_gameplay_tag_EndGap2 / EndGap3 (z_dt free skate): THAW's own scripts, run outside net games since round TPCALLEES 2 (TPN-THAW-4). `if NOT IsCreated m_zdtgaps23_gameplay_DT_Tag_Dummy` sits inside `if GoalManager_GoalIsActive name=Z_DT_Goal_Gaps23` - a goal of THAW's classic mode, which the port's free skate never adds: the outer test is false there and the branch never runs. (In net games THUGPRO's copy runs, its `IsAlive name=` kept.)"
     }
 ]

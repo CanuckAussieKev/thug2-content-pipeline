@@ -114,12 +114,6 @@
         "why": "TP-73 (the user, 2026-12-08): THUGPRO's goal / level scripts call it; neither THUGPRO nor THUG2 defines it (THUGPRO's installed archives searched: used, never defined) - a no-op in both (levels/z_dn/z_dn.qb Z_DN_Barrier_Start_Create; levels/z_sr/z_sr.qb Z_SR_Gaps5_Deactivate; levels/z_sr/z_sr.qb Z_SR_Start_Crane_setup)"
     },
     {
-        "game": "thaw",
-        "name": "SZ_Natas_Meters_Message",
-        "max": 1,
-        "why": "TP-80 (round TPCALLEES): THUGPRO's SZ_Natas_Meters_Check (TPN-THAW-4, brought by reference) calls it; THUGPRO defines it nowhere (its installed archives searched - no script, no global; not a name in thugpro.dll) - a no-op on a THUGPRO host, kept as THUGPRO has it; THAW's own is in z_sz_scripts.qb (a question for the user: THAW's message instead?) (levels/sz/sz.qb SZ_Natas_Meters_Check)"
-    },
-    {
         "game": "thps4",
         "name": "Alc_Goal_Race3_DeactivateSpawn",
         "max": 1,
@@ -219,7 +213,7 @@
         "game": "thug1",
         "name": "edmsg",
         "max": 4,
-        "why": "TP-80 (round TPCALLEES): THUGPRO's TeleportSkaterToNodeAndScatter (brought with its TPN-THUG1-4 files) calls it; THUGPRO defines it nowhere in its scripts (its installed archives searched - no script, no global), THUG2 neither - a no-op as far as THUGPRO's data shows, kept as THUGPRO has it (levels/fl/fl_thugpro.qb, levels/ny/ny_thugpro.qb TeleportSkaterToNodeAndScatter)"
+        "why": "TP-80 (round TPCALLEES): THUGPRO's TeleportSkaterToNodeAndScatter (brought with its TPN-THUG1-4 files) calls it; THUGPRO defines it nowhere in its scripts (its installed archives searched - no script, no global), THUG2 neither, THUG1 neither (round TPCALLEES 2: TP-80's fallback to the source's own definition - no THUG1 file defines it) - a no-op as far as THUGPRO's data shows, kept as THUGPRO has it (levels/fl/fl_thugpro.qb, levels/ny/ny_thugpro.qb TeleportSkaterToNodeAndScatter)"
     },
     {
         "game": "thug1",
@@ -237,7 +231,7 @@
         "game": "thug1",
         "name": "NJ_Goal_Race2_GotThere",
         "max": 2,
-        "why": "TP-80 (round TPCALLEES): THUGPRO's TPN-THUG1-3 script calls it; THUGPRO defines it nowhere (its installed archives searched - no script, no global; not a name in thugpro.dll) - a no-op there too, kept as THUGPRO has it (levels/nj/nj.qb THUGPRO_TRG_G_RACE2_RaceNav01Script)"
+        "why": "TP-80 (round TPCALLEES): THUGPRO's TPN-THUG1-3 script calls it; THUGPRO defines it nowhere (its installed archives searched - no script, no global; not a name in thugpro.dll), THUG1 neither (round TPCALLEES 2: TP-80's fallback to the source's own definition - no THUG1 file defines it) - a no-op there too, kept as THUGPRO has it; THUGPRO's copy runs in network games only (TPN-THUG1-3) (levels/nj/nj.qb THUGPRO_TRG_G_RACE2_RaceNav01Script)"
     },
     {
         "game": "thug1",
