@@ -199,6 +199,9 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "hover_on_ms_clock",
     "profile_equals_as_source",
     "skater_after_level_nodes",
+    "path_step_divides_by_heading",
+    "skater_before_objects",
+    "path_corner_carry",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -372,6 +375,29 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
             "others of its priority (0x004107E0): the skater's (0x00472A00, made at 0x00475D23), made after the level's " +
             "node objects', runs before theirs - a bouncy object (0x004843D0) or a vehicle (0x00484C00) meets the " +
             "skater where he is this frame; THUG2's skater runs at priority -500, after every object",
+    },
+    // (round TWINTH28) the skater updated before every object - its logic task's priority above theirs
+    skater_before_objects: {
+        THPS4:
+            "the local skater's logic task is made at priority 1000 (0x004CD0C0: 0x00405940(1000) at 0x004CD13C), every " +
+            "moving object's at 0 (0x004968C0, 0x00496E90, 0x00498C90, 0x0049ACE0, 0x0049AF40, 0x004AD0B0); the task " +
+            "list runs highest priority first (0x00405DF0's insert, 0x00405C40's walk) - THUG2's skater at -500 runs " +
+            "after every object",
+    },
+    // (round TWINTH28) the distance past a path corner's end carried into the next straight
+    path_corner_carry: {
+        THPS3:
+            "the path tick 0x00493EA0 leaves an arc's overshoot in +0xA8 (0x004940C4-0x004940DC) and sets a blend's to " +
+            "its along less twice its length (0x00494389-0x004943A7) before 0x00493220 starts the next segment, which " +
+            "adds +0xA8 to the new along; THUG2's 0x0046A640 and THPS4's 0x004ABF60 zero it first",
+    },
+    // (round TWINTH28) a moving object's path step divided by its heading's dot with the path, not multiplied
+    path_step_divides_by_heading: {
+        THPS3:
+            "the path tick 0x00493EA0, called by every moving object's path step 0x0048B200 with its heading (+0x374) " +
+            "unless Obj_PathHeading is off, takes the distance / (the segment's direction . the heading) " +
+            "(0x00493EC2-0x00493EF6), 1 when the dot is 0 - THUG2's 0x0046A640 and THPS4's 0x004ABF60 multiply: a ped " +
+            "facing across its path leaps along it in its first step (foun's freed valve peds, 0.3347 in frame 2)",
     },
     // (round TWINTH24) Obj_Hover's bob phased by the vblank ms clock, not the game clock
     hover_on_ms_clock: {

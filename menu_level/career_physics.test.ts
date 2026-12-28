@@ -474,3 +474,21 @@ test("withEngineFacts: first_update_by_class for THPS3 only (round TWINTH23)", (
     assert.ok(!withEngineFacts("thps4").includes("first_update_by_class"));
     assert.ok(!withEngineFacts("thug1").includes("first_update_by_class"));
 });
+
+test("withEngineFacts: path_step_divides_by_heading for THPS3 only (round TWINTH28)", () => {
+    assert.ok(withEngineFacts("thps3").includes("path_step_divides_by_heading"));
+    assert.ok(!withEngineFacts("thps4").includes("path_step_divides_by_heading"));
+    assert.ok(!withEngineFacts("thug1").includes("path_step_divides_by_heading"));
+});
+
+test("withEngineFacts: skater_before_objects for THPS4 only (round TWINTH28)", () => {
+    assert.ok(withEngineFacts("thps4").includes("skater_before_objects"));
+    assert.ok(!withEngineFacts("thps3").includes("skater_before_objects"));
+    assert.ok(!withEngineFacts("thug1").includes("skater_before_objects"));
+});
+
+test("withEngineFacts: path_corner_carry for THPS3 only (round TWINTH28)", () => {
+    assert.ok(withEngineFacts("thps3").includes("path_corner_carry"));
+    assert.ok(!withEngineFacts("thps4").includes("path_corner_carry"));
+    assert.ok(!withEngineFacts("thug1").includes("path_corner_carry"));
+});
