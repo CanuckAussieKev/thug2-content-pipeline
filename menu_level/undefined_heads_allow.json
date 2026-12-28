@@ -55,12 +55,6 @@
     },
     {
         "game": "overlay",
-        "name": "SkateShopDummyAI",
-        "max": 1,
-        "why": "OPEN (this round): THPS3's boardselect.qb LookAtBoard, brought under its own name, goes to SkateShopDummyAI (mainmenu.qb), which the career installs as its shop skater's idle (career_tricks.ts) and not under its own name (scripts/game/Levels.qb LookAtBoard)"
-    },
-    {
-        "game": "overlay",
         "name": "TR_Electrical_Smash",
         "max": 1,
         "why": "THUG2's own: the skate shop level's nodes are THUG2's mainmenu.qb node array (make_menu_level skateshopNodes); this node's script calls a script of another THUG2 level (Training) that the main menu never loads - THUG2's main menu runs nothing for it either (levels/skateshop/skateshop.qb TB_Electrical_Upper_02Script)"
@@ -82,12 +76,6 @@
         "name": "DisableAbility",
         "max": 3,
         "why": "TP-73 (the user, 2026-12-08): THUGPRO's goal / level scripts call it; neither THUGPRO nor THUG2 defines it (THUGPRO's installed archives searched: used, never defined) - a no-op in both (levels/z_sr/z_sr.qb Z_SR_Disable_BertSlide1; levels/z_sr/z_sr.qb Z_SR_Disable_BertSlide2; levels/z_sr/z_sr.qb Z_SR_Disable_BertSlide3)"
-    },
-    {
-        "game": "thaw",
-        "name": "DT_Wallplant_Slomo",
-        "max": 2,
-        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/z_dt/z_dt.qb Z_DT_DT_graf_tunnel_closed01Script; levels/z_dt/z_dt.qb Z_DT_DT_Underground_Walls03Script)"
     },
     {
         "game": "thaw",
@@ -127,129 +115,15 @@
     },
     {
         "game": "thaw",
-        "name": "LV_TRG_BreakTheBank",
+        "name": "SZ_Natas_Meters_Message",
         "max": 1,
-        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/z_lv/z_lv.qb Z_LV_event_01Script)"
-    },
-    {
-        "game": "thaw",
-        "name": "m_zdtgaps23_gameplay_tag_EndGap2",
-        "max": 1,
-        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/z_dt/z_dt.qb Z_DT_CT_CornerRamp_HJScript)"
-    },
-    {
-        "game": "thaw",
-        "name": "m_zdtgaps23_gameplay_tag_EndGap3",
-        "max": 1,
-        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/z_dt/z_dt.qb Z_DT_DT_LoadingDock_BuildingA04_TAGScript)"
-    },
-    {
-        "game": "thaw",
-        "name": "SM_FerrisCarBalanceReset",
-        "max": 1,
-        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (models/thaw/veh/veh_sm_ferriscar/thaw_veh_sm_ferriscar.qb thaw_veh_sm_ferriscar_TRG_Rail01Script)"
-    },
-    {
-        "game": "thaw",
-        "name": "SR_derrick_ring_go",
-        "max": 1,
-        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (models/thaw/veh/sr/veh_derrick_ring/thaw_veh_derrick_ring.qb thaw_veh_derrick_ring_rail_derrickring_06Script)"
-    },
-    {
-        "game": "thaw",
-        "name": "SZ_EnterSand",
-        "max": 3,
-        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/sz/sz.qb Z_SZ_Beach_TopScript; levels/sz/sz.qb Z_SZ_Beach_Top02Script; levels/sz/sz.qb Z_SZ_Beach_West01Script)"
-    },
-    {
-        "game": "thaw",
-        "name": "SZ_Natas_Meters_Check",
-        "max": 8,
-        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/sz/sz.qb TRG_SingleNode_Meter04Script; levels/sz/sz.qb TRG_SingleNode_Meter03Script; levels/sz/sz.qb TRG_SingleNode_Meter02Script)"
-    },
-    {
-        "game": "thaw",
-        "name": "Z_DT_Bike_ContinueGap10",
-        "max": 1,
-        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/z_dt/z_dt.qb Z_DT_DT_graf_tunnel_closed01Script)"
-    },
-    {
-        "game": "thaw",
-        "name": "Z_HO_BowlingPin",
-        "max": 1,
-        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/z_ho/z_ho.qb Z_HO_TRGP_BowlingPinScript)"
-    },
-    {
-        "game": "thaw",
-        "name": "Z_HO_CavemanCombo_Gap_Start",
-        "max": 2,
-        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/z_ho/z_ho.qb Z_HO_TRG_Rail_VelvetRope37Script; levels/z_ho/z_ho.qb Z_HO_TRG_Rail_Bleacher39Script)"
-    },
-    {
-        "game": "thaw",
-        "name": "Z_HO_CavemanSeriesEasy_Check",
-        "max": 1,
-        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/z_ho/z_ho.qb Z_HO_TRG_Rail_VelvetRope37Script)"
-    },
-    {
-        "game": "thaw",
-        "name": "Z_SV2_Hydrant",
-        "max": 1,
-        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/z_sv2/z_sv2.qb Z_SV2_TRG_Railnode_652Script)"
-    },
-    {
-        "game": "thaw",
-        "name": "Z_SV2_Hydrant2",
-        "max": 1,
-        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/z_sv2/z_sv2.qb Z_SV2_TRG_Railnode_757Script)"
-    },
-    {
-        "game": "thaw",
-        "name": "Z_SV2_Hydrant3",
-        "max": 1,
-        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/z_sv2/z_sv2.qb Z_SV2_TRG_Railnode_756Script)"
-    },
-    {
-        "game": "thp8",
-        "name": "Z_Inschool_Ditch_block",
-        "max": 6,
-        "why": "OPEN (this round): THP8's level script calls a script of the source game's that the converter doesn't bring (not in the level's own files nor THUGPRO's) - a bring gap to trace in the thp8 converter (levels/thp8_net_beavervalley/thp8_net_beavervalley.qb Z_Inschool_g_school_ghetto_ditch_waterScript; levels/thp8_net_beavervalley/thp8_net_beavervalley.qb Z_Inschool_g_school_ghetto_ditch_water02Script; levels/thp8_net_beavervalley/thp8_net_beavervalley.qb Z_Inschool_TRGP_lock_ghetto_ditch_block01Script)"
-    },
-    {
-        "game": "thpg",
-        "name": "z_bw_bridge_kill_dirt_offline",
-        "max": 1,
-        "why": "OPEN (this round): THPG's level script calls a script of the source game's that the converter doesn't bring (not in the level's own files nor THUGPRO's) - a bring gap to trace in the thpg converter (levels/thpg_net_wholeworld/thpg_net_wholeworld.qb z_bw_bridge_kill)"
-    },
-    {
-        "game": "thpg",
-        "name": "Z_Slums_Bldg_Int_Kill",
-        "max": 2,
-        "why": "OPEN (this round): THPG's level script calls a script of the source game's that the converter doesn't bring (not in the level's own files nor THUGPRO's) - a bring gap to trace in the thpg converter (levels/thpg_net_philly/thpg_net_philly.qb Z_Slums_Bldg_Int_Kill_Proxim; levels/thpg_net_wholeworld/thpg_net_wholeworld.qb Z_Slums_Bldg_Int_Kill_Proxim)"
-    },
-    {
-        "game": "thps4",
-        "name": "#ee19d1b8",
-        "max": 2,
-        "why": "OPEN (this round): THPS4's specialitems_bmx.qb bmx_collision_details is copied as data into Kona's files, the TriggerScript it names (Bmx_Collision_Script, specialitems_bmx.qb) isn't brought - a bring gap in the THPS4 converter's data globals (levels/kon/kon.qb global bmx_collision_details)"
+        "why": "TP-80 (round TPCALLEES): THUGPRO's SZ_Natas_Meters_Check (TPN-THAW-4, brought by reference) calls it; THUGPRO defines it nowhere (its installed archives searched - no script, no global; not a name in thugpro.dll) - a no-op on a THUGPRO host, kept as THUGPRO has it; THAW's own is in z_sz_scripts.qb (a question for the user: THAW's message instead?) (levels/sz/sz.qb SZ_Natas_Meters_Check)"
     },
     {
         "game": "thps4",
         "name": "Alc_Goal_Race3_DeactivateSpawn",
         "max": 1,
         "why": "the source's own: THPS4's alc level script Alc_Goal_Race3_Deactivate spawns Alc_Goal_Race3_DeactivateSpawn, which THPS4 defines nowhere (every staged THPS4 file searched; core script_port round NODROP keeps the statement: THPS4's lookup found nothing, THUG2's QbScript::bind_script 0x00474540 the same) - as per the original, nothing runs (levels/alc/alc_career.qb Alc_Goal_Race3_Deactivate)"
-    },
-    {
-        "game": "thps4",
-        "name": "Bmx_Collision_Script",
-        "max": 1,
-        "why": "OPEN (this round): THPS4's specialitems_bmx.qb bmx_collision_details is copied as data into Kona's files, the TriggerScript it names (Bmx_Collision_Script, specialitems_bmx.qb) isn't brought - a bring gap in the THPS4 converter's data globals (levels/kon/kon_career.qb global bmx_collision_details)"
-    },
-    {
-        "game": "thps4",
-        "name": "PlaySkaterStream",
-        "max": 1,
-        "why": "OPEN (this round): THPS4's SkateshopGO runs `Skater:PlaySkaterStream` - a member of THPS4's skater (THPS4.exe 0x004D5184, thps4_voice.ts), a C function in THUG2 (0x005B4AF0), which THUG2 runs on no object (run_command_on: false) - the career's skater-select 'go' line isn't played; THUG2's PlaySkaterStream is the command of the same meaning, the translation to make (scripts/game/Levels.qb thps4_set_SkateshopGO)"
     },
     {
         "game": "thps4",
@@ -343,6 +217,12 @@
     },
     {
         "game": "thug1",
+        "name": "edmsg",
+        "max": 4,
+        "why": "TP-80 (round TPCALLEES): THUGPRO's TeleportSkaterToNodeAndScatter (brought with its TPN-THUG1-4 files) calls it; THUGPRO defines it nowhere in its scripts (its installed archives searched - no script, no global), THUG2 neither - a no-op as far as THUGPRO's data shows, kept as THUGPRO has it (levels/fl/fl_thugpro.qb, levels/ny/ny_thugpro.qb TeleportSkaterToNodeAndScatter)"
+    },
+    {
+        "game": "thug1",
         "name": "FlipGrabBlend",
         "max": 1,
         "why": "the source's own: THUG1's trick set (its airtricks) names FlipGrabBlend as a trick's script, which THUG1 defines nowhere (THPS3 / THPS4 have it) - as per the original (scripts/game/Levels.qb global thug1_trick_set)"
@@ -357,7 +237,7 @@
         "game": "thug1",
         "name": "NJ_Goal_Race2_GotThere",
         "max": 2,
-        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/nj/nj.qb THUGPRO_TRG_G_RACE2_RaceNav01Script)"
+        "why": "TP-80 (round TPCALLEES): THUGPRO's TPN-THUG1-3 script calls it; THUGPRO defines it nowhere (its installed archives searched - no script, no global; not a name in thugpro.dll) - a no-op there too, kept as THUGPRO has it (levels/nj/nj.qb THUGPRO_TRG_G_RACE2_RaceNav01Script)"
     },
     {
         "game": "thug1",
@@ -505,21 +385,9 @@
     },
     {
         "game": "thug1",
-        "name": "TeleportSkaterToNodeAndScatter",
-        "max": 8,
-        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/fl/fl_thugpro.qb FL_LEVEL_AREA_01_SETUP; levels/fl/fl_thugpro.qb FL_LEVEL_AREA_02_SETUP; levels/fl/fl_thugpro.qb FL_LEVEL_AREA_03_SETUP)"
-    },
-    {
-        "game": "thug1",
-        "name": "THUGPRO_Skater_BoardOnFire",
+        "name": "THUGPRO_AutoKick",
         "max": 2,
-        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/ny/ny_thugpro.qb global NY_LevelChanges)"
-    },
-    {
-        "game": "thug1",
-        "name": "THUGPRO_Televator",
-        "max": 4,
-        "why": "OPEN (this round, a question for the user): THUGPRO's scripts brought by reference (TPN / TP-73 / TP-76 *_thugpro.qb, level option scripts) call it; THUGPRO defines it in its own files (its <level>_scripts.qb or thugpro_qb.prx thugpro_utils.qb, read from the install) that no register row brings - bring THUGPRO's callees by reference? (levels/hi/hi_thugpro.qb thugpro_HI_teleport1; levels/hi/hi_thugpro.qb thugpro_HI_teleport2)"
+        "why": "TP-80 (round TPCALLEES): THUGPRO's THUGPRO_Televator (brought with Hawaii's TPN-THUG1-4 file) calls it; a command of THUGPRO's DLL (the name is in thugpro.dll; no script or global of its archives defines it) - our engine has none: nothing runs (TP-73's engine_only class; the teleport itself runs) (levels/hi/hi_thugpro.qb THUGPRO_Televator)"
     },
     {
         "game": "thug2",

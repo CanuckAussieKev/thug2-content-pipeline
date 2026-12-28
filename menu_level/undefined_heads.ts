@@ -642,6 +642,7 @@ export function overlayFiles(
         for (const [, v] of f.globals) valueNames(v, named);
     }
     const reachedOwn = new Set<number>();
+    const calleesOwned = new Set<number>(); // (round TPCALLEES: below)
     if (levelsFile !== undefined) {
         const engineSuffix = (k: number): boolean => {
             const text = (levelsFile.names.get(k) ?? "").toLowerCase();
@@ -662,6 +663,24 @@ export function overlayFiles(
         }
         for (const own of [...careerRun.values(), ...levelRun.values()])
             for (const k of [...own]) if (!reachedOwn.has(k)) own.delete(k);
+        // (round TPCALLEES) and a script of levels.qb under no career's prefix that only a career's scripts name -
+        // nothing else names it, the engine starts no script of its name: the callee a career's script brought under
+        // its own name (THPS3's boardselect.qb LookAtBoard, which its front end's Player1MoveBack goes to) - runs where
+        // its callers run, in their scope, with the names their layers lend (LookAtBoard's `Goto SkateShopDummyAI`,
+        // the skater layer's)
+        for (const own of [...careerRun.values(), ...levelRun.values()]) {
+            const todo = [...own];
+            while (todo.length) {
+                const more = new Set<number>();
+                bodyNames(levelsFile.scripts.get(todo.pop()!) ?? [], more);
+                for (const n of more) {
+                    if (own.has(n) || careerOwned.has(n) || named.has(n) || !levelsFile.scripts.has(n)) continue;
+                    own.add(n);
+                    calleesOwned.add(n);
+                    todo.push(n);
+                }
+            }
+        }
     }
     const notRun = [...careerOwned].filter((k) => !reachedOwn.has(k)).length;
 
@@ -680,7 +699,7 @@ export function overlayFiles(
             out.push(startFile(f, { game: "overlay", scope: "game", defined: start }));
             continue;
         }
-        const owned = careerOwned;
+        const owned = new Set([...careerOwned, ...calleesOwned]);
         for (const [id, own] of careerRun) {
             out.push({
                 file: f,
