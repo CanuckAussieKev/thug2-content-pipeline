@@ -200,7 +200,6 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "profile_equals_as_source",
     "skater_after_level_nodes",
     "path_step_divides_by_heading",
-    "skater_before_objects",
     "path_corner_carry",
 ];
 
@@ -375,14 +374,6 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
             "others of its priority (0x004107E0): the skater's (0x00472A00, made at 0x00475D23), made after the level's " +
             "node objects', runs before theirs - a bouncy object (0x004843D0) or a vehicle (0x00484C00) meets the " +
             "skater where he is this frame; THUG2's skater runs at priority -500, after every object",
-    },
-    // (round TWINTH28) the skater updated before every object - its logic task's priority above theirs
-    skater_before_objects: {
-        THPS4:
-            "the local skater's logic task is made at priority 1000 (0x004CD0C0: 0x00405940(1000) at 0x004CD13C), every " +
-            "moving object's at 0 (0x004968C0, 0x00496E90, 0x00498C90, 0x0049ACE0, 0x0049AF40, 0x004AD0B0); the task " +
-            "list runs highest priority first (0x00405DF0's insert, 0x00405C40's walk) - THUG2's skater at -500 runs " +
-            "after every object",
     },
     // (round TWINTH28) the distance past a path corner's end carried into the next straight
     path_corner_carry: {

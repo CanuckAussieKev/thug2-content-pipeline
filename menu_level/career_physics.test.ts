@@ -481,12 +481,6 @@ test("withEngineFacts: path_step_divides_by_heading for THPS3 only (round TWINTH
     assert.ok(!withEngineFacts("thug1").includes("path_step_divides_by_heading"));
 });
 
-test("withEngineFacts: skater_before_objects for THPS4 only (round TWINTH28)", () => {
-    assert.ok(withEngineFacts("thps4").includes("skater_before_objects"));
-    assert.ok(!withEngineFacts("thps3").includes("skater_before_objects"));
-    assert.ok(!withEngineFacts("thug1").includes("skater_before_objects"));
-});
-
 test("withEngineFacts: path_corner_carry for THPS3 only (round TWINTH28)", () => {
     assert.ok(withEngineFacts("thps3").includes("path_corner_carry"));
     assert.ok(!withEngineFacts("thps4").includes("path_corner_carry"));
