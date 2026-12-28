@@ -1,7 +1,7 @@
 // NOT ORIGINAL - make_menu_level.ts's checks on the overlay it has made, before it is put in place: the level files'
 // global names against the start files' (overlay_names.ts), the waits a port made endless (endless_waits.ts), the
-// particle pictures the scripts name (particle_pictures.ts) and the proximity nodes that kill each other
-// (proxim_cycles.ts).
+// particle pictures the scripts name (particle_pictures.ts), the proximity nodes that kill each other
+// (proxim_cycles.ts) and the script files core's QB -> TypeScript translator can't read (script_translation.ts).
 //
 // A full run (make_menu_level) fails on any problem. (round OVERLAYADD) The level editor's add (--add: after New Level
 // / Import) fails on the problems the run brings in - each check's findings on the overlay made, less its findings on
@@ -19,6 +19,7 @@ import { contentKey, type Memo, newProblems } from "./overlay_build.ts";
 import * as overlayNames from "./overlay_names.ts";
 import * as particlePictures from "./particle_pictures.ts";
 import * as proximCycles from "./proxim_cycles.ts";
+import * as scriptTranslation from "./script_translation.ts";
 import { levelOfPath, printReconvert } from "./stale_levels.ts";
 
 export interface Checked {
@@ -98,6 +99,13 @@ export function levelCycles(
     );
 }
 
+// (round TPCALLEES 3) The script files that don't translate to TypeScript, as texts (path first: the level to reconvert).
+export function translationProblems(root: string, memo: Memo): string[] {
+    return scriptTranslation
+        .untranslatedScripts(root, (full, rel, find) => memo.value("script_translation", [contentKey(full), rel], find))
+        .map(scriptTranslation.untranslatedText);
+}
+
 // (a level it couldn't read is reported, not a problem - as in a full run)
 export function cycleTexts(levels: readonly proximCycles.LevelCycles[]): string[] {
     return levels.flatMap((l) => l.cycles.map((c) => `${l.level}: ${c.join(" -> ")}`));
@@ -147,7 +155,14 @@ export function checkFull(c: Checked, memo: Memo): boolean {
         c,
         cycled.map((l) => l.level),
     );
-    return cycled.length === 0;
+    if (cycled.length) return false;
+    // (round TPCALLEES 3) And the script files core's translator can't read (script_translation.ts): TypeScript mode
+    // can't load them, an unpacked game's sync refuses them - checked on any game; the run fails.
+    const untranslated = translationProblems(c.out, memo);
+    for (const problem of untranslated) print(`ERROR - doesn't translate: ${problem}`);
+    print(`scripts that don't translate: ${untranslated.length}`);
+    reconvert(c, untranslated);
+    return untranslated.length === 0;
 }
 
 /**
@@ -197,6 +212,13 @@ export function checkAdd(c: Checked, memo: Memo, liveThere: boolean): boolean {
         "proximity cycles",
         cycleTexts(levelCycles(c.game, { overlay: c.live, folder: c.out }, memo)),
         liveThere ? cycleTexts(levelCycles(c.game, undefined, memo)) : [],
+        (p) => p,
+    );
+
+    report(
+        "doesn't translate",
+        translationProblems(c.out, memo),
+        liveThere ? translationProblems(c.live, memo) : [],
         (p) => p,
     );
     return ok;
