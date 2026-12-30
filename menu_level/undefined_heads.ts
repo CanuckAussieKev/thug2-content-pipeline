@@ -73,13 +73,20 @@ export function readCommands(file: string = ENGINE_LIST): Commands {
 
 // --- the uses of names a script body makes ---------------------------------------------------------------------------
 
-export type UseKind = "statement" | "object call" | "script handed on" | "event handler" | "node script";
+export type UseKind =
+    | "statement"
+    | "object call"
+    | "script handed on"
+    | "event handler"
+    | "node script"
+    | "expression call";
 
 export interface Use {
     name: number;
     kind: UseKind;
     command?: number; // (a script handed on: the command handing it on)
     memberToo?: boolean | undefined; // (RunScriptOnScreenElement: a member of the element runs too)
+    alone?: boolean; // (an expression call: a name alone in its parentheses - a global `change` sets is its value)
 }
 
 const EOL = (t: number): boolean => t === 0x01 || t === 0x02;
@@ -242,8 +249,48 @@ export function bodyUses(body: readonly Tok[]): Use[] {
         out.push({ name, kind: "statement" });
         handedOn(body, k + 1, name, out);
     }
+    expressionCalls(body, out);
     handlers(body, out);
     return out;
+}
+
+// (round PORTGAP) A command called inside an expression: the name heading a parenthesised expression or one of its
+// `and` / `or` operands (`if NOT (GMan_GoalIsActive goal=m_pro_margera)`, `if (IsCreated A and IsCreated B)`). THUG2's
+// evaluator (the decomp's token_reader.cpp push_name) calls a C function there with the arguments after it; a statement
+// that is a parenthesised expression runs the name it gives (cscript_exec.cpp execute_command, `( expression )`). A name
+// nothing defines is pushed as itself: the statement runs nothing, the test is a name's value. Not one: a name an
+// operator or a number follows (`(<a> = foo)`, `(x.y)`, `(chapter -1)`: a value), an object's (`obj:`), a parameter
+// (`<name>`), an argument (after a name); a name alone in its parentheses (`(Fog_on)`) only where nothing operates on the
+// parentheses (`((STATE) = night)`, `x = (value)`: a value) - and its name is no global's, nor one a `change` sets.
+const OPERAND_STARTS = new Set([0x0e, 0x32, 0x33]); // ( or and
+const OPERATORS = new Set([0x05, 0x07, 0x08, 0x0a, 0x0b, 0x0c, 0x0d, 0x12, 0x13, 0x14, 0x15, 0x42]);
+const NUMBERS = new Set([0x17, 0x18, 0x1a]);
+function expressionCalls(body: readonly Tok[], out: Use[]): void {
+    let depth = 0;
+    for (let k = 0; k < body.length; k++) {
+        const t = body[k]!.t;
+        if (t === 0x0e) depth += 1;
+        else if (t === 0x0f) depth = Math.max(0, depth - 1);
+        if (depth === 0) continue;
+        const name = nameAt(body, k);
+        if (name === null) continue;
+        let j = k - 1;
+        while (body[j]?.t === 0x39) j -= 1; // (not)
+        const start = body[j]?.t ?? -1;
+        if (!OPERAND_STARTS.has(start)) continue;
+        const next = body[k + 1]?.t ?? -1;
+        if (OPERATORS.has(next) || NUMBERS.has(next)) continue;
+        if (next === 0x0f || next === 0x32 || next === 0x33) {
+            // (alone: a value unless the parentheses stand as a test or a statement of their own)
+            if (next !== 0x0f || start !== 0x0e || j !== k - 1) continue;
+            const before = body[j - 1]?.t ?? -1;
+            const after = body[k + 2]?.t ?? -1;
+            if (OPERATORS.has(before) || OPERATORS.has(after) || NUMBERS.has(after) || before === 0x0e) continue;
+            out.push({ name, kind: "expression call", alone: true });
+            continue;
+        }
+        out.push({ name, kind: "expression call" });
+    }
 }
 
 // The uses a global's value makes: event handlers (scr=, event_handlers' entries) and nodes' TriggerScripts.
@@ -351,7 +398,12 @@ export const findingText = (f: Finding): string =>
     `${f.game} ${f.scope}: ${f.file} ${f.script}: ${f.kind} ${f.name} - ${f.what}`;
 
 // What a use's name is in its scope: null when it runs (defined), else what it is.
-export function resolveUse(use: Use, defined: Defined, commands: Commands): string | null {
+export function resolveUse(
+    use: Use,
+    defined: Defined,
+    commands: Commands,
+    changed?: ReadonlySet<number>,
+): string | null {
     const script = defined.scripts.has(use.name);
     const cfunc = commands.cfuncs.has(use.name);
     const member = commands.members.has(use.name);
@@ -364,6 +416,11 @@ export function resolveUse(use: Use, defined: Defined, commands: Commands): stri
             if (member) return null;
             if (cfunc) return "a C function (not run on an object)";
             break;
+        case "expression call":
+            if (cfunc || member) return null;
+            if (defined.values.has(use.name)) return null; // (a global's value: the evaluator reads it)
+            if (use.alone && changed?.has(use.name)) return null; // (a global a `change` makes while the game runs)
+            break;
         case "script handed on":
             if (use.memberToo && member) return null;
             if (cfunc || member) return `a ${cfunc ? "C" : "member"} function, not a script`;
@@ -374,6 +431,16 @@ export function resolveUse(use: Use, defined: Defined, commands: Commands): stri
     return defined.values.has(use.name) ? "a global value, not a script" : "nothing";
 }
 
+// The globals a body's `change <name> = ...` / `change <name>=...` statements set.
+const CHANGE = checksum("change");
+export function changedGlobals(body: readonly Tok[], out: Set<number>): void {
+    for (let k = 0; k + 2 < body.length; k++) {
+        if (nameAt(body, k) !== CHANGE) continue;
+        const name = nameAt(body, k + 1);
+        if (name !== null && body[k + 2]?.t === 0x07) out.add(name);
+    }
+}
+
 export function audit(
     files: readonly Audited[],
     commands: Commands,
@@ -381,6 +448,9 @@ export function audit(
 ): Finding[] {
     const out: Finding[] = [];
     const seen = new Set<string>();
+    // (the globals a `change <name> = ...` makes while the game runs, in any file audited: an expression may read them)
+    const changed = new Set<number>();
+    for (const a of files) for (const body of a.file.scripts.values()) changedGlobals(body, changed);
     const sameUse = (a: Use, b: Use): boolean => a.name === b.name && a.kind === b.kind;
     for (const a of files) {
         const text = (k: number): string => a.file.names.get(k) ?? `#${(k >>> 0).toString(16).padStart(8, "0")}`;
@@ -392,13 +462,13 @@ export function audit(
         ): void => {
             for (const use of uses) {
                 if (sameUses?.some((u) => sameUse(u, use))) continue;
-                const what = resolveUse(use, a.defined, commands);
+                const what = resolveUse(use, a.defined, commands, changed);
                 if (what === null) continue;
                 const own =
                     originalUses !== undefined &&
                     a.originalDefined !== undefined &&
                     originalUses.some((u) => sameUse(u, use)) &&
-                    resolveUse(use, a.originalDefined, commands) !== null;
+                    resolveUse(use, a.originalDefined, commands, changed) !== null;
                 const f: Finding = {
                     game: own ? "thug2" : a.game,
                     scope: own ? `${a.scope}, THUG2's own statement` : a.scope,

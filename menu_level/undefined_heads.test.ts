@@ -169,6 +169,46 @@ const file = (rel: string, scripts: [string, Tok[]][]): ScriptFile => ({
     names: new Map([...scripts.map(([s]) => s), "Missing", "Elsewhere"].map((s) => [checksum(s), s])),
 });
 
+test("bodyUses: a command called inside an expression - the parentheses' head and each and / or operand's (round PORTGAP)", () => {
+    const P = k(0x0e);
+    const Q = k(0x0f);
+    const AND = k(0x33);
+    const OR = k(0x32);
+    const int = (v: number): Tok => {
+        const b = Buffer.alloc(4);
+        b.writeInt32LE(v);
+        return new Tok(0x17, b, 0);
+    };
+    // if NOT (GMan_GoalIsActive goal=m_pro) / if (IsCreated A and NOT IsCreated B or Other)
+    const body = [EOL, IF, NOT, P, n("GMan_GoalIsActive"), n("goal"), EQ, n("m_pro"), Q, EOL, ENDIF, EOL];
+    body.push(IF, P, n("IsCreated"), n("A"), AND, NOT, n("IsCreated"), n("B"), OR, n("Other"), Q, EOL, ENDIF);
+    assert.deepEqual(uses(body), [
+        use("expression call", "GMan_GoalIsActive"),
+        use("expression call", "IsCreated"),
+        use("expression call", "IsCreated"),
+    ]);
+    // values, not calls: an operator or a number after the name, a parameter, a parenthesised value operated on, a name
+    // alone in an and / or operand (Other above: pushed as its value)
+    assert.deepEqual(uses([EOL, IF, P, n("x"), EQ, n("y"), Q, EOL, ENDIF]), []);
+    assert.deepEqual(uses([EOL, IF, P, n("chapter"), int(-1), Q, EOL, ENDIF]), []);
+    assert.deepEqual(uses([EOL, IF, P, PARAM, n("p"), Q, EOL, ENDIF]), []);
+    assert.deepEqual(uses([EOL, IF, P, P, n("STATE"), Q, EQ, n("night"), Q, EOL, ENDIF]), []);
+    assert.deepEqual(uses([EOL, n("a"), EQ, P, n("value"), Q, EOL]), []);
+    // a name alone in a test's parentheses: a call - unless a global or a `change` makes it (resolveUse)
+    const alone = bodyUses([EOL, IF, P, n("Fog_on"), Q, EOL, ENDIF]);
+    assert.deepEqual(
+        alone.map((u) => [u.kind, u.alone]),
+        [["expression call", true]],
+    );
+    const changed = new Set([checksum("Fog_on")]);
+    assert.equal(resolveUse(alone[0]!, { scripts: new Set(), values: new Set() }, commands, changed), null);
+    assert.equal(resolveUse(alone[0]!, { scripts: new Set(), values: new Set() }, commands), "nothing");
+    // (a C function there is called; a script or a global's value is what the evaluator finds)
+    assert.equal(resolveUse({ name: checksum("Wait"), kind: "expression call" }, defined, commands), null);
+    assert.equal(resolveUse({ name: checksum("SomeValue"), kind: "expression call" }, defined, commands), null);
+    assert.equal(resolveUse({ name: checksum("Nowhere"), kind: "expression call" }, defined, commands), "nothing");
+});
+
 test("audit: a use THUG2's own file makes alike of a name THUG2 lacks too is THUG2's; a start file's call of a level's script is listed, not gated", () => {
     const mine = file("scripts/x.qb", [["A", [EOL, n("Missing"), EOL, n("Elsewhere"), EOL]]]);
     const original = file("pre:x.qb", [["A", [EOL, n("Missing"), EOL]]]);

@@ -36,12 +36,6 @@
         "why": "Z_Ghetto_Pipe_Box_Launch (net beavervalley, industrial, slums): `IsCreated (<boxes>[<box_index>])`, a name made at run time from the script's own list of havok boxes, can't be answered when converting. The script is emptied anyway (thp8_levels endlessLoop: its endless `while` has its only waits under this test - THUG2 hung loading on it), so nothing of it runs whatever the test would say."
     },
     {
-        "game": "thp8",
-        "command": "ScreenFX_FXInstanceExists",
-        "max": 15,
-        "why": "Z_Factory_Create_Launch_ScreenFX (2 each) and z_factory_chaplin_screen_effect (3 each) in net beavervalley, factory, industrial: `if NOT ScreenFX_FXInstanceExists ... ScreenFX_AddFXInstance ... else ScreenFX_UpdateFXInstanceParams` - both branches are THP8's screen-effect commands, which THUG2 hasn't (left out, as AddFXInstance is: no instance can ever exist in the port), so either answer runs nothing."
-    },
-    {
         "game": "thpg",
         "command": "IsCreated",
         "max": 1,
@@ -54,21 +48,57 @@
         "why": "Z_Slums_Train_start1 (net philly, wholeworld): the branch is only `SoundEvent event=sk9_Z_Slums_Train_Loop`, THPG's sound events, which THUG2 hasn't (SoundEvent left out everywhere, so no event ever plays in the port): either answer runs nothing."
     },
     {
-        "game": "thpg",
-        "command": "ve_can_do_teleport_zone",
-        "max": 2,
-        "why": "WP_Bridge_Secret_Enter / WP_Sewers_Exit (net wholeworld): `if NOT ve_can_do_teleport_zone return` guards THPG's change to another zone (PauseGame, do_autosave, change_level to Load_Z_Secret / Load_Z_WP_Bridge - all left out: the port's level is one world, it changes to no other). After the test the port has only a `wait 5 frames` and an empty `if`: either answer, nothing runs."
-    },
-    {
         "game": "thaw",
         "command": "GoalManager_GoalFlagSet",
-        "max": 1,
-        "why": "LV_TRG_BreakTheBank (z_lv free skate): THAW's own script, run outside net games since round TPCALLEES 2 (TPN-THAW-4: THUGPRO's copy in net games only). The test sits inside `if GoalManager_GoalExists name=LV_Goal_Gaps12` - a goal of THAW's classic mode, which the port's free skate never adds (no AddGoal of it in the converted level): the outer test is false there and the branch never runs."
+        "max": 3,
+        "why": "LV_TRG_BreakTheBank (z_lv free skate): THAW's own script, run outside net games since round TPCALLEES 2 (TPN-THAW-4: THUGPRO's copy in net games only). The test sits inside `if GoalManager_GoalExists name=LV_Goal_Gaps12` - a goal of THAW's classic mode, which the port's free skate never adds (no AddGoal of it in the converted level): the outer test is false there and the branch never runs. goal_gaps_tag_it_trigger / goal_skate_the_line_got (z_* free skate; round PORTGAP: THAW's goal_gaps.qb / goal_skate_the_line.qb, brought since every THAW script file is a source): the test is inside `if GoalManager_GoalIsActive`, which THUG2 answers false for a goal its manager hasn't (GOAL_SAFE) - THAW's goals aren't made in the port, so the branch is never reached."
     },
     {
         "game": "thaw",
         "command": "iscreated",
         "max": 2,
         "why": "m_zdtgaps23_gameplay_tag_EndGap2 / EndGap3 (z_dt free skate): THAW's own scripts, run outside net games since round TPCALLEES 2 (TPN-THAW-4). `if NOT IsCreated m_zdtgaps23_gameplay_DT_Tag_Dummy` sits inside `if GoalManager_GoalIsActive name=Z_DT_Goal_Gaps23` - a goal of THAW's classic mode, which the port's free skate never adds: the outer test is false there and the branch never runs. (In net games THUGPRO's copy runs, its `IsAlive name=` kept.)"
+    },
+    {
+        "game": "thaw",
+        "command": "GetCurrentZoneName",
+        "max": 4,
+        "why": "graffiti_goals_trigger (z_* free skate; round PORTGAP: THAW's goal_graffiti_goals.qb, brought since every THAW script file is a source): `if NOT GetCurrentZoneName` returns at once in the port; everything after it that does anything is under `if GoalManager_GoalIsActive` (false for THAW's goals, which the port doesn't make: GOAL_SAFE), so the trigger does nothing either way."
+    },
+    {
+        "game": "thpg",
+        "command": "GMan_GetGoalState",
+        "max": 10,
+        "why": "GMan_PassCheckpoint / GMan_FailCheckpoint (net levels; round PORTGAP: THPG's goal scripts, brought since every THPG script file is a source): `if NOT GMan_GetGoalState goal=<goal> states=[goal_activated]` -> softassert, return. THPG's goal manager has no goal in the port (thp8_levels DECIDED_TESTS: GMan_AddGoal / InitializeGoal not in THUG2): no goal is activated, the source's branch for that state is the same return."
+    },
+    {
+        "game": "thpg",
+        "command": "GMan_ShouldRollout",
+        "max": 5,
+        "why": "goal_should_rollout (net levels; round PORTGAP): `if NOT GMan_ShouldRollout -> return false`. THPG's goal manager has no goal in the port (thp8_levels DECIDED_TESTS: GMan_AddGoal / InitializeGoal not in THUG2): nothing asks it of a goal there is."
+    },
+    {
+        "game": "thpg",
+        "command": "triggertype",
+        "max": 5,
+        "why": "Chalk_EndGap (net levels; round PORTGAP): the STALL test is after `if NOT GMan_GoalExists goal=<chalk_name> return` and `if NOT GMan_GoalIsInitialized ... return`. THPG's goal manager has no goal in the port (thp8_levels DECIDED_TESTS: GMan_AddGoal / InitializeGoal not in THUG2): the script returns before reaching it."
+    },
+    {
+        "game": "thpg",
+        "command": "export_isrecording",
+        "max": 4,
+        "why": "sk_killskater_finish (net levels; round PORTGAP: THPG's kill script, called by the levels' kill scripts): `if NOT export_isrecording { wait 0.5 / 0.25 seconds }` - the video editor's recording, false outside it: decided false is THPG's answer in play, the waits run as in THPG."
+    },
+    {
+        "game": "thpg",
+        "command": "CheckForSignIn",
+        "max": 2,
+        "why": "game_progress_can_autosave / game_progress_has_valid_save (net wholeworld; round PORTGAP): inside `if isXenon`, false on PC (not in THUG2: decided false) - never reached."
+    },
+    {
+        "game": "thp8",
+        "command": "GoalPakManager_IsLoaded",
+        "max": 12,
+        "why": "goal_retry_last_goal_spawned (net levels; round PORTGAP: THP8's goal scripts, brought since every THP8 script file is a source): inside `if GMan_CanRetryLastGoal` and `if GoalPakManager_IsIntroInited`, both not in THUG2 (decided false) - never reached."
     }
 ]
