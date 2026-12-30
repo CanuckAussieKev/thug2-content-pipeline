@@ -4475,7 +4475,7 @@ export function addToLevels(text: string, careers: readonly Career[]): string {
         careersHudScripts(careers);
     // (round PORTGAP 3: each career's state its code here names - careerStateNs)
     const state = careers
-        .map((c) => careerStateNs(careerCheatsOf.get(c)?.state ?? new Map<string, string>(), code))
+        .map((c) => careerStateNs(careerCheatsOf.get(c)?.state ?? new Map<string, string>(), code, text))
         .join("");
     return beforeRegister(text, state + code);
 }

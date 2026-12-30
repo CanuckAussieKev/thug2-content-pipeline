@@ -551,10 +551,15 @@ export function careerCheats(
 
 // (round PORTGAP 3) The career state (CareerCheats.state) its start-file code (`code`: the careers' NeverScript in
 // Levels.qb) names, declared - each declaration once.
-export function careerStateNs(state: ReadonlyMap<string, string>, code: string): string {
+// (round PORTGAP 4) `levels`: the start file's text so far - a state global it already declares (the converted levels'
+// state, core ported_levels.ts Manifest.state_globals: the same `<id>_global_<name>`) isn't declared twice.
+export function careerStateNs(state: ReadonlyMap<string, string>, code: string, levels = ""): string {
     const named = new Set([...code.matchAll(/\b[A-Za-z_][A-Za-z0-9_]*\b/g)].map((m) => m[0].toLowerCase()));
+    const declared = new Set(
+        [...levels.matchAll(/^[ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]*=/gm)].map((m) => m[1]!.toLowerCase()),
+    );
     return [...state]
-        .filter(([name]) => named.has(name.toLowerCase()))
+        .filter(([name]) => named.has(name.toLowerCase()) && !declared.has(name.toLowerCase()))
         .map(([, line]) => line)
         .join("");
 }

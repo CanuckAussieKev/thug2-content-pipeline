@@ -1,12 +1,6 @@
 [
     {
         "game": "thps4",
-        "command": "IsAlive",
-        "max": 2,
-        "why": "Sch_MG_Wires (sch free skate): `if NOT IsAlive name=TRG_MG_Wires01` sits inside `if IsCareerMode`, false in free skate in THPS4 as in the port - the branch never runs; the node is the minigame's, converted with the career (sch_career.qb), whose translation keeps the test. Basketball2 (sch free skate, minigame_basketball.qb, brought since round PORTGAP brings every file): `if NOT IsAlive name=TRG_MG_BB_AnimControl` then `create` it - run only from TRG_MG_BBall01Script by way of Sch_MG_BBall01 / Sch_MG_BBall01Close (MakeSkaterGoto Basketball2), the trigger script of the node TRG_MG_BBall01, which is the career's (sch_career.qb) like TRG_MG_BB_AnimControl: nothing in free skate reaches it, in THPS4 as in the port."
-    },
-    {
-        "game": "thps4",
         "command": "GoalManager_ProSpecificChallengesUnlocked",
         "max": 2,
         "why": "GoalManager_InitGoalTrigger in the levels' layer (free skate): run only from a goal's own init, and free skate adds no THPS4 goals (their AddGoal left out) - in THPS4's free skate as in the port. The career runs its own GoalManager_InitGoalTrigger, converted with the command as the career's goal tier test (thug2-thps4-level-converter thps4_points.ts TIER_COMMANDS: PortedCareer_GoalTierOpen tier=1)."
