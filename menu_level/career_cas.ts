@@ -74,6 +74,37 @@ export const CATEGORY_KEYS: readonly string[] = [
 ];
 
 export const setGlobal = (id: string): string => `${id}_cas_set`;
+// (round PORTGAP 3) A script of its game's that a set brings, under the set's own name - as the set's other names
+// (setGlobal, casScreenNames) and THPS3's set's scripts (career_cas_thps3_neversoft.ts portScript). Under its game's
+// name it was a name of a start file (Levels.qb, where the sets are) that two careers' sets both defined (THPS4's and
+// THUG1's check_for_head_flags, currently_editing_custom...: the later one's ran in both) and that its game's ported
+// levels define too, now that they bring from every file of their game (launch_boardshop_menu,
+// remove_pause_menu_textures_from_vram): such a level replaced the set's while it was loaded and its unload took it away
+// (overlay_names.ts). A level's call of the name is its own copy's, as its game's.
+export const casScriptName = (id: string, name: string): string => `${id}_cas_${name}`;
+
+// A script's code (`code`, as the translator gives it) with its names renamed (`to`, by checksum): every name but a
+// key's (`name =`).
+export function withNamesRenamed(code: Uint8Array, to: ReadonlyMap<number, number>): Buffer {
+    const out = Buffer.from(code);
+    const toks = [...qb.tokens(out)];
+    toks.forEach(([at, ty, p], k) => {
+        if (ty !== 0x16 || toks[k + 1]?.[1] === 0x07) return;
+        const n = to.get(p.readUInt32LE(0));
+        if (n !== undefined) out.writeUInt32LE(n, at + 1);
+    });
+    return out;
+}
+
+// NeverScript text (a global's value) with its names renamed (`to`: lower-case name -> name): a bare name, not a key
+// (`name =`), not in a string.
+export function withTextRenamed(text: string, to: ReadonlyMap<string, string>): string {
+    if (to.size === 0) return text;
+    const word = /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|\b([A-Za-z_][A-Za-z0-9_]*)\b(?!\s*=)/g;
+    return text.replace(word, (m, str: string | undefined, name: string) =>
+        str !== undefined ? m : (to.get(name.toLowerCase()) ?? m),
+    );
+}
 export const SKATER_ASSET_INFO = "skater_asset_info";
 // (round T3LOAD2) THUG2's structure every appearance is read over (THUG2.exe 0x00488F40) - a set's own while it's in use
 export const APPEARANCE_INIT = "appearance_init_structure";
@@ -146,6 +177,9 @@ export interface CasSet {
     files: Map<string, Buffer>; // overlay path (with /) -> bytes
     report: string[];
     owned?: string[]; // (round SHOPCAM3) buildCasSet's `owned` texts, their texture strings the set's files
+    // (round PORTGAP 3) the name a script of its game's the set brought goes by (casScriptName); any other as it is - what
+    // the career's other screens open it by (a shop row's `opens`)
+    scriptName?: (name: string) => string;
     counts: {
         globals: number;
         parts: number; // part arrays
@@ -962,6 +996,8 @@ export function buildCasSet(
     const brought = [...scriptsNamed].filter((s) => !thug2Has(s) || s === qb.checksum(screen?.script ?? ""));
     const kept = [...scriptsNamed].filter((s) => !brought.includes(s));
     let scriptsNs = "";
+    // (round PORTGAP 3) its game's name of each script brought -> the set's (casScriptName)
+    const setNames = new Map<string, string>();
     // (round CAREERPLAY) the scripts a brought script's menu rows run are brought too, to the end - a menu row names
     // the script it runs as a value (menuRowScripts) (THPS4's boardshop_create_main_menu: `pad_choose_script=boardshop_create_deck_menu`,
     // the deck page's `pad_back boardshop_menu_exit`), which the translator doesn't follow: the row did nothing
@@ -1027,6 +1063,18 @@ export function buildCasSet(
             out.delete(qb.checksum(screen.script));
             out.set(qb.checksum(portNames.screen), screenAsTheSets(code, screen, portNames, renames));
         }
+        // (round PORTGAP 3) its game's scripts under the set's own names (casScriptName)
+        const own = new Map<number, number>();
+        for (const k of out.keys()) {
+            const was = names.get(k);
+            // (a name its files don't spell stays as it is: no text to name it by)
+            if (k === qb.checksum(portNames.screen) || was === undefined || qb.nameText(k, names) !== was) continue;
+            const text = casScriptName(id, was);
+            own.set(k, qb.checksum(text));
+            names.set(qb.checksum(text), text);
+            setNames.set(was.toLowerCase(), text);
+        }
+        out = new Map([...out].map(([k, code]) => [own.get(k) ?? k, withNamesRenamed(code, own)] as const));
         scriptsNs =
             ownTextures(compileScripts(out, names)) +
             (screen !== undefined && out.has(qb.checksum(portNames.screen)) ? screenScripts(portNames) : "");
@@ -1044,7 +1092,9 @@ export function buildCasSet(
     }
     const nameText = (k: number): string => qb.nameText(k, names);
     const global = setGlobal(id);
-    const ns = `${global} = {\n${fields.map(([n, v]) => `    ${n}=${v}`).join("\n")}\n}\n${scriptsNs}`;
+    // (round PORTGAP 3: the set's globals name its scripts by the set's names too - a category's page, a row's script)
+    const fieldsNs = fields.map(([n, v]) => `    ${n}=${withTextRenamed(v, setNames)}`).join("\n");
+    const ns = `${global} = {\n${fieldsNs}\n}\n${scriptsNs}`;
     const roster = source.text.get(qb.checksum("master_skater_list"))?.value ?? "";
     const pros = [...roster.matchAll(/^\s+name=/gm)].length;
     const stats: CasSet["counts"] = {
@@ -1082,7 +1132,16 @@ export function buildCasSet(
                 ? `; of the brought, only named by its scripts (round CAREERPLAY - menu rows' scripts): ${followed.map(nameText).sort().join(" ")}`
                 : ""),
     ];
-    return { global, ns, names: fields.map(([n]) => n), files, report, counts: stats, owned: ownedNs };
+    return {
+        global,
+        ns,
+        names: fields.map(([n]) => n),
+        files,
+        report,
+        counts: stats,
+        owned: ownedNs,
+        scriptName: (name) => setNames.get(name.toLowerCase()) ?? name,
+    };
 }
 
 // (round CAREERPLAY) The scripts a compiled script names as values: an event handler's `{pad_<event> <name>}` and every

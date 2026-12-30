@@ -37,7 +37,7 @@ import {
 } from "./career_anims.ts";
 import { buildCasSet, CAS_RIGS, type CasSet, type Decompile, thug2MenuScripts, writeCasFiles } from "./career_cas.ts";
 import { buildThps3CasSet } from "./career_cas_thps3.ts";
-import { type CareerCheats, CHEAT_SCRIPTS, careerCheats, unlockGlobalsText } from "./career_cheats.ts";
+import { type CareerCheats, CHEAT_SCRIPTS, careerCheats, careerStateNs, unlockGlobalsText } from "./career_cheats.ts";
 import * as careerCutscenes from "./career_cutscenes.ts";
 import * as careerDefinitions from "./career_definitions.ts";
 import {
@@ -1073,6 +1073,11 @@ export function addMoves(
 }
 // (round CAREERCAS) each career's Create-a-Skater set (addCas)
 const careerCas = new WeakMap<Career, CasSet>();
+// (round PORTGAP 3) the name a script of its game's goes by in a career's code: its CAS set's for one the set brought
+const casName =
+    (career: Career) =>
+    (name: string): string =>
+        careerCas.get(career)?.scriptName?.(name) ?? name;
 export const casSetOf = (career: Career): CasSet | undefined => careerCas.get(career);
 // (round T3CAS4) each career's own menu rows (addCas)
 const careerMenu = new WeakMap<Career, MenuRow[]>();
@@ -2100,7 +2105,9 @@ export function levelScreenText(level: CareerLevel): string {
 }
 // The shop's items, each with its career flag (shop_<list>_<n>) and what buying it does, as the overlay's shop scripts
 // read them (ported_career_shop_*).
-export function shopText(shop: CareerShop | undefined): string {
+// (`scriptName`: the name a screen it opens goes by - its Create-a-Skater set's for a script the set brought,
+// CasSet.scriptName)
+export function shopText(shop: CareerShop | undefined, scriptName: (name: string) => string = (n) => n): string {
     if (shop === undefined) return "";
     const item = (it: ShopItem, list: number, n: number): string => {
         const parts = [
@@ -2120,7 +2127,7 @@ export function shopText(shop: CareerShop | undefined): string {
     const opens = (l: ShopList): string =>
         l.opens === undefined
             ? ""
-            : ` opens={screen=${nsKey(l.opens.script)} params={${l.opens.flags.map(nsKey).join(" ")}}}`;
+            : ` opens={screen=${nsKey(scriptName(l.opens.script))} params={${l.opens.flags.map(nsKey).join(" ")}}}`;
     return ` shop={title=${quoted(shop.title)} lists=[${shop.lists
         .map(
             (l, k) =>
@@ -2301,7 +2308,7 @@ export function careersGlobal(careers: readonly Career[]): string {
         );
         for (const level of career.levels) lines.push(`        ${levelEntryText(career, level)}`);
         lines.push(
-            `    ]${pauseLists}${resetGoals}${skaterVoice}${movies}${streamPacks}${skin}${levelModelsText(career)}${shopText(career.shop)}}`,
+            `    ]${pauseLists}${resetGoals}${skaterVoice}${movies}${streamPacks}${skin}${levelModelsText(career)}${shopText(career.shop, casName(career))}}`,
         );
     }
     lines.push("]");
@@ -4454,20 +4461,23 @@ export function addToLevels(text: string, careers: readonly Career[]): string {
         careers.map((c) => injectedFrontEnd(c) ?? "").join("") + // (round CAREERSHOP2)
         (careers.some((c) => careerCheatsOf.has(c)) ? CHEAT_SCRIPTS : "") +
         (careers.some((c) => careerMoviesOf.has(c)) ? MOVIES_SCRIPTS : ""); // (round T3CHEATS3)
-    return beforeRegister(
-        text,
+    const code =
         careersGlobal(careers) +
-            sets +
-            careerSoundsScript(careers) +
-            LEVEL_SCRIPTS +
-            // (round T1CUT2: the story's Create-a-Skater in any level - THUG1's new story opens it in its CAS room, from
-            // Intro_01's exitScript; the front end's scripts aren't loaded there)
-            STORY_CAS_SCRIPTS +
-            storyCasNextScript(careers) +
-            FRONT_END_LEVEL_SCRIPTS + // (round T1NJPEDS: the front-end levels' own layer - withFrontEndMenus)
-            shopGlobalScripts(careers) +
-            careersHudScripts(careers),
-    );
+        sets +
+        careerSoundsScript(careers) +
+        LEVEL_SCRIPTS +
+        // (round T1CUT2: the story's Create-a-Skater in any level - THUG1's new story opens it in its CAS room, from
+        // Intro_01's exitScript; the front end's scripts aren't loaded there)
+        STORY_CAS_SCRIPTS +
+        storyCasNextScript(careers) +
+        FRONT_END_LEVEL_SCRIPTS + // (round T1NJPEDS: the front-end levels' own layer - withFrontEndMenus)
+        shopGlobalScripts(careers) +
+        careersHudScripts(careers);
+    // (round PORTGAP 3: each career's state its code here names - careerStateNs)
+    const state = careers
+        .map((c) => careerStateNs(careerCheatsOf.get(c)?.state ?? new Map<string, string>(), code))
+        .join("");
+    return beforeRegister(text, state + code);
 }
 
 // (round T1PAUSE) The script a story career's create options' DONE goes on with (ported_career_story_cas_done, in any

@@ -6,6 +6,7 @@ import {
     CHEAT_EFFECTS,
     CHEAT_SCRIPTS,
     careerGlobal,
+    careerStateNs,
     changedGlobals,
     OPTIONS_ROW_SCRIPT,
     optionsRowRewrite,
@@ -109,4 +110,13 @@ test("THUG1's Options: its Cheats row's statement calls the row script, any othe
     assert.equal(rewrite(cheats)!.length, cheats.length);
     const other = [tok("make_theme_menu_item"), tok("id"), eq, tok("menu_sound_options")];
     assert.equal(rewrite(other)![0]!.name(), qb.checksum("make_theme_menu_item"));
+});
+
+test("a career's state is declared only where its start-file code names it (round PORTGAP 3)", () => {
+    const state = new Map([
+        ["thps3_global_give_neversoft_skaters", "thps3_global_give_neversoft_skaters = 0\n"],
+        ["thps3_global_FirstTimeFromSkateshop", "thps3_global_FirstTimeFromSkateshop = 0\n"],
+    ]);
+    const code = "script x {\n    change THPS3_global_give_neversoft_skaters=1\n}\n";
+    assert.equal(careerStateNs(state, code), "thps3_global_give_neversoft_skaters = 0\n");
 });

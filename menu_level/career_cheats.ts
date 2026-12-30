@@ -121,6 +121,9 @@ export interface CareerCheats {
     // scripts they call that the overlay defines (provided)
     rewrites?: ReadonlyMap<number, (toks: PortTok[]) => PortTok[] | null>;
     provided?: readonly number[];
+    // (round PORTGAP 3) the career's state: a global its game's scripts change -> its declaration (`<id>_global_<name> =
+    // <value>`), declared where the start file's code names it (careerStateNs)
+    state?: ReadonlyMap<string, string>;
 }
 
 type Tok = [number, Buffer];
@@ -511,13 +514,16 @@ export function careerCheats(
     for (const s of reach(oneFile(file), roots)) ns += translateScript(oneFile(file), s, src, tr, unported, panels);
     for (const p of panels) ns += panelScript(file, p, src, tr);
     // (every global the source's scripts change, the career's own: declared with the source's value, as its file gave
-    // it - for the scripts here and the Create-a-Skater name check's reads, career_cas_thps3_neversoft.ts)
-    const declared: string[] = [];
+    // it - for the scripts here and the Create-a-Skater name check's reads, career_cas_thps3_neversoft.ts. Round
+    // PORTGAP 3: declared by the start file only where the career's code there names it - careerStateNs -, as THUG1's
+    // cheats declare the ones they write: a changed global only its game's levels use is theirs - each one declares it,
+    // as its game's other globals; the start file's took the name: a level replaced it and its unload took it away -
+    // overlay_names.ts, thps3_global_FirstTimeFromSkateshop)
+    const state = new Map<string, string>();
     for (const g of [...changed].sort((a, b) => a - b)) {
         const v = src.globals.get(g);
-        if (typeof v === "number") declared.push(`${careerGlobal(id, nameOf(g))} = ${v}\n`);
+        if (typeof v === "number") state.set(careerGlobal(id, nameOf(g)), `${careerGlobal(id, nameOf(g))} = ${v}\n`);
     }
-    ns = declared.join("") + ns;
     // the keyboard (optionsmenu.qb create_cheat_keyboard's keyboardcontrol)
     const keyboard = keyboardOf(src);
     // the pause menu's rows
@@ -540,7 +546,17 @@ export function careerCheats(
         `career ${id}: its cheats - ${rows.length} codes (${CODE_ARRAY}), ${menu.length} pause-menu cheats (${menu.filter((r) => ported[r.name] !== undefined).length} with their effect ported: ${Object.keys(ported).join(", ")})` +
             (unported.length ? `; not in the port: ${unported.join("; ")}` : ""),
     );
-    return { entry, ns, report, unported };
+    return { entry, ns, report, unported, state };
+}
+
+// (round PORTGAP 3) The career state (CareerCheats.state) its start-file code (`code`: the careers' NeverScript in
+// Levels.qb) names, declared - each declaration once.
+export function careerStateNs(state: ReadonlyMap<string, string>, code: string): string {
+    const named = new Set([...code.matchAll(/\b[A-Za-z_][A-Za-z0-9_]*\b/g)].map((m) => m[0].toLowerCase()));
+    return [...state]
+        .filter(([name]) => named.has(name.toLowerCase()))
+        .map(([, line]) => line)
+        .join("");
 }
 
 // (round T1FLAGS2) THUG1's cheats (the game's own scripts and THUG1.exe - facts of their data):

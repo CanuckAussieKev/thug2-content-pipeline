@@ -479,3 +479,18 @@ test("addPauseItem: RIDE BMX before DEBUG OPTIONS, IsSkaterOnBike only asked beh
         fs.rmSync(game, { recursive: true, force: true });
     }
 });
+
+test("withBikeState: a global the bike's scripts declare and set goes by the bike's name (round PORTGAP 3)", () => {
+    const text =
+        "dont_create_speech_boxes = 0\nthaw_bmx_spot_radius = 12\nscript a {\n    change dont_create_speech_boxes=1\n" +
+        "    change thaw_bmx_spot_radius=3\n    change globalname=Skater_Camera_Array newValue=x\n" +
+        '    if (dont_create_speech_boxes = 0) {\n        printf "dont_create_speech_boxes"\n    }\n}\n';
+    assert.equal(
+        ride.withBikeState(text),
+        "thaw_bmx_dont_create_speech_boxes = 0\nthaw_bmx_spot_radius = 12\nscript a {\n    change thaw_bmx_dont_create_speech_boxes=1\n" +
+            "    change thaw_bmx_spot_radius=3\n    change globalname=Skater_Camera_Array newValue=x\n" +
+            '    if (thaw_bmx_dont_create_speech_boxes = 0) {\n        printf "dont_create_speech_boxes"\n    }\n}\n',
+    );
+    // (a global set but declared elsewhere - THUG2's - keeps its name)
+    assert.equal(ride.withBikeState("script a {\n    change other=1\n}\n"), "script a {\n    change other=1\n}\n");
+});

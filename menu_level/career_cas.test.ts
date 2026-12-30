@@ -16,6 +16,7 @@ import {
     callStructs,
     casScreen,
     casScreenNames,
+    casScriptName,
     categoriesMenu,
     categoriesValue,
     categoryBar,
@@ -35,7 +36,9 @@ import {
     withCareerCommands,
     withFamilies,
     withLastNames,
+    withNamesRenamed,
     withoutFields,
+    withTextRenamed,
 } from "./career_cas.ts";
 
 test("splitGlobals: each top-level global's text; scripts and the checksum list end one", () => {
@@ -467,4 +470,30 @@ test("(round T1CUTACTORS) sameNameRules: bones by name; those hung from the root
         { kind: "map", source: 4, carry: "scale" },
         { kind: "rest" },
     ]);
+});
+
+const u32le = (n: number): number[] => {
+    const b = Buffer.alloc(4);
+    b.writeUInt32LE(n >>> 0);
+    return [...b];
+};
+
+test("a set's own names for its game's scripts: calls and values renamed, keys and strings not (round PORTGAP 3)", () => {
+    assert.equal(casScriptName("thps4", "launch_boardshop_menu"), "thps4_cas_launch_boardshop_menu");
+    const to = new Map([[checksum("page"), checksum("thps4_cas_page")]]);
+    // (`page page=page`: the call and the value renamed, the key kept)
+    const page = u32le(checksum("page"));
+    const code = Buffer.from([0x16, ...page, 0x16, ...page, 0x07, 0x16, ...page, 0x01]);
+    const out = withNamesRenamed(code, to);
+    assert.equal(out.readUInt32LE(1), checksum("thps4_cas_page"));
+    assert.equal(out.readUInt32LE(6), checksum("page"));
+    assert.equal(out.readUInt32LE(12), checksum("thps4_cas_page"));
+    const names = new Map([["launch_boardshop_menu", "thps4_cas_launch_boardshop_menu"]]);
+    assert.equal(
+        withTextRenamed(
+            '[{pad_choose_script=Launch_Boardshop_Menu text="launch_boardshop_menu" launch_boardshop_menu=1}]',
+            names,
+        ),
+        '[{pad_choose_script=thps4_cas_launch_boardshop_menu text="launch_boardshop_menu" launch_boardshop_menu=1}]',
+    );
 });

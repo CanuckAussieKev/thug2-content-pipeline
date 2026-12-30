@@ -104,7 +104,7 @@ export function physicsText(items: Pick<thaw.QbItems, "get">, names: Map<number,
 // machinery - setup_ped_speech on an AnyObjectInRadius proximity event - needs a node in THUG2 (its
 // ped_speech_die_with_trigger ends the box when NodeExists fails), which these bikes aren't.
 // dont_create_speech_boxes is THAW's global (none of THUG2's scripts have it): set while getting on / off, cleared by
-// THAW's bmx_finish_on / off.
+// THAW's bmx_finish_on / off - the bike's state, so under the bike's name (withBikeState).
 // The box is THUG2's ped speech box, ped_speech_dialog (THAW's offer was a ped's speech): THUG2's hide_speech_boxes /
 // unhide_speech_boxes then hide it under the pause menu and the level editor as every speech box (with an id of its
 // own it stayed over them). One ped speech at a time, as THUG2's: a ped's box isn't replaced (only made when none is
@@ -283,8 +283,32 @@ script thaw_bmx_walk_to_bike {
 }`;
 }
 
-// The toggle, getting on and off, the bike's own scripts - then THAW's bike scripts (bike_scripts.ts).
+// (round PORTGAP 3) The bike's state under the bike's names: a global its scripts declare (`<name> = ...` at the top
+// level) and set (`change <name>=`) is the bike's own - as the globals the bike's scripts here are named by
+// (thaw_bmx_camera_swapped, thaw_bmx_spot_radius) - and goes by `thaw_bmx_<name>` (THAW's dont_create_speech_boxes,
+// bike_pedaling). Under THAW's name it was a name of a start file's (specialitems.qb, where the bike's scripts are
+// installed) that a ported level bringing its game's own copy defined too (THP8's dont_create_speech_boxes): the level
+// replaced the bike's while it was loaded and its unload took it away (overlay_names.ts). Strings are left as they are.
+export const BIKE_PREFIX = "thaw_bmx_";
+export function withBikeState(text: string): string {
+    const declared = new Set([...text.matchAll(/^([A-Za-z_]\w*) = /gm)].map((m) => m[1]!.toLowerCase()));
+    const state = new Map<string, string>();
+    for (const [, name] of text.matchAll(/\bchange ([A-Za-z_]\w*)=/g)) {
+        const lower = name!.toLowerCase();
+        if (declared.has(lower) && !lower.startsWith(BIKE_PREFIX)) state.set(lower, `${BIKE_PREFIX}${name}`);
+    }
+    if (state.size === 0) return text;
+    return text.replace(/("(?:[^"\\\n]|\\.)*")|\b([A-Za-z_]\w*)\b/g, (m, str: string | undefined, word: string) =>
+        str !== undefined ? m : (state.get(word.toLowerCase()) ?? m),
+    );
+}
+
+// The toggle, getting on and off, the bike's own scripts - then THAW's bike scripts (bike_scripts.ts) - the bike's
+// state under its names (withBikeState).
 export function rideScripts(thawScripts: UnitLookup): string {
+    return withBikeState(rideText(thawScripts));
+}
+function rideText(thawScripts: UnitLookup): string {
     const loads = SOUNDS.map((s) => `        LoadSound "${SOUND_FOLDER}\\\\${s}"`).join("\n");
     return `thaw_bmx_wheel_circumference = ${WHEEL_CIRCUMFERENCE}
 thaw_bmx_camera_swapped = 0

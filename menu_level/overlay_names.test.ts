@@ -7,7 +7,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
-import { checkOverlay, groupOf, readOverlay, readQb, readTs } from "./overlay_names.ts";
+import { checkOverlay, groupOf, qdirStems, readOverlay, readQb, readTs } from "./overlay_names.ts";
 
 const json = (globals: Record<string, unknown>): string => JSON.stringify({ format: "qb-data 1", globals });
 
@@ -136,4 +136,19 @@ test("readOverlay reads both forms from a folder", () => {
     } finally {
         fs.rmSync(root, { recursive: true, force: true });
     }
+});
+
+test("a file under scripts\\ that qdir.txt doesn't list is loaded with a level, not at start (round PORTGAP 3)", () => {
+    const list = qdirStems("c:\\ports\\THUG2\\data\\scripts\\game\\Levels.qb\r\nc:\\x\\data\\scripts\\allanims.qb\r\n");
+    assert.deepEqual([...list].sort(), ["allanims", "game/levels"]);
+    const start = { game: list, anteara: null };
+    assert.equal(groupOf("scripts/game/Levels.qb", start), "start");
+    assert.equal(groupOf("scripts/game/Levels.ts", start), "start");
+    assert.equal(groupOf("scripts/game/goals/goal_competition.qb", start), "scripts/game/goals");
+    // (goal_competition.qb, loaded by a career's level load: a level's copy of its script is no start file's taken)
+    const script = 'script("goal_comp_enter_area", function* () {});\n';
+    const competition = readTs(script, null, "scripts/game/goals/goal_competition.ts");
+    const level = readTs(script, null, "levels/alc/alc.ts");
+    assert.deepEqual(checkOverlay([competition, level], start), []);
+    assert.equal(checkOverlay([competition, level]).length, 1); // (no list: every file under scripts\ a start file)
 });

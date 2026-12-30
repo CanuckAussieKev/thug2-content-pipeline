@@ -42,13 +42,15 @@ function reconvert(c: Checked, texts: Iterable<string>): void {
 
 // --- each check's findings as texts -----------------------------------------------------------------------------------
 
-export function nameProblems(root: string, memo: Memo): string[] {
+// (`game`: the THUG2 folder - its qdir.txt names the start files, overlay_names.ts startFiles)
+export function nameProblems(root: string, memo: Memo, game: string): string[] {
     return overlayNames.checkOverlay(
         overlayNames.readOverlay(root, (full, rel, read) => {
             // (a .ts with its .json: both stamps)
             const json = /\.ts$/i.test(full) ? contentKey(full.replace(/\.ts$/i, ".json")) : "";
             return memo.value("overlay_names", [contentKey(full), json, rel], read);
         }),
+        overlayNames.startFiles(root, game),
     );
 }
 
@@ -117,7 +119,7 @@ export function cycleTexts(levels: readonly proximCycles.LevelCycles[]): string[
 export function checkFull(c: Checked, memo: Memo): boolean {
     // And the level files' global names against the start files' (overlay_names.ts): a level file defining a start
     // file's name takes it away from every later level when it is unloaded (round C4PEDCRASH) - the run fails.
-    const names = nameProblems(c.out, memo);
+    const names = nameProblems(c.out, memo, c.game);
     for (const problem of names) print(`ERROR - overlay names: ${problem}`);
     print(`overlay names: ${names.length} problem(s)`);
     if (names.length > 0) {
@@ -180,7 +182,12 @@ export function checkAdd(c: Checked, memo: Memo, liveThere: boolean): boolean {
         if (added.length) ok = false;
         return new Set(added);
     };
-    report("overlay names", nameProblems(c.out, memo), liveThere ? nameProblems(c.live, memo) : [], (p) => p);
+    report(
+        "overlay names",
+        nameProblems(c.out, memo, c.game),
+        liveThere ? nameProblems(c.live, memo, c.game) : [],
+        (p) => p,
+    );
 
     const waitText = (w: endlessWaits.EndlessWait): string => endlessWaits.waitText(w);
     report(
