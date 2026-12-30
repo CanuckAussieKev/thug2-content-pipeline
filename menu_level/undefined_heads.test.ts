@@ -263,3 +263,14 @@ test("undefined names gate: the allow-list's every entry has a reason; the engin
     const c = readCommands();
     assert.ok(c.cfuncs.has(checksum("SpawnScript")) && c.cfuncs.has(checksum("PortedCareer_SetFlag")));
 });
+
+test("a script handed on is the first unnamed name that isn't the command's flag", () => {
+    // (round PORTGAP: THP8's `SpawnScript NoQbId Chalk_AnnounceStateUI` spawns Chalk_AnnounceStateUI - NoQbId is the
+    // command's flag 0x01917DF2, never the script)
+    const got = uses([EOL, n("SpawnScript"), n("NoQbId"), n("Chalk_AnnounceStateUI"), EOL]);
+    assert.ok(got.includes(use("script handed on", "Chalk_AnnounceStateUI")), got.join(", "));
+    assert.ok(!got.includes(use("script handed on", "NoQbId")), got.join(", "));
+    // (Obj_SpawnScript's script is its first component: `Obj_SpawnScript blink_run_timer PauseWithObject`)
+    const obj = uses([EOL, n("Obj_SpawnScript"), n("blink_run_timer"), n("PauseWithObject"), EOL]);
+    assert.ok(obj.includes(use("script handed on", "blink_run_timer")), obj.join(", "));
+});

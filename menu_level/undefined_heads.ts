@@ -95,8 +95,10 @@ const CLOSE = (t: number): boolean => t === 0x04 || t === 0x06 || t === 0x0f;
 const RANDOMS: readonly number[] = scriptPort.RANDOMS;
 
 // The commands that hand a script on by name (facts about THUG2's engine, the decomp's functions): the first unnamed
-// name, and the keys naming one. SpawnScript 0x0059F330 (callback=), SpawnSkaterScript 0x005A4170 (Callback=),
-// RunScriptOnObject 0x00449A10, RunScriptOnScreenElement 0x004AD370 (a member of the element, else a script;
+// name that isn't one of the command's flags (round PORTGAP: core's SCRIPT_COMMAND_FLAGS - THP8's `SpawnScript NoQbId
+// Chalk_AnnounceStateUI` spawns Chalk_AnnounceStateUI), and the keys naming one. SpawnScript 0x0059F330 (callback=),
+// SpawnSkaterScript 0x005A4170 (Callback=), RunScriptOnObject 0x00449A10, RunScriptOnScreenElement 0x004AD370 (a member
+// of the element, else a script;
 // callback=), Goto 0x0044BD60, GotoPreserveParams 0x0044C730, Obj_SpawnScript 0x004617E0, Obj_SwitchScript 0x004618A0;
 // GotoRandomScript 0x0044BDC0 picks one of its array's names.
 const HANDS_ON: ReadonlyMap<number, { keys: readonly number[]; member?: boolean; array?: boolean }> = new Map([
@@ -127,6 +129,9 @@ function handedOn(body: readonly Tok[], from: number, head: number, out: Use[]):
     if (rule === undefined) return;
     let level = 0;
     let first = true;
+    const flags = scriptPort.SCRIPT_COMMAND_FLAGS.get(
+        [...scriptPort.SCRIPT_COMMANDS.keys()].find((c) => checksum(c) === head) ?? "",
+    );
     for (let j = from; j < body.length; j++) {
         const t = body[j]!.t;
         if (EOL(t) && level === 0) break;
@@ -150,6 +155,7 @@ function handedOn(body: readonly Tok[], from: number, head: number, out: Use[]):
             continue;
         }
         if (after === 0x07) continue; // (a key)
+        if (flags?.has(name)) continue; // (the command's flag: never its script)
         if (rule.array ? level === 1 : level === 0 && first) {
             out.push({ name, kind: "script handed on", command: head, memberToo: rule.member });
             if (!rule.array) first = false;

@@ -2,8 +2,8 @@
     {
         "game": "thps4",
         "command": "IsAlive",
-        "max": 1,
-        "why": "Sch_MG_Wires (sch free skate): `if NOT IsAlive name=TRG_MG_Wires01` sits inside `if IsCareerMode`, false in free skate in THPS4 as in the port - the branch never runs; the node is the minigame's, converted with the career (sch_career.qb), whose translation keeps the test."
+        "max": 2,
+        "why": "Sch_MG_Wires (sch free skate): `if NOT IsAlive name=TRG_MG_Wires01` sits inside `if IsCareerMode`, false in free skate in THPS4 as in the port - the branch never runs; the node is the minigame's, converted with the career (sch_career.qb), whose translation keeps the test. Basketball2 (sch free skate, minigame_basketball.qb, brought since round PORTGAP brings every file): `if NOT IsAlive name=TRG_MG_BB_AnimControl` then `create` it - run only from TRG_MG_BBall01Script by way of Sch_MG_BBall01 / Sch_MG_BBall01Close (MakeSkaterGoto Basketball2), the trigger script of the node TRG_MG_BBall01, which is the career's (sch_career.qb) like TRG_MG_BB_AnimControl: nothing in free skate reaches it, in THPS4 as in the port."
     },
     {
         "game": "thps4",
@@ -20,7 +20,7 @@
     {
         "game": "thug1",
         "command": "GoalManager_GoalFlagSet",
-        "max": 16,
+        "max": 12,
         "why": "THUG2's GoalFlagSet reads a goal it hasn't through null (0x005597C0), so it can't be kept where the goal is absent. Every one is a goal's own script in free skate - HI_Goal_Trickspot3_GotTrick1-3 (from HI_Wedding_TrickFinish: the goal's intro / deactivate / trick checks), NY_Goal_BanksLine_ContinueGap and SJ_Goal_TS4_GotGap1 (inside `if GoalManager_GoalIsActive`, kept: false in free skate), VC_Goal_Gaps_HitSpine1-3 (inside `if GoalManager_GoalExists` / `GoalIsActive`), VC_Goal_Collect6_BusScript / BusGone (the goal's bus, created by VC_Goal_Collect6_Start) - free skate loads no THUG1 story goals, so THUG1's free skate never ran them either."
     },
     {
@@ -44,8 +44,8 @@
     {
         "game": "thpg",
         "command": "IsSoundEventPlaying",
-        "max": 2,
-        "why": "Z_Slums_Train_start1 (net philly, wholeworld): the branch is only `SoundEvent event=sk9_Z_Slums_Train_Loop`, THPG's sound events, which THUG2 hasn't (SoundEvent left out everywhere, so no event ever plays in the port): either answer runs nothing."
+        "max": 12,
+        "why": "Z_Slums_Train_start1 (net philly, wholeworld): the branch is only `SoundEvent event=sk9_Z_Slums_Train_Loop`, THPG's sound events, which THUG2 hasn't (SoundEvent left out everywhere, so no event ever plays in the port): either answer runs nothing. goal_failed_retry_options (every THPG level, twice: brought since round PORTGAP brings the script a statement spawns - the last unnamed name): `if NOT IsSoundEventPlaying GoalFail_NoMusicMessing` / `if NOT IsSoundEventPlaying GoalUtils_SFX_FailGoal` hold only `SoundEvent event=GoalFail_NoMusicMessing`, left out the same way: either answer runs nothing."
     },
     {
         "game": "thaw",
@@ -100,5 +100,11 @@
         "command": "GoalPakManager_IsLoaded",
         "max": 12,
         "why": "goal_retry_last_goal_spawned (net levels; round PORTGAP: THP8's goal scripts, brought since every THP8 script file is a source): inside `if GMan_CanRetryLastGoal` and `if GoalPakManager_IsIntroInited`, both not in THUG2 (decided false) - never reached."
+    },
+    {
+        "game": "thp8",
+        "command": "GMan_IsFirstCheckpoint",
+        "max": 12,
+        "why": "goal_spawned_safe_fail_checkpoint (every THP8 level; brought since round PORTGAP: GMan_FailCheckpoint's `SpawnScript NoQbId goal_spawned_safe_fail_checkpoint` spawns it, the last unnamed name): `if NOT GMan_IsFirstCheckpoint goal=<goal>` sits inside `if GMan_CanRetryCurrentGoal goal=<goal>`, THP8's goal manager, left out (not in THUG2) and so false - no THP8 goal exists in the port: the branch never runs."
     }
 ]

@@ -79,6 +79,12 @@
     },
     {
         "game": "thaw",
+        "name": "DT_SFX_SignSpinStart",
+        "max": 2,
+        "why": "THAW's own: no file of THAW's data defines it (its qb.pak, level, sound and mission paks searched for the checksum: only the level's own uses) - THAW's statement spawned nothing either, as in the port (levels/z_dt NO_SpinSign_Trigger1 / 2)"
+    },
+    {
+        "game": "thaw",
         "name": "EnableAbility",
         "max": 2,
         "why": "TP-73 (the user, 2026-12-08): THUGPRO's goal / level scripts call it; neither THUGPRO nor THUG2 defines it (THUGPRO's installed archives searched: used, never defined) - a no-op in both (levels/z_sr/z_sr.qb Z_SR_Enable_Skitch; levels/z_sr/z_sr.qb Z_SR_Enable_BertSlide)"
@@ -109,9 +115,87 @@
     },
     {
         "game": "thaw",
+        "name": "Hawk_SFX",
+        "max": 1,
+        "why": "THAW's own: no file of THAW's data defines it (its qb.pak, level, sound and mission paks searched for the checksum: only the level's own uses) - THAW's statement spawned nothing either, as in the port (levels/z_el Z_EL_TransitionPark2)"
+    },
+    {
+        "game": "thaw",
         "name": "iscreated",
         "max": 4,
         "why": "TP-73 (the user, 2026-12-08): THUGPRO's goal / level scripts call it; neither THUGPRO nor THUG2 defines it (THUGPRO's installed archives searched: used, never defined) - a no-op in both (levels/z_dn/z_dn.qb Z_DN_Barrier_Start_Create; levels/z_sr/z_sr.qb Z_SR_Gaps5_Deactivate; levels/z_sr/z_sr.qb Z_SR_Start_Crane_setup)"
+    },
+    {
+        "game": "thaw",
+        "name": "M_ZSMGAPS19_gameplay_GapEnd",
+        "max": 1,
+        "why": "THAW's own: defined only by THAW's mission pak m_zsmgaps19_gameplay (missions/worldzones), loaded while that goal runs; the port's free skate adds no THAW goal and loads no mission pak - in THAW's free skate the trigger's call ran nothing as well (round PORTGAP: brought since every THAW file is a source) (levels/z_sm Z_SM_Trigger_Gaps19_EndStart)"
+    },
+    {
+        "game": "thaw",
+        "name": "M_ZSMGAPS19_gameplay_GapStart",
+        "max": 1,
+        "why": "THAW's own: defined only by THAW's mission pak m_zsmgaps19_gameplay (missions/worldzones), loaded while that goal runs; the port's free skate adds no THAW goal and loads no mission pak - in THAW's free skate the trigger's call ran nothing as well (round PORTGAP: brought since every THAW file is a source) (levels/z_sm Z_SM_Trigger_Gaps19_GapStart)"
+    },
+    {
+        "game": "thaw",
+        "name": "M_ZSMGAPS20_gameplay_OnRail",
+        "max": 1,
+        "why": "THAW's own: defined only by THAW's mission pak m_zsmgaps20_gameplay (missions/worldzones), loaded while that goal runs; the port's free skate adds no THAW goal and loads no mission pak - in THAW's free skate the trigger's call ran nothing as well (round PORTGAP: brought since every THAW file is a source) (levels/z_sm Z_SM_Trigger_Gaps20_OnRail)"
+    },
+    {
+        "game": "thaw",
+        "name": "M_ZSMTETRIS1_gameplay_GapEnd_PacificParkSign",
+        "max": 1,
+        "why": "THAW's own: defined only by THAW's mission pak m_zsmtetris1_gameplay (missions/worldzones), loaded while that goal runs; the port's free skate adds no THAW goal and loads no mission pak - in THAW's free skate the trigger's call ran nothing as well (round PORTGAP: brought since every THAW file is a source) (levels/z_sm Z_SM_Trigger_Tetris1_GapEnd)"
+    },
+    {
+        "game": "thaw",
+        "name": "M_ZSMTETRIS1_gameplay_GapStart_PacificParkSign",
+        "max": 1,
+        "why": "THAW's own: defined only by THAW's mission pak m_zsmtetris1_gameplay (missions/worldzones), loaded while that goal runs; the port's free skate adds no THAW goal and loads no mission pak - in THAW's free skate the trigger's call ran nothing as well (round PORTGAP: brought since every THAW file is a source) (levels/z_sm Z_SM_Trigger_Tetris1_GapStart)"
+    },
+    {
+        "game": "thaw",
+        "name": "Z_BH_ShimmyCheck_Active",
+        "max": 1,
+        "why": "THAW's own: defined only by THAW's mission pak m_zbhgaps15_gameplay (missions/worldzones), loaded while that goal runs; the port's free skate adds no THAW goal and loads no mission pak - in THAW's free skate the trigger's call ran nothing as well (round PORTGAP: brought since every THAW file is a source) (levels/z_bh Z_BH_ShimmyCheck)"
+    },
+    {
+        "game": "thaw",
+        "name": "Z_BH_SkaterOnGrindCheck",
+        "max": 1,
+        "why": "THAW's own: defined only by THAW's mission pak m_zbhgaps4_gameplay (missions/worldzones), loaded while that goal runs; the port's free skate adds no THAW goal and loads no mission pak - in THAW's free skate the trigger's call ran nothing as well (round PORTGAP: brought since every THAW file is a source) (levels/z_bh Z_BH_SkaterOnGrind)"
+    },
+    {
+        "game": "thaw",
+        "name": "Z_BH_TetrisGameplay_GapEnd",
+        "max": 1,
+        "why": "THAW's own: defined only by THAW's mission pak m_zbhtetris_gameplay / m_zbhtetris_start (missions/worldzones), loaded while that goal runs; the port's free skate adds no THAW goal and loads no mission pak - in THAW's free skate the trigger's call ran nothing as well (round PORTGAP: brought since every THAW file is a source) (levels/z_bh Z_BH_TetrisGameplay_Gap)"
+    },
+    {
+        "game": "thaw",
+        "name": "Z_EL_SFX_Pipe_Smack",
+        "max": 3,
+        "why": "THAW's own: no file of THAW's data defines it (its qb.pak, level, sound and mission paks searched for the checksum: only the level's own uses) - THAW's statement spawned nothing either, as in the port (levels/z_el EL_SkateStoppers01-03)"
+    },
+    {
+        "game": "thpg",
+        "name": "DoneScript",
+        "max": 1,
+        "why": "THPG's ingame_quicksave `goto DoneScript params=...`: DoneScript is the global holding the script to go to (THPG's `change DoneScript = ...`), as THUG2's own memory-card scripts use it (`Change DoneScript=DefaultDoneScript` ... `goto DoneScript`) - the same statement THUG2 runs itself"
+    },
+    {
+        "game": "thpg",
+        "name": "m_c3_epicphoto3_broke_glass",
+        "max": 1,
+        "why": "THPG's own: a mission script no file of THPG's data defines (its paks searched for the checksum) - THPG's statement ran nothing either, as in the port (thpg_net_wholeworld Z_WP_Bridge_Loading_Dock_Glass_Shatter_01)"
+    },
+    {
+        "game": "thpg",
+        "name": "m_r1_demo_chk3_repositioning",
+        "max": 1,
+        "why": "THPG's own: a mission script no file of THPG's data defines (its paks searched for the checksum) - THPG's statement ran nothing either, as in the port (thpg_net_wholeworld Harbor_Kill)"
     },
     {
         "game": "thps4",
