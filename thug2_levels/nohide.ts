@@ -76,15 +76,18 @@ export function noHideLevels(
             const scene = game.read(`levels\\${L.toLowerCase()}\\${L.toLowerCase()}.scn.xbx`) ?? undefined;
             const r = proximHide.noHide(files, `nohide_${L}`, { scene });
             const written: string[] = [];
-            for (const i of r.changed) {
-                const name = files[i]!.name;
-                if (files === own) ownForm.set(name, r.files[i]!);
-                else if (own[i]!.data.equals(files[i]!.data) && ownForm.get(name)?.equals(r.files[i]!)) continue;
+            for (const [i, { name, data }] of files.entries()) {
+                const form = r.files[i]!;
+                if (files === own) ownForm.set(name, form);
+                // (written: the own view's when the rule changed it; the network view's when what a network game would
+                // read otherwise - its variant, else the own view's file - is another form)
+                const read = files === own || !own[i]!.data.equals(data) ? data : ownForm.get(name)!;
+                if (read.equals(form)) continue;
                 const target = path.join(overlay ?? "", ...(files === own ? name : networkName(name)).split("\\"));
                 written.push(target);
                 if (write && overlay !== null) {
                     fs.mkdirSync(path.dirname(target), { recursive: true });
-                    fs.writeFileSync(target, r.files[i]!);
+                    fs.writeFileSync(target, form);
                 }
             }
             out.push({ level: files === own ? L : `${L} (network games)`, audit: r.audit, written });
