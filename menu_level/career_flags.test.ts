@@ -16,6 +16,7 @@ import {
     newCareerFlags,
     newCareerText,
     ownGlobalFlags,
+    scopedFlagNames,
     sharedFlags,
     startFlags,
     startFlagsText,
@@ -255,6 +256,22 @@ test("flagBits: a numbered game's names of a bit are one flag - its first name u
         // (by name: THPS3's - nothing merged)
         assert.equal(flagBits(dir, false, "THPS3", shared).names.size, 0);
         assert.equal(flagNamesText(flagBits(dir, false, "THPS3", shared)), "");
+    });
+});
+
+test("scopedFlagNames: the game's own copies of its flag constants are the flags, by their bits' names (PORTGAP 5)", () => {
+    // (a file without a flag the scripts use: its numbers are no flags')
+    const other = qbFile([["A_SPEED", "=", 12]]);
+    withFolder({ "global_flags.qb": TABLE, "s.qb": USES, "other.qb": other }, (dir) => {
+        const bits = flagBits(dir, false, "THUG1", new Set());
+        const scoped = scopedFlagNames(dir, false, "thug1", bits);
+        assert.equal(scoped.get("thug1_global_LEVEL_UNLOCKED_SE"), "LEVEL_UNLOCKED_AU");
+        assert.equal(scoped.get("thug1_global_LEVEL_UNLOCKED_NJ"), "LEVEL_UNLOCKED_NJ");
+        assert.ok(!scoped.has("thug1_global_A_SPEED"));
+        assert.match(flagNamesText(bits, scoped), / thug1_global_LEVEL_UNLOCKED_SE=LEVEL_UNLOCKED_AU[ }]/);
+        // (THPS3 keeps its flags by name: each its own)
+        const named = scopedFlagNames(dir, false, "thps3");
+        assert.equal(named.get("thps3_global_LEVEL_UNLOCKED_SE"), "LEVEL_UNLOCKED_SE");
     });
 });
 

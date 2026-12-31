@@ -302,10 +302,41 @@ export function flagBits(
 // A name as the career keeps it: its bit's name (FlagBits.names), or itself.
 export const bitName = (bits: FlagBits | undefined, name: string): string => bits?.names.get(name) ?? name;
 
+// (round PORTGAP 5) The game's own copies of its flag constants (core scopedGlobalName: `thug1_global_LEVEL_UNLOCKED_SE`)
+// as other names of the flags. A source global a converted script names is written under the game's own name for it; a flag
+// command's own flag= keeps the flag's name (core namesGlobalFlag), but a flag also travels as a value - a parameter
+// (THPS3's `UnlockSecretLvl S_Flag=LEVEL_UNLOCKED_WAREHOUSE`), a list's field (THPS4's movie_info `flag=`) - and ends in a
+// flag command all the same. So every flag constant's copy is the flag: `<id>_global_<name>` -> its bit's name. Which are
+// flag constants: the numbers of each file that defines a flag the scripts use (global_flags.qb, cheats.qb, THPS3's
+// goal_scripts.qb) - a number of such a file that is no flag is never given to a flag command, its row never read.
+export function scopedFlagNames(folder: string, weights: boolean, id: string, bits?: FlagBits): Map<string, string> {
+    const out = new Map<string, string>();
+    if (!fs.existsSync(folder)) return out;
+    const used = new Set<number>();
+    const numbers: { names: string[]; keys: Set<number> }[] = [];
+    for (const n of fs.readdirSync(folder).filter((f) => f.toLowerCase().endsWith(".qb"))) {
+        let f: qb.QbFile;
+        try {
+            f = new qb.QbFile(fs.readFileSync(path.join(folder, n)), n, weights);
+        } catch {
+            continue;
+        }
+        for (const statements of f.scripts.values()) for (const line of statements) flagCallNames(line, used);
+        const keys = [...f.globals].filter(([, v]) => typeof v === "number").map(([k]) => k.value);
+        numbers.push({ names: keys.flatMap((k) => f.names.get(k) ?? []), keys: new Set(keys) });
+    }
+    for (const file of numbers) {
+        if (![...file.keys].some((k) => used.has(k))) continue;
+        for (const name of file.names) out.set(scriptPort.scopedGlobalName(id, name), bitName(bits, name));
+    }
+    return out;
+}
+
 // The career entry's ` flag_names={<other name>=<the bit's name> ...}` ("" for none).
-export function flagNamesText(bits: FlagBits): string {
-    if (bits.names.size === 0) return "";
-    return ` flag_names={${[...bits.names].map(([a, b]) => `${a}=${b}`).join(" ")}}`;
+export function flagNamesText(bits: FlagBits, scoped: ReadonlyMap<string, string> = new Map()): string {
+    const names = [...bits.names, ...scoped];
+    if (names.length === 0) return "";
+    return ` flag_names={${names.map(([a, b]) => `${a}=${b}`).join(" ")}}`;
 }
 
 // (round T1FLAGS3) What a new career keeps: THUG1's new story (skateshop.qb reset_career) clears only the flags its

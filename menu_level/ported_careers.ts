@@ -49,6 +49,7 @@ import {
     newCareerText,
     numbersItsFlags,
     type StartFlags,
+    scopedFlagNames,
     startFlags,
     startFlagsText,
 } from "./career_flags.ts";
@@ -1088,7 +1089,7 @@ const careerMoviesOf = new WeakMap<Career, CareerMovies>();
 // (round T1FLAGS2) each career's start flags (addCas; career_flags.ts startFlags)
 const careerStartFlags = new WeakMap<Career, StartFlags>();
 type Rewrite = (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null;
-const careerFlagBits = new WeakMap<Career, { bits: FlagBits; kept: NewCareerFlags }>(); // (round T1FLAGS3)
+const careerFlagBits = new WeakMap<Career, { bits: FlagBits; kept: NewCareerFlags; scoped: Map<string, string> }>(); // (round T1FLAGS3)
 // (round T3CAS8) each career's practice level - the load script of the converted level its menu's Practice skates
 // (career_menu.ts careerPracticeLevel: THPS4's front-end level, the skate shop; THPS4's own load script of a level is
 // Load_<its folder> - the thps4 converter's levels.json `folder`)
@@ -1237,7 +1238,9 @@ export function addCas(
         const start = startFlags(stagedFolder, sourceWeights(career.game), undefined, bits);
         careerStartFlags.set(career, start);
         const kept = newCareerFlags(stagedFolder, sourceWeights(career.game), bits);
-        careerFlagBits.set(career, { bits, kept });
+        // (round PORTGAP 5: its scripts' own copies of the flag constants - scopedFlagNames)
+        const scoped = scopedFlagNames(stagedFolder, sourceWeights(career.game), career.id, bits);
+        careerFlagBits.set(career, { bits, kept, scoped });
         if (numbersItsFlags(career.game))
             report.push(
                 `career ${career.id}: one flag per bit - ${bits.names.size} other names read as their bit's flag` +
@@ -2262,7 +2265,9 @@ export function careersGlobal(careers: readonly Career[]): string {
                 careerStartFlags.get(career) ?? { flags: [], options: [], cheats: [], aliases: [], sources: [] },
             ) +
             // (round T1FLAGS3: its bits' names and what a new career keeps - career_flags.ts)
-            (careerFlagBits.has(career) ? flagNamesText(careerFlagBits.get(career)!.bits) : "") +
+            (careerFlagBits.has(career)
+                ? flagNamesText(careerFlagBits.get(career)!.bits, careerFlagBits.get(career)!.scoped)
+                : "") +
             (careerFlagBits.has(career) ? newCareerText(careerFlagBits.get(career)!.kept) : "") +
             unlockGlobalsText(career.game) +
             (careerMoviesOf.get(career)?.entry ?? ""); // (round T3CHEATS3: its movies screen)
