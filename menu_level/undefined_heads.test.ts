@@ -17,6 +17,7 @@ import {
     readCommands,
     resolveUse,
     type ScriptFile,
+    shareAlike,
     valueUses,
 } from "./undefined_heads.ts";
 
@@ -273,4 +274,25 @@ test("a script handed on is the first unnamed name that isn't the command's flag
     // (Obj_SpawnScript's script is its first component: `Obj_SpawnScript blink_run_timer PauseWithObject`)
     const obj = uses([EOL, n("Obj_SpawnScript"), n("blink_run_timer"), n("PauseWithObject"), EOL]);
     assert.ok(obj.includes(use("script handed on", "blink_run_timer")), obj.join(", "));
+});
+
+test("shareAlike: a network variant keeps its own script where it differs and the level's object where it doesn't", () => {
+    const own = file("levels/x/x.qb", [
+        ["Same", [EOL, n("Mine"), EOL]],
+        ["Other", [EOL, n("Mine"), EOL]],
+    ]);
+    const net = file("levels/x/x_network.qb", [
+        ["Same", [EOL, n("Mine"), EOL]],
+        ["Other", [EOL, n("Wait"), EOL]],
+    ]);
+    own.globals.set(1, [new Struct([]), 2]);
+    net.globals.set(1, [new Struct([]), 3]);
+    const other = net.scripts.get(checksum("Other"));
+    shareAlike(net, own);
+    assert.equal(net.scripts.get(checksum("Same")), own.scripts.get(checksum("Same")));
+    assert.equal(net.scripts.get(checksum("Other")), other);
+    const [mine, theirs] = [own.globals.get(1), net.globals.get(1)];
+    assert.ok(Array.isArray(mine) && Array.isArray(theirs));
+    assert.equal(theirs[0], mine[0]);
+    assert.equal(theirs[1], 3);
 });

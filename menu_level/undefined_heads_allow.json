@@ -296,7 +296,7 @@
     {
         "game": "thug1",
         "name": "edmsg",
-        "max": 4,
+        "max": 2,
         "why": "TP-80 (round TPCALLEES): THUGPRO's TeleportSkaterToNodeAndScatter (brought with its TPN-THUG1-4 files) calls it; THUGPRO defines it nowhere in its scripts (its installed archives searched - no script, no global), THUG2 neither, THUG1 neither (round TPCALLEES 2: TP-80's fallback to the source's own definition - no THUG1 file defines it) - a no-op as far as THUGPRO's data shows, kept as THUGPRO has it (levels/fl/fl_thugpro.qb, levels/ny/ny_thugpro.qb TeleportSkaterToNodeAndScatter)"
     },
     {
@@ -314,7 +314,7 @@
     {
         "game": "thug1",
         "name": "NJ_Goal_Race2_GotThere",
-        "max": 2,
+        "max": 1,
         "why": "TP-80 (round TPCALLEES): THUGPRO's TPN-THUG1-3 script calls it; THUGPRO defines it nowhere (its installed archives searched - no script, no global; not a name in thugpro.dll), THUG1 neither (round TPCALLEES 2: TP-80's fallback to the source's own definition - no THUG1 file defines it) - a no-op there too, kept as THUGPRO has it; THUGPRO's copy runs in network games only (TPN-THUG1-3) (levels/nj/nj.qb THUGPRO_TRG_G_RACE2_RaceNav01Script)"
     },
     {
@@ -464,7 +464,7 @@
     {
         "game": "thug1",
         "name": "THUGPRO_AutoKick",
-        "max": 2,
+        "max": 1,
         "why": "TP-80 (round TPCALLEES): THUGPRO's THUGPRO_Televator (brought with Hawaii's TPN-THUG1-4 file) calls it; a command of THUGPRO's DLL (the name is in thugpro.dll; no script or global of its archives defines it) - our engine has none: nothing runs (TP-73's engine_only class; the teleport itself runs) (levels/hi/hi_thugpro.qb THUGPRO_Televator)"
     },
     {

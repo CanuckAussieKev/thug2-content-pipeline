@@ -40,8 +40,9 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { archivesIn } from "thug2-level-converter-core/level_port/archive_files.ts";
-import { filesOfView, networkName } from "thug2-level-converter-core/level_port/mode_layers.ts";
+import { filesOfView, isNetworkName, networkName } from "thug2-level-converter-core/level_port/mode_layers.ts";
 import { loadManifest } from "thug2-level-converter-core/level_port/ported_levels.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
@@ -354,6 +355,27 @@ export function readFile(data: Uint8Array, rel: string): ScriptFile {
     return out;
 }
 
+const sameToks = (a: readonly Tok[], b: readonly Tok[]): boolean =>
+    a.length === b.length && a.every((t, k) => t.t === b[k]!.t && t.p.equals(b[k]!.p));
+
+/** `f`'s scripts and global values that `other` has alike, `other`'s own objects (an array's items one by one). */
+export function shareAlike(f: ScriptFile, other: ScriptFile): void {
+    for (const [k, body] of f.scripts) {
+        const theirs = other.scripts.get(k);
+        if (theirs !== undefined && sameToks(body, theirs)) f.scripts.set(k, theirs);
+    }
+    for (const [k, v] of f.globals) {
+        const theirs = other.globals.get(k);
+        if (theirs === undefined) continue;
+        if (isDeepStrictEqual(v, theirs)) f.globals.set(k, theirs);
+        else if (Array.isArray(v) && Array.isArray(theirs))
+            f.globals.set(
+                k,
+                v.map((item, n) => (isDeepStrictEqual(item, theirs[n]) ? theirs[n]! : item)),
+            );
+    }
+}
+
 // A set of definitions in effect: scripts and global values.
 export interface Defined {
     scripts: Set<number>;
@@ -646,6 +668,11 @@ export function overlayFiles(
         let f = memo.get(rel);
         if (f === undefined) {
             f = readFile(readBytes(rel), rel);
+            // (a file's network variant is that file but for a few scripts and nodes: one copy kept of what they share)
+            const own = isNetworkName(rel)
+                ? lower.get(rel.toLowerCase().replace(/_network(?=\.[^/]*$)/, ""))
+                : undefined;
+            if (own !== undefined) shareAlike(f, read(own));
             memo.set(rel, f);
         }
         return f;
@@ -907,12 +934,18 @@ export function overlayFiles(
         const archive = installPath(game, "Data", "pre", `${folder}_scripts.prx`);
         const thug2Level = fs.existsSync(archive) || fs.existsSync(`${archive}.files.json`);
         const thug2Defined = union(thug2Start);
+        const plain = (f: ScriptFile): string => gameKey(f.rel).replace(/_network(?=\.[^/]*$)/, "");
+        const network = emptyDefined(); // (what a network game's level files define)
+        for (const f of netFiles) addDefined(network, f);
+        for (const m of levelModels) addDefined(network, read(m));
+        const networkNames = new Set(netFiles.map(plain));
         if (thug2Level) {
             const ownNames = new Set(own.map(gameKey));
             for (const [name, data] of prx.entries(archive, (n) => n.toLowerCase().endsWith(".qb"))) {
                 const original = readFile(data, `${folder}_scripts.prx:${name}`);
                 originals.set(gameKey(name), original);
                 addDefined(thug2Defined, original);
+                if (!networkNames.has(gameKey(name))) addDefined(network, original);
                 if (!ownNames.has(gameKey(name))) {
                     addDefined(level, original);
                     mark(original);
@@ -928,13 +961,13 @@ export function overlayFiles(
             scopes.push({ file: f, game: g, scope: "free skate", defined: free, ...original(f) });
         const variants = netFiles.filter((f) => !levelFiles.includes(f));
         if (variants.length) {
-            const net = union(start);
-            for (const f of netFiles) addDefined(net, f);
-            for (const m of levelModels) addDefined(net, read(m));
-            const lent = withNames(net, levelLent.get(g) ?? []);
+            // (without its game's level layer: the engine places none in a network game - career_moves.cpp
+            // place_level_layer)
+            const net = union(start, network);
             for (const f of variants) {
                 const own = levelFiles.find((o) => networkName(o.rel).toLowerCase() === f.rel.toLowerCase());
-                scopes.push({ file: f, game: g, scope: "network games", defined: lent, same: own });
+                const of = thug2Level ? { original: originals.get(plain(f)), originalDefined: thug2Defined } : {};
+                scopes.push({ file: f, game: g, scope: "network games", defined: net, same: own, ...of });
             }
         }
         let career: Defined | null = null;
