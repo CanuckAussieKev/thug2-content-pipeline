@@ -111,9 +111,6 @@ function withoutNetHandlers(table: QbValue): QbValue {
     });
 }
 
-// THAW's local strings as NeverScript's %"..." (qb.toNs and dump_scripts write them '...', which ns.exe doesn't read).
-export const localStrings = (text: string): string => text.replace(/(=\s*)'([^'\n]*)'/g, '$1%"$2"');
-
 // What bikeGlobals reads of THAW: its globals by name, and the grind trick scripts' bodies (with their byte order).
 export interface ThawBike {
     get(name: string): QbValue | undefined;
@@ -222,9 +219,9 @@ export function bikeGlobals(thawBike: ThawBike, names: Map<number, string>): str
     for (const name of grinds) {
         const { body, order } = thawBike.scripts.get(name)!;
         const toks = scriptToks(body, names, name, order);
-        lines.push(`script ${name} {\n${localStrings(renderBody(toks, names))}\n}`);
+        lines.push(`script ${name} {\n${renderBody(toks, names)}\n}`);
     }
-    return localStrings(`${lines.join("\n")}\n`);
+    return `${lines.join("\n")}\n`;
 }
 
 // --- the scripts -----------------------------------------------------------------------------------------------------

@@ -922,24 +922,9 @@ export function inlineRepeatedTriggers(code: Uint8Array, kinds: ReadonlySet<numb
     return found;
 }
 
-// A value as NeverScript, its local strings (the tricks' names, 0x1C) in NeverScript's %"..." form - core's toNs
-// writes the others.
-const hasLocal = (v: QbValue): boolean =>
-    v instanceof Local ||
-    (Array.isArray(v) && v.some(hasLocal)) ||
-    (v instanceof Struct && v.entries.some(([, x]) => hasLocal(x)));
+// A value as NeverScript, to stand after `name = ` or `name=`.
 export function valueNs(value: QbValue, names: ReadonlyMap<number, string>, indent: number): string {
-    const pad = "    ".repeat(indent);
-    if (value instanceof Local) return `%"${value.text.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
-    if (!hasLocal(value)) return qb.toNs(value, names, indent).trimStart();
-    if (Array.isArray(value))
-        return `[\n${value.map((v) => `${pad}    ${valueNs(v, names, indent + 1)}`).join("\n")}\n${pad}]`;
-    const s = value as Struct;
-    const lines = s.entries.map(([k, v]) => {
-        const text = valueNs(v, names, indent + 1);
-        return `${pad}    ${k === null ? text : `${qb.nameText(k.value, names)}=${text}`}`;
-    });
-    return `{\n${lines.join("\n")}\n${pad}}`;
+    return qb.toNs(value, names, indent).trimStart();
 }
 
 // `value` with each name in `renamed` replaced (a trick's Scr= naming one of the set's own scripts).

@@ -103,7 +103,7 @@ export function renderBody(toks: readonly Tok[], names: ReadonlyMap<number, stri
         if (t === 0x17 || t === 0x18) line.push(String(p.readInt32LE(0)));
         else if (t === 0x1a) line.push(qb.fmtFloat(p.readFloatLE(0)));
         else if (t === 0x1b) line.push(JSON.stringify(decodeLatin1(qb.rstripNul(p))));
-        else if (t === 0x1c) line.push(`'${decodeLatin1(qb.rstripNul(p))}'`);
+        else if (t === 0x1c) line.push(qb.toNs(new qb.Local(decodeLatin1(qb.rstripNul(p))), names));
         else if (t === 0x1e) line.push(`(${[0, 4, 8].map((o) => qb.fmtFloat(p.readFloatLE(o))).join(", ")})`);
         else if (t === 0x1f) line.push(`(${[0, 4].map((o) => qb.fmtFloat(p.readFloatLE(o))).join(", ")})`);
         else if (t === 0x2f || t === 0x37 || t === 0x40 || t === 0x41) line.push(`random(${p.readUInt32LE(0)})`);

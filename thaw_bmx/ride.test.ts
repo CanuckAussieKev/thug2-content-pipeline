@@ -11,15 +11,7 @@ import { checksum, Name, type QbValue, Struct, Vector } from "thug2-level-conver
 import { DECOMP } from "thug2-level-converter-core/lib/decomp.ts";
 import { findInstall } from "thug2-level-converter-core/lib/install.ts";
 import * as thaw from "thug2-thaw-level-converter/thaw/thaw.ts";
-import {
-    bailBikeComponents,
-    bikeGlobals,
-    localStrings,
-    readThawBike,
-    SOUNDS,
-    soundPaths,
-    ThawScripts,
-} from "./bike_scripts.ts";
+import { bailBikeComponents, bikeGlobals, readThawBike, SOUNDS, soundPaths, ThawScripts } from "./bike_scripts.ts";
 import { namedAnimations, OUR_MEMBERS, unknownAnimations } from "./check.ts";
 import { addPauseItem, MANIFEST, STAGING } from "./install.ts";
 import * as ride from "./ride.ts";
@@ -413,7 +405,9 @@ test("bikeGlobals: THAW's trick lists as THAW has them - BikePress on the right 
     for (const name of ["Bike_AirTricks", "Bike_ManualTricks", "Bike_NoseManualTricks"])
         assert.doesNotMatch(list(name), /AirTrickLogic/, name);
     assert.match(list("Bike_ManualTricks"), /BikePress/);
-    assert.equal(localStrings("Name = 'Double Peg Grind' x = \"don't\""), 'Name = %"Double Peg Grind" x = "don\'t"');
+    // (THAW's local strings in NeverScript's form - core's toNs)
+    assert.match(text, /=%"/);
+    assert.doesNotMatch(text, /=\s*'/);
 });
 
 test("rideScripts: THAW's stick buttons and its d-pad camera on the bike", {
