@@ -45,7 +45,8 @@
     "thug2_levels/nohide.ts",
     "thug2_levels/sound_audit.ts",
     "thug2_levels/thugpro_apply.ts",
-    "thug2_levels/thugpro_compare.ts"
+    "thug2_levels/thugpro_compare.ts",
+    "thug2_levels/view_audit.ts"
   ],
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
