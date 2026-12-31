@@ -15,6 +15,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { networkName } from "thug2-level-converter-core/level_port/mode_layers.ts";
 import * as proximHide from "thug2-level-converter-core/level_port/proxim_hide.ts";
 import { reportLines as syncReportLines, syncWritten } from "thug2-level-converter-core/level_port/qbts/sync.ts";
 import { isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
@@ -24,7 +25,8 @@ import { refusal } from "./thugpro_apply.ts";
 
 // The level's own .qb files (levels\<L>\*.qb - not the vehicles' model scripts), node array first: each the overlay's
 // copy when it has one (`overlay`: the overlay folder), else the game's.
-export function levelFiles(game: Archives, L: string, overlay: string | null): proximHide.LevelFile[] {
+// `network`: the files a network game reads (their network variants, where TP-42 made any - core mode_layers.ts networkName).
+export function levelFiles(game: Archives, L: string, overlay: string | null, network = false): proximHide.LevelFile[] {
     const prefix = `levels\\${L.toLowerCase()}\\`;
     const own = (k: string): boolean =>
         k.startsWith(prefix) && k.endsWith(".qb") && !k.slice(prefix.length).includes("\\");
@@ -37,7 +39,8 @@ export function levelFiles(game: Archives, L: string, overlay: string | null): p
     return [...found.values()]
         .sort(([a], [b]) => a.length - b.length || (a < b ? -1 : 1))
         .map(([name, data]) => {
-            const mine = overlay === null ? null : findCaseless(overlay, ...name.split("\\"));
+            const inOverlay = (n: string) => (overlay === null ? null : findCaseless(overlay, ...n.split("\\")));
+            const mine = (network ? inOverlay(networkName(name)) : null) ?? inOverlay(name);
             return { name, data: mine !== null ? fs.readFileSync(mine) : data };
         });
 }
@@ -61,21 +64,31 @@ export function noHideLevels(
     const game = new Archives(pre);
     const out: LevelResult[] = [];
     for (const L of levels) {
-        const files = levelFiles(game, L, overlay);
-        if (!files.length) continue;
-        // (the level's scene: where its nodes are - a swap told from two culls)
-        const scene = game.read(`levels\\${L.toLowerCase()}\\${L.toLowerCase()}.scn.xbx`) ?? undefined;
-        const r = proximHide.noHide(files, `nohide_${L}`, { scene });
-        const written: string[] = [];
-        for (const i of r.changed) {
-            const target = path.join(overlay ?? "", ...files[i]!.name.split("\\"));
-            written.push(target);
-            if (write && overlay !== null) {
-                fs.mkdirSync(path.dirname(target), { recursive: true });
-                fs.writeFileSync(target, r.files[i]!);
+        // (a level of two views - TP-42's network variants -: the rule on each, a file written under its network name where
+        // its network form is another one; read before either is written)
+        const own = levelFiles(game, L, overlay);
+        if (!own.length) continue;
+        const network = levelFiles(game, L, overlay, true);
+        const twoViews = network.some((f, i) => !f.data.equals(own[i]!.data));
+        const ownForm = new Map<string, Buffer>(); // the own view's files as the rule leaves them
+        for (const files of twoViews ? [own, network] : [own]) {
+            // (the level's scene: where its nodes are - a swap told from two culls)
+            const scene = game.read(`levels\\${L.toLowerCase()}\\${L.toLowerCase()}.scn.xbx`) ?? undefined;
+            const r = proximHide.noHide(files, `nohide_${L}`, { scene });
+            const written: string[] = [];
+            for (const i of r.changed) {
+                const name = files[i]!.name;
+                if (files === own) ownForm.set(name, r.files[i]!);
+                else if (own[i]!.data.equals(files[i]!.data) && ownForm.get(name)?.equals(r.files[i]!)) continue;
+                const target = path.join(overlay ?? "", ...(files === own ? name : networkName(name)).split("\\"));
+                written.push(target);
+                if (write && overlay !== null) {
+                    fs.mkdirSync(path.dirname(target), { recursive: true });
+                    fs.writeFileSync(target, r.files[i]!);
+                }
             }
+            out.push({ level: files === own ? L : `${L} (network games)`, audit: r.audit, written });
         }
-        out.push({ level: L, audit: r.audit, written });
     }
     return out;
 }

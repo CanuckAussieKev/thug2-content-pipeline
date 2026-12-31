@@ -20,6 +20,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { filesOfView, isNetworkName } from "thug2-level-converter-core/level_port/mode_layers.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
@@ -282,36 +283,40 @@ export function checkGame(
         for (const level of fs.readdirSync(levels).sort()) {
             const dir = path.join(levels, level);
             if (!fs.statSync(dir).isDirectory()) continue;
-            const qbs = fs.readdirSync(dir).filter((f) => f.toLowerCase().endsWith(".qb"));
-            if (!qbs.length) continue;
-            // (the career's file first: its copies replace the free skate's nodes and scripts)
-            qbs.sort(
-                (a, b) =>
-                    Number(!a.toLowerCase().includes("_career")) - Number(!b.toLowerCase().includes("_career")) ||
-                    a.localeCompare(b),
-            );
-            const label = `${folder}/levels/${level}`;
-            out.push(
-                kept(
-                    label,
-                    qbs.map((f) => path.join(dir, f)),
-                    () => {
-                        const files = qbs.map((f) => ({ label: f, data: fs.readFileSync(path.join(dir, f)) }));
-                        try {
-                            return levelCycles(label, files);
-                        } catch (e) {
-                            return {
-                                level: label,
-                                proximNodes: 0,
-                                alwaysLive: 0,
-                                edges: 0,
-                                cycles: [],
-                                unreadable: (e as Error).message,
-                            };
-                        }
-                    },
-                ),
-            );
+            const all = fs.readdirSync(dir).filter((f) => f.toLowerCase().endsWith(".qb"));
+            // (what a network game reads apart from every other mode's: core mode_layers.ts)
+            for (const network of all.some(isNetworkName) ? [false, true] : [false]) {
+                const qbs = filesOfView(all, (f) => f, network);
+                if (!qbs.length) continue;
+                // (the career's file first: its copies replace the free skate's nodes and scripts)
+                qbs.sort(
+                    (a, b) =>
+                        Number(!a.toLowerCase().includes("_career")) - Number(!b.toLowerCase().includes("_career")) ||
+                        a.localeCompare(b),
+                );
+                const label = `${folder}/levels/${level}${network ? " (network games)" : ""}`;
+                out.push(
+                    kept(
+                        label,
+                        qbs.map((f) => path.join(dir, f)),
+                        () => {
+                            const files = qbs.map((f) => ({ label: f, data: fs.readFileSync(path.join(dir, f)) }));
+                            try {
+                                return levelCycles(label, files);
+                            } catch (e) {
+                                return {
+                                    level: label,
+                                    proximNodes: 0,
+                                    alwaysLive: 0,
+                                    edges: 0,
+                                    cycles: [],
+                                    unreadable: (e as Error).message,
+                                };
+                            }
+                        },
+                    ),
+                );
+            }
         }
     }
     return out;

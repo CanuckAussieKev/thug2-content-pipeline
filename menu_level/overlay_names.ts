@@ -14,7 +14,8 @@
 //
 // Problems reported:
 //   taken    a name a level file defines that a start file defines too
-//   profile  a node's profile= that names no structure of the start files or its own level's folder
+//   profile  a node's profile= that names no structure of the start files or its own level's folder (its files as its
+//            mode reads them: a network variant's nodes against the network game's - core mode_layers.ts filesOfView)
 //
 // Reads the overlay as make_menu_level.ts writes it (.qb) or as tools/qbjs/unpack_game.ts leaves it (.ts with its
 // globals in the .json beside it). anteara\ (Anteara Mod's start files, in place of scripts\ when it is on) is
@@ -25,6 +26,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { filesOfView, isNetworkName } from "thug2-level-converter-core/level_port/mode_layers.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import { checksum, tokens } from "thug2-level-converter-core/level_port/qb.ts";
 import { isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
@@ -272,15 +274,20 @@ export function checkOverlay(files: readonly OverlayScriptFile[], startList: Sta
         if (set === undefined) continue;
         for (const d of f.defines) if (!set.has(d.name)) set.set(d.name, { rel: f.rel, d });
     }
-    // (per level folder: its structures)
-    const folderStructs = new Map<string, Set<number>>();
-    for (const f of files) {
-        const group = groupOf(f.rel, startList);
-        if (starts.has(group)) continue;
-        const set = folderStructs.get(group) ?? new Set<number>();
-        for (const d of f.defines) if (d.kind === "struct") set.add(d.name);
-        folderStructs.set(group, set);
-    }
+    // (per level folder: its structures, as a network game reads its files and as every other mode does)
+    const structsOf = (network: boolean): Map<string, Set<number>> => {
+        const structs = new Map<string, Set<number>>();
+        for (const f of filesOfView(files, (x) => x.rel, network)) {
+            const group = groupOf(f.rel, startList);
+            if (starts.has(group)) continue;
+            const set = structs.get(group) ?? new Set<number>();
+            for (const d of f.defines) if (d.kind === "struct") set.add(d.name);
+            structs.set(group, set);
+        }
+        return structs;
+    };
+    const ownStructs = structsOf(false);
+    const networkStructs = structsOf(true);
     for (const f of files) {
         const group = groupOf(f.rel, startList);
         if (starts.has(group)) continue;
@@ -295,7 +302,7 @@ export function checkOverlay(files: readonly OverlayScriptFile[], startList: Sta
             );
         }
         for (const use of f.profiles) {
-            const own = folderStructs.get(group);
+            const own = (isNetworkName(f.rel) ? networkStructs : ownStructs).get(group);
             const there = start.get(use.profile);
             if (own?.has(use.profile) || there?.d.kind === "struct") continue;
             problems.push(

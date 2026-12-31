@@ -20,6 +20,9 @@
 //                     sky's folder, THUG2's own level archive's files for a THUG2 level) and, for a converted game's
 //                     level, that game's career entry's level layer (`<id>_level_layer`'s names - lent while a level of
 //                     that game is the level, career_moves.h front_end_level_launched);
+//       network games a level's as a network game reads them: each file's network variant in its place
+//                     (<folder>_network.qb - core mode_layers.ts), where the level has one; a use the level's own file
+//                     makes the same way is that one's;
 //       career <id>   a career level's: free skate's files with its <folder>_career.qb, and the career's layers
 //                     (`<id>_skater_layer`, `<id>_source_layer`, `<id>_front_end_layer`, its HUD's scripts - installed
 //                     over THUG2's names while the career runs, career_resolution.ts careerOwn) in place of the level
@@ -38,6 +41,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { archivesIn } from "thug2-level-converter-core/level_port/archive_files.ts";
+import { filesOfView, networkName } from "thug2-level-converter-core/level_port/mode_layers.ts";
 import { loadManifest } from "thug2-level-converter-core/level_port/ported_levels.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
@@ -374,7 +378,7 @@ function union(...sets: Defined[]): Defined {
 export interface Audited {
     file: ScriptFile;
     game: string; // the allow-list's game: a converted level's game, a career's, "thug2", "overlay", "anteara"
-    scope: string; // "game", "free skate", "career <id>", "anteara"
+    scope: string; // "game", "free skate", "network games", "career <id>", "anteara"
     defined: Defined;
     only?: ReadonlySet<number>; // (the scripts of the file run in this scope; all when absent)
     noGlobals?: boolean; // (its globals audited in another entry)
@@ -882,7 +886,9 @@ export function overlayFiles(
         const own = [...rels, ...(sky !== undefined ? (byFolder.get(sky) ?? []) : [])];
         const files = own.map(read);
         const careerFiles = files.filter((f) => /_career\.qb$/i.test(f.rel));
-        const levelFiles = files.filter((f) => !careerFiles.includes(f));
+        const anyMode = files.filter((f) => !careerFiles.includes(f));
+        const levelFiles = filesOfView(anyMode, (f) => f.rel, false);
+        const netFiles = filesOfView(anyMode, (f) => f.rel, true);
         const level = emptyDefined();
         for (const f of levelFiles) addDefined(level, f);
         const mark = (f: ScriptFile): void => {
@@ -920,6 +926,17 @@ export function overlayFiles(
             thug2Level ? { original: originals.get(gameKey(f.rel)), originalDefined: thug2Defined } : {};
         for (const f of levelFiles)
             scopes.push({ file: f, game: g, scope: "free skate", defined: free, ...original(f) });
+        const variants = netFiles.filter((f) => !levelFiles.includes(f));
+        if (variants.length) {
+            const net = union(start);
+            for (const f of netFiles) addDefined(net, f);
+            for (const m of levelModels) addDefined(net, read(m));
+            const lent = withNames(net, levelLent.get(g) ?? []);
+            for (const f of variants) {
+                const own = levelFiles.find((o) => networkName(o.rel).toLowerCase() === f.rel.toLowerCase());
+                scopes.push({ file: f, game: g, scope: "network games", defined: lent, same: own });
+            }
+        }
         let career: Defined | null = null;
         if (careerFiles.length && careerIds.get(g)?.has(folder)) {
             const c = union(start, level);

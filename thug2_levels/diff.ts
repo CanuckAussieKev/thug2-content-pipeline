@@ -63,8 +63,6 @@ export interface GeometryRef {
     sector?: { from: string; crc: number; materials: number[] };
 }
 
-export type Scope = "outside career" | "network games only";
-
 export interface Entry {
     id: string;
     level: string;
@@ -72,12 +70,6 @@ export interface Entry {
     what: string; // spawns, rails, collision, kill_zones, ...
     class: Klass;
     enabled: boolean; // off by default: the user decides (applied by thugpro_apply.ts when on)
-    // Where the entry applies (the register's scope; thugpro_apply.ts makes the split at level load, the way THUG2's own
-    // scripts tell the modes apart): absent = in every mode; "outside career" = not in story and classic mode (it would
-    // change what THUG2's own goals, gaps, events or cutscenes use: career mode plays THUG2's version); "network games
-    // only" = THUGPRO's edit is a defect against the original game, so only network games (the ones THUGPRO's players
-    // share) get it and every other mode plays the original's.
-    scope?: Scope;
     // Objects of the entry's collision edits left as the original game's in every mode: THUGPRO's edit is a defect
     // against the original and nothing physical depends on it (the user, 2026-12-08: an empirically wrong item that isn't
     // physical takes the original everywhere - e.g. the back faces of a trigger that changes no solid collision).

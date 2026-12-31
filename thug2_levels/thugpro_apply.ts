@@ -2,6 +2,8 @@
 // thug2-thugpro-compat/thugpro/thug2_levels.json - thugpro_compare.ts --extract-thugpro writes it) through our data overlay:
 // never the game's files. Each changed file is made from the user's THUG2 files (Data\pre) plus the entries' data and
 // written where the game reads it first (<game>\thug2-decomp-data - src/game/front/data_overlay.h):
+// The files below are a network game's (<L>_network.qb... - "The two views"); the level's own are written only for the
+// kill zones, and THUG2's own story and classic mode play none of it.
 //   levels\<L>\<L>.qb          the node array (edited nodes in their places, added nodes appended - every other node's
 //                              bytes kept: qb_write.replaceGlobalArray) and the trigger scripts THUGPRO's file changed;
 //   levels\<L>\<L>_scripts.qb  THUGPRO's scripts the entries need (by reference: read from the THUGPRO install, checked
@@ -22,6 +24,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { crc32 } from "node:zlib";
+import { networkName } from "thug2-level-converter-core/level_port/mode_layers.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import {
@@ -40,7 +43,7 @@ import { findCaseless, resolveInstall } from "thug2-level-converter-core/lib/ins
 import { applyColEdits, applyNodeEdits, type LevelEdits } from "thug2-thugpro-compat/hand_edits.ts";
 import type * as compat from "thug2-thugpro-compat/profile.ts";
 import { nodeArray } from "thug2-thugpro-compat/thugpro_nodes.ts";
-import { type Entry, type GlobalRef, mergeEdits, type Scope, type ScriptRef } from "./diff.ts";
+import { type Entry, type GlobalRef, mergeEdits, type ScriptRef } from "./diff.ts";
 import { loadRegister, type Register } from "./register.ts";
 import { Archives, DEFAULT_GAME, DEFAULT_THUGPRO, globalStatement, LEVELS, namesOf, usedNames } from "./sources.ts";
 
@@ -151,13 +154,25 @@ export function callsBody(calls: readonly (readonly string[])[]): Buffer {
     return Buffer.concat(parts);
 }
 
-// --- scopes ------------------------------------------------------------------------------------------------------------
-// An entry with a `scope` applies only in some modes (diff.ts Entry.scope). "outside career": not in story and classic
-// mode (GameModeEquals is_career / is_classic - the modes THUG2's own goals, gaps, events and cutscenes run in); "network
-// games only": only where InNetGame is true. The script bytes below are what the compiler writes for
+// --- the two views ------------------------------------------------------------------------------------------------------
+// (round NETSCOPE, the user: THUGPRO's changes to THUG2's levels in network games only.) A level with entries is made
+// twice:
+//   the network view    every entry applied - written as the files' network variants (core level_port/mode_layers.ts
+//                       networkName: levels\<L>\<L>_network.qb...), which the game reads in place of the level's own in
+//                       a network game (engine/file/data_overlay.cpp);
+//   the level's own     THUG2's files with the one exception, THUGPRO's kill zones (everyModeEntry), and those not in
+//                       story and classic mode, where THUG2's own goals, events and cutscenes run (GameModeEquals
+//                       is_career / is_classic). The script bytes below are what the compiler writes for
 //     if GameModeEquals is_career { <a> } else { if GameModeEquals is_classic { <a> } else { <b> } }
 // (offsets as it counts them: `47 <|a| + 5 * words + 6>` ... `48 <|b| + 4> 01` ... `28 01`).
-// One level takes one scope (the second collision file and the setup split are one each).
+
+// Whether an entry applies outside network games too: what it changes is the kill zones (or the restarts - of those the
+// register's only entries are AbsentInNetGames edits, nothing outside network games). Not a host's level option: its
+// script returns outside a network game.
+export const everyModeEntry = (e: Entry): boolean =>
+    e.kind !== "net_presence" &&
+    e.kind !== "level_option" &&
+    e.what.split("+").some((w) => w === "kill_zones" || w === "restarts");
 
 const word = (w: string): Buffer => {
     const b = Buffer.alloc(5);
@@ -187,10 +202,9 @@ export function ifCond(condition: readonly string[], a: Buffer, b: Buffer): Buff
     ]);
 }
 
-// `base` where the scope doesn't apply, `scoped` where it does.
-export function modeSplit(scope: Scope, base: Buffer, scoped: Buffer): Buffer {
-    if (scope === "network games only") return ifCond(["InNetGame"], scoped, base);
-    return ifCond(["GameModeEquals", "is_career"], base, ifCond(["GameModeEquals", "is_classic"], base, scoped));
+// `base` in story and classic mode, `outside` in every other.
+export function modeSplit(base: Buffer, outside: Buffer): Buffer {
+    return ifCond(["GameModeEquals", "is_career"], base, ifCond(["GameModeEquals", "is_classic"], base, outside));
 }
 
 // A call of `name` with the caller's own parameters passed on (`name <...>`).
@@ -203,37 +217,31 @@ export function callOnNode(command: "Kill" | "Create", node: string): Buffer {
     return Buffer.concat([word(command), word("name"), Buffer.from([0x07]), word(node), Buffer.from([0x01])]);
 }
 
-const MODE_WORDS = ["GameModeEquals", "is_career", "is_classic", "InNetGame", "Kill", "Create", "name"];
-
-// The collision file made for the scoped modes: levels\<L>\<L>_outside_career.col.xbx / <L>_network.col.xbx
-// (engine/gfx/engine_scene_sectors.cpp reads these names).
-export const SCOPE_COL: Record<Scope, string> = {
-    "outside career": "_outside_career",
-    "network games only": "_network",
-};
+const MODE_WORDS = ["GameModeEquals", "is_career", "is_classic", "Kill", "Create", "name"];
 
 export interface OutsideEdits {
     kills: string[]; // nodes taken out at the start (CreatedAtStart off)
     creates: string[]; // nodes put in (CreatedAtStart on)
     triggers: Map<string, string | null>; // node -> THUGPRO's TriggerScript (null: none)
-    col: LevelEdits; // the collision edits (the face / object edits)
 }
 
 // What an outside-career entry's edits are made of, or an error: the node array is one array for every mode, so only
-// what a script can do at the start of the level (Kill / Create), what a trigger script can switch (the node's
-// TriggerScript, through a dispatcher) and the collision (a second file) can be split by mode.
+// what a script can do at the start of the level (Kill / Create) and what a trigger script can switch (the node's
+// TriggerScript, through a dispatcher) can be split by mode.
 export function splitOutside(L: string, e: LevelEdits): OutsideEdits {
-    const unsupported = (["moved_nodes", "net_presence", "rails"] as const).filter((k) => e[k] !== undefined);
+    const unsupported = (Object.keys(e) as (keyof LevelEdits)[]).filter(
+        (k) => k !== "created_at_start" && k !== "node_values" && e[k] !== undefined,
+    );
     if (unsupported.length)
         throw new Error(
-            `${L}: a scoped entry can't split ${unsupported.join(", ")} (the node array is the same in every mode)`,
+            `${L}: a kill-zone entry can't split ${unsupported.join(", ")} (one file for story mode and free skate)`,
         );
     const triggers = new Map<string, string | null>();
     for (const [node, values] of Object.entries(e.node_values ?? {})) {
         const keys = Object.keys(values);
         if (keys.length !== 1 || keys[0] !== "TriggerScript")
             throw new Error(
-                `${L}: a scoped entry can't split ${node}'s ${keys.join(", ")} (only a TriggerScript can be switched by mode)`,
+                `${L}: a kill-zone entry can't split ${node}'s ${keys.join(", ")} (only a TriggerScript can be switched by mode)`,
             );
         const to = values.TriggerScript;
         if (to !== null && typeof to !== "string") throw new Error(`${L}: ${node}'s TriggerScript is not a name`);
@@ -243,11 +251,6 @@ export function splitOutside(L: string, e: LevelEdits): OutsideEdits {
         kills: e.created_at_start?.off ?? [],
         creates: e.created_at_start?.on ?? [],
         triggers,
-        col: {
-            ...(e.face_values ? { face_values: e.face_values } : {}),
-            ...(e.collision_removed ? { collision_removed: e.collision_removed } : {}),
-            ...(e.collision_reshaped ? { collision_reshaped: e.collision_reshaped } : {}),
-        },
     };
 }
 
@@ -288,20 +291,25 @@ export function thugproObject(data: Uint8Array, checksum: number): thug2Col.ColO
     return theirs === undefined ? undefined : { ...theirs, bsp: thug2Col.buildTree(theirs.verts, theirs.faces) };
 }
 
+// `view`: "network" - every entry, the files under their network names -, or "own" - the level's own files with the
+// kill zones' entries outside story and classic mode ("The two views" above).
 export function applyLevel(
     L: string,
     entries: readonly Entry[],
     game: Archives,
     thugpro: ThugproFiles,
     gameLevels: Buffer,
+    view: "network" | "own",
 ): LevelOutput {
     const out: LevelOutput = { files: new Map(), levelsQb: [], report: [] };
-    const outsideEntries = entries.filter((e) => e.scope !== undefined);
-    const everyEntries = entries.filter((e) => e.scope === undefined);
-    const scopes = new Set(outsideEntries.map((e) => e.scope!));
-    if (scopes.size > 1)
-        throw new Error(`${L}: entries of two scopes (${[...scopes].join(", ")}): one scope per level`);
-    const scope: Scope = [...scopes][0] ?? "outside career";
+    const network = view === "network";
+    const levelSetup = entries.some((e) => e.level_setup); // (the level structure's setup_script is every mode's one)
+    if (!network) entries = entries.filter(everyModeEntry);
+    const outsideEntries = network ? [] : entries;
+    const everyEntries = network ? entries : [];
+    const put = (name: string, data: Buffer): void => {
+        out.files.set(network ? networkName(name) : name, data);
+    };
     const edits = mergeEdits(everyEntries.flatMap(keptEdits));
     const outside = splitOutside(L, mergeEdits(outsideEntries.flatMap(keptEdits)));
     const read = (name: string): Buffer => {
@@ -404,7 +412,7 @@ export function applyLevel(
             mine.list.push(
                 [qb.checksum(kept), bodyOf(mine.bytes)],
                 [qb.checksum(theirs), bodyOf(bytes)],
-                [k, modeSplit(scope, callWithParams(kept), callWithParams(theirs))],
+                [k, modeSplit(callWithParams(kept), callWithParams(theirs))],
             );
             out.report.push(`  script ${r.name}: THUG2's in career mode, THUGPRO's outside it`);
         } else (nodeSpans.has(k) ? inNodes : inScripts).push([k, bodyOf(bytes)]);
@@ -418,11 +426,7 @@ export function applyLevel(
         modeNames();
         (found?.list ?? inScripts).push([
             qb.checksum(d.script),
-            modeSplit(
-                scope,
-                callWithParams(d.vanilla),
-                d.thugpro === null ? Buffer.alloc(0) : callWithParams(d.thugpro),
-            ),
+            modeSplit(callWithParams(d.vanilla), d.thugpro === null ? Buffer.alloc(0) : callWithParams(d.thugpro)),
         ]);
         out.report.push(`  trigger of ${node}: ${d.vanilla} in career mode, ${d.thugpro ?? "none"} outside it`);
     }
@@ -433,8 +437,7 @@ export function applyLevel(
     ];
     for (const n of [...outside.kills, ...outside.creates]) names.set(qb.checksum(n), n);
     // THUGPRO's level setup (its setup_script) and host options' state after loading
-    const setupEntries = entries.filter((e) => e.level_setup);
-    if (setupEntries.length || outsideCalls.length) {
+    if (levelSetup || outsideCalls.length) {
         const levelsQ = new qb.QbFile(gameLevels, "Levels.qb", true);
         const struct = levelsQ.globals.find(([k]) => k.value === qb.checksum(`Level_${L}`))?.[1];
         const own = struct instanceof Struct ? struct.get("setup_script") : undefined;
@@ -449,9 +452,9 @@ export function applyLevel(
         const everyOptions = everySetup.flatMap((x) => x.options ?? []);
         const outsideOptions = outsideSetup.flatMap((x) => x.options ?? []);
         const split = outsideOptions.length > 0 || outsideCalls.length > 0 || outsideBase !== undefined;
-        let target = base;
-        if (everyOptions.length || split) {
-            target = `thug2decomp_thugpro_${L}_setup`;
+        // (always a script of our own: one name in Level_<L>, each view's file with its own)
+        const target = `thug2decomp_thugpro_${L}_setup`;
+        {
             const first: string[][] = [];
             if (named(base)) first.push([base]);
             const after = everyOptions.map((o) => [o.script, ...o.params]);
@@ -463,9 +466,7 @@ export function applyLevel(
             const body: Buffer[] = [callsBody(first)];
             if (split) {
                 modeNames();
-                body.push(
-                    modeSplit(scope, callsBody(inCareer), Buffer.concat([callsBody(outsideList), ...outsideCalls])),
-                );
+                body.push(modeSplit(callsBody(inCareer), Buffer.concat([callsBody(outsideList), ...outsideCalls])));
             }
             body.push(callsBody(after));
             const k = qb.checksum(target);
@@ -477,11 +478,8 @@ export function applyLevel(
                 `  setup: ${target} = ${[...first, ...after].map((c) => c.join(" ")).join("; ")}${split ? `; career mode: ${inCareer.map((c) => c.join(" ")).join("; ") || "-"}, outside it: ${[...outsideList.map((c) => c.join(" ")), ...outside.kills.map((n) => `Kill ${n}`), ...outside.creates.map((n) => `Create ${n}`)].join("; ")}` : ""}`,
             );
         }
-        if (named(target)) {
-            out.levelsQb.push([qb.checksum("setup_script"), new Name(qb.checksum(target))]);
-            names.set(qb.checksum(target), target);
-            out.report.push(`  Levels.qb: Level_${L} setup_script = ${target}`);
-        }
+        out.levelsQb.push([qb.checksum("setup_script"), new Name(qb.checksum(target))]);
+        out.report.push(`  Levels.qb: Level_${L} setup_script = ${target}`);
     }
     // the host options' list and the level changes: THUGPRO's globals, appended to the level's scripts file (names as
     // its file spells them)
@@ -510,7 +508,7 @@ export function applyLevel(
             out.report.push(
                 `  level changes: ${[...changes.values()].map((g) => g.name).join(", ")} (THUGPRO's, by reference: run at a network game's start)`,
             );
-        out.files.set(scriptsName, scripts);
+        put(scriptsName, scripts);
     }
     if (inNodes.length) nodes = putScripts(nodes, inNodes, names);
     if (inScripts.length) {
@@ -519,14 +517,15 @@ export function applyLevel(
     }
     if (inNodes.length || inScripts.length)
         out.report.push(`  scripts: ${inNodes.length + inScripts.length} of THUGPRO's (by reference)`);
-    if (hasNodeEdits(edits) || inNodes.length) out.files.set(nodesName, nodes);
-    if (inScripts.length && scripts !== null) out.files.set(scriptsName, scripts);
+    if (hasNodeEdits(edits) || inNodes.length) put(nodesName, nodes);
+    if (inScripts.length && scripts !== null) put(scriptsName, scripts);
     // collision and scene
     const geometry = entries.flatMap((e) => e.geometry ?? []);
-    if (hasColEdits(edits) || geometry.length || hasColEdits(outside.col)) {
+    if (hasColEdits(edits) || geometry.length) {
         const colName = `levels\\${L}\\${L}.col.xbx`;
-        let [col, lines] = applyColEdits(thug2Col.readCol(read(colName), colName), edits, L);
+        const [edited, lines] = applyColEdits(thug2Col.readCol(read(colName), colName), edits, L);
         out.report.push(...lines.map((l) => l.replace("THUGPRO hand edits", "collision")));
+        let col = edited;
         let scene: thug2Scene.Scene | null = null;
         for (const g of geometry) {
             const k = qb.checksum(g.name);
@@ -560,17 +559,8 @@ export function applyLevel(
                 }
             }
         }
-        out.files.set(colName, thug2Col.writeCol(col));
-        if (hasColEdits(outside.col)) {
-            // the collision outside career mode: the engine loads this file in place of the level's when the game mode
-            // isn't story or classic (WorldScene::load_collision_file); career mode keeps the file above
-            const [variant, variantLines] = applyColEdits(col, outside.col, L);
-            out.report.push(
-                ...variantLines.map((l) => l.replace("THUGPRO hand edits", "collision outside career mode")),
-            );
-            out.files.set(`levels\\${L}\\${L}${SCOPE_COL[scope]}.col.xbx`, thug2Col.writeCol(variant));
-        }
-        if (scene) out.files.set(`levels\\${L}\\${L}.scn.xbx`, thug2Scene.writeScene(scene));
+        put(colName, thug2Col.writeCol(col));
+        if (scene) put(`levels\\${L}\\${L}.scn.xbx`, thug2Scene.writeScene(scene));
     }
     return out;
 }
@@ -608,17 +598,25 @@ export function install(
     for (const L of LEVELS) {
         const mine = entries.filter((e) => e.level === L);
         if (!mine.length) continue;
-        const r = applyLevel(L, mine, game, thugpro, gameLevels);
-        report.push(`${L}: ${mine.map((e) => e.id).join(", ")}`, ...r.report);
-        for (const [name, data] of r.files) {
-            const target = path.join(out, ...name.split(/[\\/]/));
-            report.push(`  ${dryRun ? "would write" : "wrote"} ${target}`);
-            if (!dryRun) {
-                fs.mkdirSync(path.dirname(target), { recursive: true });
-                fs.writeFileSync(target, data);
+        for (const view of ["network", "own"] as const) {
+            const r = applyLevel(L, mine, game, thugpro, gameLevels, view);
+            const which = view === "network" ? mine : mine.filter(everyModeEntry);
+            if (!r.files.size && view === "own") continue;
+            report.push(
+                `${L}, ${view === "network" ? "network games" : "outside network games (not in story / classic)"}: ` +
+                    `${which.map((e) => e.id).join(", ") || "THUG2's own"}`,
+                ...r.report,
+            );
+            for (const [name, data] of r.files) {
+                const target = path.join(out, ...name.split(/[\\/]/));
+                report.push(`  ${dryRun ? "would write" : "wrote"} ${target}`);
+                if (!dryRun) {
+                    fs.mkdirSync(path.dirname(target), { recursive: true });
+                    fs.writeFileSync(target, data);
+                }
             }
+            if (view === "network" && r.levelsQb.length) levelsEdits.push([L, r.levelsQb]);
         }
-        if (r.levelsQb.length) levelsEdits.push([L, r.levelsQb]);
     }
     if (levelsEdits.length) {
         // the overlay's Levels.qb (and Anteara Mod's), else the game's copied in

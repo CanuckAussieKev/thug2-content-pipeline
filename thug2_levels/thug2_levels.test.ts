@@ -17,6 +17,7 @@ import {
     callOnNode,
     callsBody,
     chooseEntries,
+    everyModeEntry,
     ifCond,
     keptEdits,
     modeSplit,
@@ -290,17 +291,27 @@ test("ifCond writes the compiler's if / else", () => {
     assert.equal(got.toString("hex"), want);
 });
 
-test("modeSplit: career and classic keep the base, the others get the scoped one; network scope the other way", () => {
+test("modeSplit: career and classic keep the base, the others get the outside one", () => {
     const a = callOnNode("Kill", "Foo");
     const b = callOnNode("Create", "Bar");
     assert.deepEqual(
-        modeSplit("outside career", a, b),
+        modeSplit(a, b),
         ifCond(["GameModeEquals", "is_career"], a, ifCond(["GameModeEquals", "is_classic"], a, b)),
     );
-    assert.deepEqual(modeSplit("network games only", a, b), ifCond(["InNetGame"], b, a));
 });
 
-test("splitOutside: what a scoped entry may change", () => {
+test("everyModeEntry: outside network games only the kill zones' entries act (the register's)", () => {
+    const reg = loadRegister();
+    if (reg === null) return;
+    const every = Object.values(reg.levels).flatMap((l) => l.entries.filter((e) => e.applicable && everyModeEntry(e)));
+    assert.ok(every.length > 0);
+    for (const e of every) {
+        assert.ok(e.what.split("+").includes("kill_zones"), e.id);
+        splitOutside(e.level, keptEdits(e)[0] ?? {}); // (each can be split from story and classic mode)
+    }
+});
+
+test("splitOutside: what a kill-zone entry may change", () => {
     const e = splitOutside("AU", { created_at_start: { off: ["A"], on: ["B"] } });
     assert.deepEqual([e.kills, e.creates], [["A"], ["B"]]);
     assert.throws(() => splitOutside("AU", { net_presence: { present: ["A"], absent: [] } }), /can't split/);

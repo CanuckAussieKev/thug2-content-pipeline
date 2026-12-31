@@ -450,19 +450,13 @@ function crcOf(b: Buffer): number {
     return crc32(b) >>> 0;
 }
 
-// Keep each entry's `enabled`, `scope`, `original_objects` and hand-written `note` across a re-extraction (the same level, kind, what and first node).
+// Keep each entry's `enabled`, `original_objects` and hand-written `note` across a re-extraction (the same level, kind, what and first node).
 export function carryEnabled(fresh: Entry[], old: readonly Entry[] | undefined): void {
     if (!old) return;
     const key = (e: Entry): string => `${e.kind}|${e.what}|${e.class}|${e.nodes?.[0] ?? e.description.slice(0, 60)}`;
     const was = new Map(old.filter((e) => e.applicable).map((e) => [key(e), e.enabled])); // (one that couldn't be applied has no choice to keep)
     for (const e of fresh) if (was.has(key(e))) e.enabled = was.get(key(e)) === true && e.applicable;
-    // (the scope was made from THUG2's scripts, not from THUGPRO's data: it stays with the entry)
-    const scope = new Map(old.filter((e) => e.scope !== undefined).map((e) => [key(e), e.scope]));
-    for (const e of fresh) {
-        const c = scope.get(key(e));
-        if (c !== undefined) e.scope = c;
-    }
-    // (likewise the objects kept as the original: a judgement on what the edit does, not THUGPRO's data)
+    // (the objects kept as the original: a judgement on what the edit does, not THUGPRO's data)
     const original = new Map(
         old.filter((e) => e.original_objects !== undefined).map((e) => [key(e), e.original_objects]),
     );
@@ -470,7 +464,7 @@ export function carryEnabled(fresh: Entry[], old: readonly Entry[] | undefined):
         const o = original.get(key(e));
         if (o !== undefined) e.original_objects = o;
     }
-    // (and a note written by hand where the extraction makes none: the reason for a scope / original_objects)
+    // (and a note written by hand where the extraction makes none: the reason for its original_objects)
     const note = new Map(old.filter((e) => e.note !== undefined).map((e) => [key(e), e.note]));
     for (const e of fresh) {
         const n = note.get(key(e));
