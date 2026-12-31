@@ -201,6 +201,7 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "skater_after_level_nodes",
     "path_step_divides_by_heading",
     "path_corner_carry",
+    "game_object_script_first",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -412,6 +413,14 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
             "each node object's task marks its first un-suspended call and does less in it: a game object's (0x00489410) " +
             "runs its script (0x00427940) but not the base update 0x0048B630 (+0x3CC), a pedestrian's (0x00494ED0) " +
             "neither (+0x428), a vehicle's (0x00485020 -> 0x00484DB0) its motion 0x00484C00 but no script (+0x3CC)",
+    },
+    // (round PORTGAP 6) THPS4's part of that: its game objects only
+    game_object_script_first: {
+        THPS4:
+            "a game object's first un-suspended update (its task 0x0049B3C0 -> 0x0049B2E0) runs its script (0x00412B90) " +
+            "but not the base update 0x004A1840(1), and only marks +0x6A8 (0 -> 1); a pedestrian's (0x004AE290) and a " +
+            "vehicle's (0x004981A0) are whole from the first - so +0x2A4 is 2 on the game objects and 1 on the others " +
+            "at a run's first frame, and an object with a move of its own starts it a frame later",
     },
     // (round TWINTH23) the goals' time limit is the run clock: exact, beeping as the game mode's clock
     goal_clock_is_run_clock: {
