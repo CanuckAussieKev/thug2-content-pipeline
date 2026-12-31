@@ -481,6 +481,12 @@ test("withEngineFacts: path_step_divides_by_heading for THPS3 only (round TWINTH
     assert.ok(!withEngineFacts("thug1").includes("path_step_divides_by_heading"));
 });
 
+test("withEngineFacts: game_object_script_first for THPS4 only (round PORTGAP 6)", () => {
+    assert.ok(withEngineFacts("thps4").includes("game_object_script_first"));
+    assert.ok(!withEngineFacts("thps3").includes("game_object_script_first"));
+    assert.ok(!withEngineFacts("thug1").includes("game_object_script_first"));
+});
+
 test("withEngineFacts: path_corner_carry for THPS3 only (round TWINTH28)", () => {
     assert.ok(withEngineFacts("thps3").includes("path_corner_carry"));
     assert.ok(!withEngineFacts("thps4").includes("path_corner_carry"));
