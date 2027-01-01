@@ -487,6 +487,14 @@ test("withEngineFacts: game_object_script_first for THPS4 only (round PORTGAP 6)
     assert.ok(!withEngineFacts("thug1").includes("game_object_script_first"));
 });
 
+test("withEngineFacts: THPS4's chase camera and where its far objects are measured from (round THPS4DRIFT)", () => {
+    for (const fact of ["chase_camera_one_probe", "chase_camera_last_drawn_matrix", "viewer_noted_after_objects"]) {
+        assert.ok(withEngineFacts("thps4").includes(fact), fact);
+        assert.ok(!withEngineFacts("thps3").includes(fact), fact);
+        assert.ok(!withEngineFacts("thug1").includes(fact), fact);
+    }
+});
+
 test("withEngineFacts: path_corner_carry for THPS3 only (round TWINTH28)", () => {
     assert.ok(withEngineFacts("thps3").includes("path_corner_carry"));
     assert.ok(!withEngineFacts("thps4").includes("path_corner_carry"));

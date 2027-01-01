@@ -202,6 +202,9 @@ export const ENGINE_DIFFERENCES: readonly string[] = [
     "path_step_divides_by_heading",
     "path_corner_carry",
     "game_object_script_first",
+    "chase_camera_one_probe",
+    "chase_camera_last_drawn_matrix",
+    "viewer_noted_after_objects",
 ];
 
 // (round T3SHOP2, port decision D-121) What each source game's executable did with its random streams at a run's start
@@ -421,6 +424,27 @@ export const ENGINE_FACTS: Readonly<Record<string, Readonly<Record<string, strin
             "but not the base update 0x004A1840(1), and only marks +0x6A8 (0 -> 1); a pedestrian's (0x004AE290) and a " +
             "vehicle's (0x004981A0) are whole from the first - so +0x2A4 is 2 on the game objects and 1 on the others " +
             "at a run's first frame, and an object with a move of its own starts it a frame later",
+    },
+    // (round THPS4DRIFT) the chase camera kept clear of the world as THPS4's
+    chase_camera_one_probe: {
+        THPS4:
+            "the chase camera's update 0x004DA190 (0x004DBB16-0x004DBCDB): one probe (0x005061B0, movables too, the faces " +
+            "flagged 0x80 - 0x00505BA0(0, 0x80)) from the point `distance` in front of the camera to it, the camera put at " +
+            "0.9 (0x0058ADEC) of the hit's fraction, at least 11.9 out (0x0058B0EC); no probes to its sides and not turned - " +
+            "THUG2's 0x004E4360 stops 2 short, at least 13.9 out, and pushes it 8 off side walls; the zoom by a " +
+            "look-around's factor put at once (0x004DBFD0 at 0x004DC0A7)",
+    },
+    // (round THPS4DRIFT) the chase camera turned with the skater's drawn matrix of the frame before
+    chase_camera_last_drawn_matrix: {
+        THPS4:
+            "the skater's update 0x004C8ED0: the camera (0x004C9DA5 -> 0x004C86C0 -> 0x004DA190, reading the drawn matrix " +
+            "+0x32F4) before the matrix is renewed at its end (0x004CA030 -> 0x004C5DC0)",
+    },
+    // (round THPS4DRIFT) where the far objects are measured from noted after the objects, before the goals
+    viewer_noted_after_objects: {
+        THPS4:
+            "the skate module's update 0x004F9280, last of the task list (goals_after_objects): the camera's place copied " +
+            "to +0x8DC (0x004F92D8), then Game_Update and the goals",
     },
     // (round TWINTH23) the goals' time limit is the run clock: exact, beeping as the game mode's clock
     goal_clock_is_run_clock: {
