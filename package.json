@@ -17,6 +17,7 @@
     "menu_level/career_asset_files.ts",
     "menu_level/career_pictures.ts",
     "menu_level/career_resolution.ts",
+    "menu_level/career_steps.ts",
     "menu_level/font_preview.ts",
     "menu_level/frontend_art.ts",
     "menu_level/left_out_tests_gate.ts",
