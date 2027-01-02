@@ -906,6 +906,61 @@ export function skaterLayer(source: Definitions): Set<number> {
 export function pauseMenu(_source: Definitions): Set<number> {
     return new Set([...pauseScreens()].map(qb.checksum));
 }
+// (round CAREERRUN) The THUG2 screen a career's own menu opens as its host: the skater select (ported_careers.ts runs it with
+// its `callback`, and the port's steps for a career are written into its scripts - choosing a skater or going back returns
+// to the career's menu). The set is its screens: what launch_select_skater_menu reaches through its own file (skateshop.qb)
+// that core's menuScreens counts a screen, up to launch_ss_menu - THUG2's shop menu, where a career's own menu opens
+// instead. Before, THPS4's and THUG1's own skater select was installed over it: outside their own skate shop level,
+// choosing a skater closed the menus and left the skater riding round the career's front-end level.
+export const CAREER_SCREEN_ROOT = "launch_select_skater_menu";
+export const CAREER_MENU_SCRIPT = "launch_ss_menu";
+export function careerScreens(_source: Definitions, context?: HostSetContext): Set<number> {
+    if (context === undefined) return new Set();
+    const { thug2 } = context;
+    const root = qb.checksum(CAREER_SCREEN_ROOT);
+    const stop = qb.checksum(CAREER_MENU_SCRIPT);
+    const reached = new Set([root, stop]);
+    const todo = [root];
+    while (todo.length)
+        for (const m of mentions(thug2.bodies.get(todo.pop()!) ?? [])) {
+            if (reached.has(m) || !thug2.scripts.has(m) || thug2.files.get(m) !== thug2.files.get(root)) continue;
+            reached.add(m);
+            todo.push(m);
+        }
+    return new Set([root, stop, ...menuScreens.menuScreens(thug2, reached).keys()]);
+}
+// (round CAREERRUN) The gate (overlay_checks.ts): the port's steps for a career written into a THUG2 script do nothing in a
+// career whose layer puts its game's own script in that name's place. `overlay`: the overlay's start-up scripts by name,
+// with their bodies; `allowed`: where that is right, by career and name (career_steps_allow.json, each with its reason).
+const CAREER_STEP = /^(?:PortedCareer_|ported_career|is_ported_career$)/i;
+export interface AllowedStep {
+    career: string;
+    name: string;
+    steps: readonly string[]; // (the steps of that script it covers: another put there is reported)
+}
+export function lostCareerSteps(
+    layers: ReadonlyMap<string, ReadonlySet<number>>,
+    overlay: Definitions,
+    allowed: readonly AllowedStep[],
+): string[] {
+    const out: string[] = [];
+    for (const [career, names] of layers)
+        for (const k of names) {
+            // (every name of its body: a test of a global - (ported_career_menu_open = 1) - reads as a key to mentions)
+            const name = overlay.names.get(k) ?? k.toString(16);
+            const fine = new Set(
+                allowed
+                    .filter((a) => a.career === career && a.name.toLowerCase() === name.toLowerCase())
+                    .flatMap((a) => a.steps.map((s) => s.toLowerCase())),
+            );
+            const steps = (overlay.bodies.get(k) ?? [])
+                .map((x) => (x.t === 0x16 ? (overlay.names.get(x.name()!) ?? "") : ""))
+                .filter((m) => CAREER_STEP.test(m) && !fine.has(m.toLowerCase()));
+            if (!steps.length) continue;
+            out.push(`${career}: ${name} (${overlay.files.get(k) ?? "?"}) - ${[...new Set(steps)].join(" ")}`);
+        }
+    return out.sort();
+}
 // (round HIDEGOAL) The scripts that work on a host's screen: a source script whose screen-element commands (unguarded -
 // no ScreenElementExists / ObjectExists of that id in its body) name an element the source game makes only in the
 // definitions a host entry keeps THUG2's, and which THUG2 makes nowhere - THUG2's definition of that maker runs, so the
@@ -1012,6 +1067,7 @@ export const HOST_SETS = {
     skater_layer: skaterLayer,
     pause_menu: pauseMenu,
     host_screens: hostScreens,
+    career_screens: careerScreens,
 } as const satisfies Record<string, (source: Definitions, context?: HostSetContext) => Set<number>>;
 
 export class HostList implements HostLookup {
@@ -1037,7 +1093,10 @@ export class HostList implements HostLookup {
         const others = new HostList(plain);
         const firstSets = plain
             .filter((h) => h.set !== undefined)
-            .map((h) => ({ host: h, names: HOST_SETS[h.set!](source) }));
+            .map((h) => ({
+                host: h,
+                names: HOST_SETS[h.set!](source, thug2 === undefined ? undefined : { thug2, isHost: () => false }),
+            }));
         // (a set derived from what the host list keeps THUG2's: the other entries - names, files, the plain sets)
         const context: HostSetContext | undefined =
             thug2 === undefined

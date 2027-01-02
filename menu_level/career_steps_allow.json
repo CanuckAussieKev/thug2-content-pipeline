@@ -1,0 +1,44 @@
+[
+    {
+        "career": "thps4",
+        "name": "goal_comp_add_leader_board",
+        "steps": [
+            "ported_career_comp_leaders",
+            "ported_career_comp_step"
+        ],
+        "reason": "the step runs a career's ported_career_comp_leaders, which only a converter without a leader board of its own gives (THPS3); this game's own script shows its own"
+    },
+    {
+        "career": "thug1",
+        "name": "goal_comp_add_leader_board",
+        "steps": [
+            "ported_career_comp_leaders",
+            "ported_career_comp_step"
+        ],
+        "reason": "the step runs a career's ported_career_comp_leaders, which only a converter without a leader board of its own gives (THPS3); this game's own script shows its own"
+    },
+    {
+        "career": "thug1",
+        "name": "got_gap_for_first_time",
+        "steps": [
+            "PortedCareer_HudScript"
+        ],
+        "reason": "the step runs the HUD profile's own message (PortedCareer_HudScript); THUG1 has no HUD profile, its own script is the message"
+    },
+    {
+        "career": "thps4",
+        "name": "GameFlow_StartRun",
+        "steps": [
+            "ported_career_front_end_up"
+        ],
+        "reason": "the one step left in it keeps THUG2's classic intro cameras from starting in a career's front end (career_menus.ts addRunHost); this game's own GameFlow_StartRun starts none"
+    },
+    {
+        "career": "thug1",
+        "name": "GameFlow_StartRun",
+        "steps": [
+            "ported_career_front_end_up"
+        ],
+        "reason": "the one step left in it keeps THUG2's classic intro cameras from starting in a career's front end (career_menus.ts addRunHost); this game's own GameFlow_StartRun starts none"
+    }
+]

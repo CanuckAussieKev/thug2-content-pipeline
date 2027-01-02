@@ -14,6 +14,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { print } from "thug2-level-converter-core/lib/cli.ts";
+import { lostStepsOfOverlay } from "./career_steps.ts";
 import * as endlessWaits from "./endless_waits.ts";
 import { contentKey, type Memo, newProblems } from "./overlay_build.ts";
 import * as overlayNames from "./overlay_names.ts";
@@ -138,6 +139,12 @@ export function checkFull(c: Checked, memo: Memo): boolean {
         );
         return false;
     }
+    // (round CAREERRUN) And the port's steps for a career written into a THUG2 script that the career's own layer replaces
+    // (career_steps.ts): they would never run - the run fails.
+    const lost = lostStepsOfOverlay(c.out);
+    for (const l of lost) print(`ERROR - career steps lost: ${l}`);
+    print(`career steps lost: ${lost.length}`);
+    if (lost.length > 0) return false;
     // (round SPLATGUARD) And every `<game>_<name>` particle picture the overlay's scripts name against the converted
     // levels it was made with (particle_pictures.ts): a convert older than the pipeline lacks them - the run fails,
     // reconvert that game.

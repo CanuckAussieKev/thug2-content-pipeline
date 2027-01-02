@@ -1408,9 +1408,9 @@ async function main(): Promise<number> {
             ),
             careerMenus.STATS_QB,
         );
-        // (round CAREERRULES: a reminder at a run's start while stat points the career's rules gave back are unspent)
+        // (rounds CAREERRULES, CAREERRUN: a ported career's own steps around every run's start)
         write(
-            careerMenus.addStatsReminder(decompile(prxFile(qbScripts, careerMenus.GAMEFLOW_QB), "gameflow.qb")),
+            careerMenus.addRunHost(decompile(prxFile(qbScripts, careerMenus.GAMEFLOW_QB), "gameflow.qb")),
             careerMenus.GAMEFLOW_QB,
         );
         write(
@@ -1593,7 +1593,7 @@ async function main(): Promise<number> {
                             careerMenus.STATS_QB,
                             (text: string) => careerMenus.scopeStatsMenu(careerMenus.addStatFloor(text, false), false),
                         ],
-                        [careerMenus.GAMEFLOW_QB, (text: string) => careerMenus.addStatsReminder(text, false)],
+                        [careerMenus.GAMEFLOW_QB, (text: string) => careerMenus.addRunHost(text, false)],
                         [careerMenus.GAME_PROGRESS_QB, careerMenus.addCareerProgress],
                         ...(keyboardEdit ? [[KEYBOARD_QB, keyboardEdit] as const] : []),
                         ...pedEdits,

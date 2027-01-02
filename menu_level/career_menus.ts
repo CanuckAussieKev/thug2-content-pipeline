@@ -361,11 +361,36 @@ export function addStatFloor(text: string, required = true): string {
     );
 }
 
-// The run's start (gameflow.qb GameFlow_StartRun, every run of every mode) in a ported career: while stat points its
-// THUG2 Physics rule gave back are unspent, a reminder (PortedCareer_StatsToSet).
+// A ported career's own steps around every run's start, in the run loop (gameflow.qb StandardGameFlowBody), either side of
+// its GameFlow_StartRun. The loop is THUG2's in every career; its steps are not (career_resolution.ts careerFlowHosts:
+// each the source game's where it defines it), so what the career's host does at a run's start is never put in a step.
+// (round CAREERRUN: it was in THUG2's GameFlow_StartRun. THPS4's and THUG1's careers run their own, without it: the
+// THPS4 career's menu waited for ever for the run to start, its skater riding round the shop.)
+//   before (ported_career_run_begin): the engine's run start, and while stat points its THUG2 Physics rule gave back are
+//          unspent, a reminder (PortedCareer_StatsToSet)
+//   after  (ported_career_run_began): the script the level's load left for the run's start (ported_career_at_run_start)
 export const GAMEFLOW_QB = "scripts\\game\\gameflow.qb";
-const START_RUN_HEAD = "script GameFlow_StartRun {\n";
-const STATS_REMINDER_SCRIPT = String.raw`script ported_career_stats_reminder {
+const RUN_LOOP_HEAD = "script StandardGameFlowBody {\n";
+const RUN_HOST_SCRIPTS = String.raw`script ported_career_run_begin {
+    PortedCareer_RunStarted
+    ported_career_stats_reminder
+}
+script ported_career_at_run_start {
+    change ported_career_run_script=<run_script>
+    change ported_career_run_params=<run_params>
+}
+script ported_career_run_began {
+    if (ported_career_run_script = none) {
+        return
+    }
+    run_script = (ported_career_run_script)
+    run_params = (ported_career_run_params)
+    change ported_career_run_script=none
+    change ported_career_run_params={}
+    printf "ported career: the run started - the script its level's load left for it"
+    SpawnScript <run_script> params=<run_params>
+}
+script ported_career_stats_reminder {
     if (ported_career_front_end_up = 1) {
         return
     }
@@ -379,28 +404,24 @@ const STATS_REMINDER_SCRIPT = String.raw`script ported_career_stats_reminder {
     }
 }
 `;
-export function addStatsReminder(text: string, required = true): string {
-    const at = text.indexOf(START_RUN_HEAD);
-    if (at < 0 || text.indexOf(START_RUN_HEAD, at + 1) >= 0)
-        return required ? exitWith("gameflow.qb: GameFlow_StartRun not found once") : text;
-    const after = at + START_RUN_HEAD.length;
-    // (round T3SHOP2) and its game's random streams at a run's start - PortedCareer_RunStarted (the engine's
-    // career_physics run_started: THPS3's ReplayInit, early in its GameFlow_StartRun, before its ResetLevel)
-    text = `${text.slice(0, after)}    if GameModeEquals is_ported_career {\n        PortedCareer_RunStarted\n        ported_career_stats_reminder\n    }\n${text.slice(after)}`;
-    // (round CAREERSHOP4) The run started - its skaters reset (the play levels' ResetSkaters): a ported career's menu in
-    // its game's front-end level opens after it (ported_careers.ts ported_career_front_end_menu), as THUG2's main menu
-    // after its own branch's main_menu_ok_to_go.
-    const end = text.indexOf("\nscript ", after);
-    const body = text.slice(after, end < 0 ? text.length : end);
-    const reset = /^( *)ResetSkaters *\n/gm;
-    const resets = [...body.matchAll(reset)];
-    if (resets.length !== 1)
-        return required
-            ? exitWith("gameflow.qb: GameFlow_StartRun's ResetSkaters (no parameters) not found once")
-            : text;
-    const r = resets[0]!;
-    const at2 = after + r.index + r[0].length;
-    text = `${text.slice(0, at2)}${r[1]}change ported_career_run_started=1\n${text.slice(at2)}`;
+export function addRunHost(text: string, required = true): string {
+    const at = text.indexOf(RUN_LOOP_HEAD);
+    if (at < 0 || text.indexOf(RUN_LOOP_HEAD, at + 1) >= 0)
+        return required ? exitWith("gameflow.qb: StandardGameFlowBody not found once") : text;
+    const end = text.indexOf("\nscript ", at);
+    const body = text.slice(at, end < 0 ? text.length : end);
+    const starts = [...body.matchAll(/^( *)GameFlow_StartRun *\n/gm)];
+    if (starts.length !== 1)
+        return required ? exitWith("gameflow.qb: StandardGameFlowBody's GameFlow_StartRun not found once") : text;
+    const s = starts[0]!;
+    const step = (name: string): string =>
+        `${s[1]}if GameModeEquals is_ported_career {\n${s[1]}    ${name}\n${s[1]}}\n`;
+    // (round T3SHOP2: before the step - its game's random streams at a run's start, the engine's career_physics
+    // run_started: THPS3's ReplayInit, then its ResetLevel, both ahead of the rest of its GameFlow_StartRun. That reset
+    // ends every spawned script, the level load's too: what the career starts for the run is spawned after the step)
+    const from = at + s.index;
+    const to = from + s[0].length;
+    text = `${text.slice(0, from)}${step("ported_career_run_begin")}${s[0]}${step("ported_career_run_began")}${text.slice(to)}`;
     // (round T3SHOP) classic's run (its intro cameras, which start the timed run) not started in a career's front end
     // (ported_career_front_end_up), as THUG2's front end (Load_MainMenu) starts none
     const intro = /^( *)classic_mode_play_intro_cams *\n/gm;
@@ -412,5 +433,5 @@ export function addStatsReminder(text: string, required = true): string {
     );
     const register = text.indexOf("\n__register_checksums__");
     const tail = register >= 0 ? register + 1 : text.length;
-    return text.slice(0, tail) + STATS_REMINDER_SCRIPT + text.slice(tail);
+    return text.slice(0, tail) + RUN_HOST_SCRIPTS + text.slice(tail);
 }

@@ -2591,6 +2591,11 @@ script ported_career_story_play {
     }
 }
 script ported_career_level_goals {
+    // (round CAREERRUN) what this level's load wants started is started by the run loop once its run has (career_menus.ts
+    // addRunHost's ported_career_run_began), never spawned here: a run's start may reset the level (THPS3's ResetLevel),
+    // which ends every spawned script
+    change ported_career_run_script=none
+    change ported_career_run_params={}
     change ported_career_level_competition=0
     change ported_career_comp_ending=0
     ported_career_level load_script=<load_script>
@@ -2614,7 +2619,7 @@ script ported_career_level_goals {
     }
     if StructureContains structure=<level_info> start_goal {
         change ported_career_level_start_goal=(<level_info>.start_goal)
-        SpawnScript ported_career_start_goal params={goal=(<level_info>.start_goal)}
+        ported_career_at_run_start run_script=ported_career_start_goal run_params={goal=(<level_info>.start_goal)}
     }
     if StructureContains structure=<level_info> competition {
         change ported_career_level_competition=1
@@ -2656,7 +2661,7 @@ script ported_career_retry {
     if (ported_career_level_start_goal = none) {
         return
     }
-    SpawnScript ported_career_start_goal params={goal=ported_career_level_start_goal after_retry}
+    ported_career_at_run_start run_script=ported_career_start_goal run_params={goal=ported_career_level_start_goal after_retry}
 }
 script ported_career_comp_results {
     place = 0
@@ -2759,8 +2764,7 @@ script ported_career_mode_level {
                 // the game mode SkateShop (THPS3's and THPS4's gamemode.qb mode_skateshop: is_frontend=1,
                 // default_time_limit=0, no score)
                 change ported_career_front_end_up=1
-                change ported_career_run_started=0
-                SpawnScript ported_career_front_end_menu
+                ported_career_at_run_start run_script=ported_career_front_end_menu run_params={}
                 return
             }
         }
@@ -2769,7 +2773,7 @@ script ported_career_mode_level {
         return
     }
     if ((ported_careers [<index>].practice) = <load_script>) {
-        SpawnScript ported_career_mode_start params={start_script=(ported_careers [<index>].practice_start)}
+        ported_career_at_run_start run_script=ported_career_mode_start run_params={start_script=(ported_careers [<index>].practice_start)}
     }
 }
 script ported_career_mode_start {
@@ -3283,17 +3287,12 @@ script ported_career_front_end_menu {
         wait 1 gameframe
     } repeat
     wait 1 gameframe
-    // (round CAREERSHOP4) The menu opens once the game flow has started the level's run (gameflow.qb GameFlow_StartRun:
+    // (round CAREERSHOP4; round CAREERRUN: started by the run loop itself - ported_career_run_began - not by waiting for
+    // a flag) The menu opens once the game flow has started the level's run (gameflow.qb GameFlow_StartRun:
     // its ResetSkaters, after GameFlow_Startup's InitializeSkaters - each starting the skater skating), as THUG2's own
     // front end waits for its run's start (mainmenu_scripts.qb main_menu_wait_until_all_clear, the main_menu_ok_to_go
     // GameFlow_StartRun signals) - its menus' skater scripts are the last the skater is given. Before it, the skater the
     // menu made the shop skater was started skating again in the same frame.
-    while {
-        if (ported_career_run_started = 1) {
-            break
-        }
-        wait 1 gameframe
-    } repeat
     printf "ported career: its menu over its game's front-end level"
     hide_panel_stuff // (round T3SHOP: no HUD in the career's front end - addToPanelStuff)
     // (round CAREERSHOP4) The skater made the front end's shop skater before any screen opens: the level's start leaves
@@ -5746,7 +5745,7 @@ const MENU_GLOBALS =
     "ported_career_menu_story = 0\nported_career_story_cas_open = 0\n" +
     "ported_career_after_quit = none\nported_career_after_quit_career = none\n" +
     "ported_career_menu_focus = none\nported_career_cas_stats_open = 0\nported_career_menu_start = 0\n" +
-    "ported_career_front_end_pending = 0\nported_career_run_started = 0\nported_career_front_end_up = 0\n" +
+    "ported_career_front_end_pending = 0\nported_career_run_script = none\nported_career_run_params = {}\nported_career_front_end_up = 0\n" +
     // (round CAREERFE2) the screen the career's menu was left for (its way back: front_end_place from=) and the lane of
     // the career's list focused (0 none yet, 1 its levels, 2 its rows - ported_career_level_focus)
     "ported_career_front_end_from = {}\nported_career_front_end_lane = 0\n";

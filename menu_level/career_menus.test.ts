@@ -6,8 +6,8 @@ import {
     addCareerProgress,
     addCareerRules,
     addResetLevelGoals,
+    addRunHost,
     addStatFloor,
-    addStatsReminder,
     careerStatRows,
     scopeStatsMenu,
     scopeYourOptions,
@@ -155,17 +155,25 @@ test("the stats screen lowers a stat to the game's floor, not 0", () => {
     assert.throws(() => addStatFloor("script x {\n} \n"));
 });
 
-test("a run's start reminds of stat points the rules gave back", () => {
-    const out = addStatsReminder(
-        'script GameFlow_StartRun {\n    printf "GameFlow_StartRun" \n    if ! LevelIs Load_MainMenu {\n        ResetSkaters \n    } else {\n        ResetSkaters node_name=trg_playerrestart RestartWalking \n    } \n    if GameModeEquals is_classic {\n        classic_mode_play_intro_cams \n    } \n} \n__register_checksums__ a\n',
-    );
+test("a ported career's steps are in the run loop, around whichever GameFlow_StartRun runs", () => {
+    const startRun =
+        "script GameFlow_StartRun {\n    if ! LevelIs Load_MainMenu {\n        ResetSkaters \n    } \n    if GameModeEquals is_classic {\n        classic_mode_play_intro_cams \n    } \n} \n";
+    const loop =
+        "script StandardGameFlowBody {\n    while {\n        GameFlow_StartRun \n        GameFlow_PlayRun \n        break \n    } repeat \n} \n";
+    const out = addRunHost(`${startRun}${loop}__register_checksums__ a\n`);
     // (round T3SHOP: no classic run started in a career's front end)
     assert.match(out, /\n {8}if \(ported_career_front_end_up = 0\) \{\n {12}classic_mode_play_intro_cams\n {8}\}\n/);
-    // (round CAREERSHOP4: the run started - after the play levels' ResetSkaters)
-    assert.match(out, /\n {8}ResetSkaters \n {8}change ported_career_run_started=1\n {4}\} else/);
+    // (round CAREERRUN: a source game's own GameFlow_StartRun takes THUG2's place - none of the career's steps in it)
+    const step = out.slice(0, out.indexOf("script StandardGameFlowBody"));
+    assert.doesNotMatch(step, /PortedCareer_|ported_career_run|is_ported_career/);
     assert.match(
         out,
-        /^script GameFlow_StartRun \{\n {4}if GameModeEquals is_ported_career \{\n {8}PortedCareer_RunStarted\n {8}ported_career_stats_reminder/,
+        / {8}if GameModeEquals is_ported_career \{\n {12}ported_career_run_begin\n {8}\}\n {8}GameFlow_StartRun \n {8}if GameModeEquals is_ported_career \{\n {12}ported_career_run_began\n {8}\}\n {8}GameFlow_PlayRun/,
+    );
+    assert.match(
+        out,
+        /script ported_career_run_begin \{\n {4}PortedCareer_RunStarted\n {4}ported_career_stats_reminder\n/,
     );
     assert.ok(out.indexOf("script ported_career_stats_reminder {") < out.indexOf("__register_checksums__"));
+    assert.throws(() => addRunHost(startRun));
 });

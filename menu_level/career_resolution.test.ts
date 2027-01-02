@@ -24,6 +24,7 @@ import {
     hostScreens,
     isCompositeStructure,
     isEventTable,
+    lostCareerSteps,
     portedLevelNames,
     readEngineScripts,
     readHosts,
@@ -328,6 +329,48 @@ test("(round HIDEGOAL) a script that works on a host's screen: THUG2's runs - th
     assert.equal(hosts.get("source_only_hide"), undefined);
     // (without THUG2's definitions the set is empty)
     assert.equal(list.forSource(source).get("GoalManager_HideGoalPoints"), undefined);
+});
+
+test("(round CAREERRUN) the skater select a career's menu opens stays THUG2's, up to the shop's menu", () => {
+    const source = emptyDefinitions();
+    const thug2 = emptyDefinitions();
+    const def = (d: ReturnType<typeof emptyDefinitions>, name: string, body: Tok[], file: string): void => {
+        d.scripts.set(checksum(name), name);
+        d.names.set(checksum(name), name);
+        d.bodies.set(checksum(name), body);
+        d.files.set(checksum(name), file);
+    };
+    const shop = "skateshop.qb";
+    const menu = [n("CreateScreenElement"), n("type"), op(0x07), n("HMenu"), op(0x01)];
+    def(thug2, "launch_select_skater_menu", [n("create_select_skater_menu"), op(0x01)], shop);
+    def(thug2, "create_select_skater_menu", [...menu, n("some_helper"), op(0x01), n("launch_ss_menu"), op(0x01)], shop);
+    def(thug2, "some_helper", [n("Printf"), op(0x01)], shop);
+    def(thug2, "launch_ss_menu", [n("create_ss_menu"), op(0x01)], shop);
+    def(thug2, "create_ss_menu", menu, shop);
+    const list = new HostList([{ set: "career_screens", reason: "career", engine: "e" }]);
+    const hosts = list.forSource(source, thug2);
+    for (const s of ["launch_select_skater_menu", "create_select_skater_menu", "launch_ss_menu"])
+        assert.equal(hosts.get(s), "career", s);
+    // (a helper is no screen; the shop's own menu is past a career's)
+    for (const s of ["some_helper", "create_ss_menu"]) assert.equal(hosts.get(s), undefined, s);
+});
+
+test("(round CAREERRUN) a career's step in a script its layer replaces is reported, unless listed", () => {
+    const overlay = emptyDefinitions();
+    for (const name of ["with_call", "with_test", "plain", "ported_career_go", "ported_career_up"])
+        overlay.names.set(checksum(name), name);
+    overlay.bodies.set(checksum("with_call"), [n("ported_career_go"), op(0x01)]);
+    overlay.bodies.set(checksum("with_test"), [op(0x47), n("ported_career_up"), op(0x07), op(0x01)]);
+    overlay.bodies.set(checksum("plain"), [n("plain"), op(0x01)]);
+    const layers = new Map([["a", new Set(["with_call", "with_test", "plain"].map(checksum))]]);
+    assert.deepEqual(lostCareerSteps(layers, overlay, []), [
+        "a: with_call (?) - ported_career_go",
+        "a: with_test (?) - ported_career_up",
+    ]);
+    assert.deepEqual(
+        lostCareerSteps(layers, overlay, [{ career: "a", name: "With_Test", steps: ["ported_career_up"] }]),
+        ["a: with_call (?) - ported_career_go"],
+    );
 });
 
 test("(round SRCDEFS2) the scripts the engine starts by name are roots: a differing one and a source-only one are rows", () => {

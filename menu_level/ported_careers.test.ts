@@ -948,6 +948,13 @@ test("cash unlock: a level bought with the career's cash (round C4CASHLVL)", () 
         /if LevelIs Load_MainMenu \{\n {8}in_front_end = 1\n {8}if StructureContains structure=\(ported_careers \[<index>\]\) front_end \{\n {12}if GotParam focus \{\n {16}ported_career_front_end_load /,
     );
     assert.match(levels, /script ported_career_front_end_menu \{[\s\S]*?\n {4}ported_career_menu_reopen\n\}/);
+    // (round CAREERRUN) a level's load spawns nothing - a run's start may reset the level, which ends every spawned
+    // script -: what it wants started is left for the run loop (ported_career_at_run_start); a retry's too
+    for (const name of ["ported_career_level_goals", "ported_career_mode_level", "ported_career_retry"]) {
+        const body = new RegExp(`\\nscript ${name} \\{[\\s\\S]*?\\n\\}`).exec(levels)?.[0] ?? "";
+        assert.match(body, /ported_career_at_run_start run_script=/, name);
+        assert.doesNotMatch(body, /SpawnScript/i, name);
+    }
     // (round CAREERSHOP4) the front-end level's skater made the shop skater (ported_career_shop_skater_start - round T3SHOP2:
     // ss_initialization without BlendOK) before any screen opens
     assert.match(

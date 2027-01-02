@@ -73,6 +73,31 @@
         "engine": "src/engine/ui/screen_element_cfuncs.cpp (element_missing: a missing element logged and skipped); THUG2's panelstuff.qb create_panel_stuff (the HUD's elements)"
     },
     {
+        "set": "career_screens",
+        "reason": "(round CAREERRUN) the skater select a career's menu opens (career_resolution.ts careerScreens): the port's steps for a career are written into THUG2's scripts - choosing a skater or Back returns to the career's menu -; the source's closes every menu outside its own skate shop level",
+        "engine": "src/frontend/new_frontend_skater.cpp (the skater select)"
+    },
+    {
+        "name": "set_pro_skater",
+        "reason": "(round CAREERRUN) the port's steps for a career are written into THUG2's script: a skater chosen from the career's menu returns to it",
+        "engine": "tools/pipeline/menu_level/ported_careers.ts (ported_career_menu_open)"
+    },
+    {
+        "name": "game_progress_menu_create",
+        "reason": "(round CAREERRUN) the port's steps for a career are written into THUG2's script: a career's GAME PROGRESS is its own screen (ported_career_progress_menu_create)",
+        "engine": "tools/pipeline/menu_level/career_menus.ts addCareerProgress"
+    },
+    {
+        "name": "stats_menu_create_stats_block",
+        "reason": "(round CAREERRUN) the port's steps for a career are written into THUG2's script: the stats block of THUG2's stats and skater select screens, which lists the career's own stats (PortedCareer_StatNames)",
+        "engine": "src/game/skate/ported_career.cpp cfunc_stat_names"
+    },
+    {
+        "name": "create_main_menu",
+        "reason": "(round CAREERRUN) the port's steps for a career are written into THUG2's script: THUG2's main menu, where a career that is left ends (ported_career_quit_return)",
+        "engine": "src/frontend/new_frontend.cpp (the main menu)"
+    },
+    {
         "name": "build_pause_menu_parts",
         "reason": "(round FSPAUSE) the pause menu's frame its builder makes (THUG2's create_pause_menu - host set pause_menu - calls it; in THUG1 too only its pause menus do): THUG1's builds its theme's paused piece and grunge (DE_paused_piece, DE_grunge - textures no port loads) and morphs them in",
         "engine": "tools/pipeline/menu_level/career_pause.ts (addCareerPauseMenu's hook in THUG2's create_pause_menu); src/frontend/new_frontend.cpp (the pause design)"
