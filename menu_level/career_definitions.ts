@@ -541,6 +541,9 @@ export function buildSourceDefinitions(input: SourceDefinitionsInput): SourceDef
                 ...[...levelOwn].filter((n) => !bringScripts.has(n)),
                 ...CAREER_ENGINE_COMMANDS.map(qb.checksum),
                 ...(input.provided ?? []),
+                // (round CAREERRUN) what the host list names is THUG2's, where THUG2 defines it in a file this doesn't
+                // read too (the main menu's archive: create_main_menu) - else a call of it brought the source's
+                ...hosts.entries.flatMap((h) => (h.name === undefined ? [] : [qb.checksum(h.name)])),
             ],
             ...(input.rewrites === undefined ? {} : { rewrites: input.rewrites }),
             // (round FSMENUS2: and the level helpers' calls by the source's own name - helperRenames)
